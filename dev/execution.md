@@ -13,7 +13,7 @@ The main session dispatches every implementer and reviewer itself
 - **Phase branch** = the branch the session is on when the phase starts. Task branches merge into it;
   nothing else is merged or pushed here.
 - **Workspace:** `bash "$SDD/scripts/sdd-workspace" <plan file>` prints the git-ignored directory for
-  this phase. Ledger, tasks JSON, wave output, briefs, reports and review packages live there as files;
+  this phase. Ledger, briefs, reports and review packages live there as files;
   the chat gets one status line per task (`Task 3: complete — 2 commits, review clean`).
 - **Models:** every dispatch names its model per `models.md`.
 - **UI tasks** (the task creates or changes UI files, `gate.md`, whatever the phase `@type:`): pass the
@@ -27,7 +27,7 @@ The main session dispatches every implementer and reviewer itself
 ## Ledger
 
 `<workspace>/progress.md`, first line `# SDD ledger — plan: <plan file>`. Every task transition gets a
-line the moment it happens — memory does not survive `/clear` or compaction:
+line the moment it happens (memory does not survive compaction):
 
 ```
 Task 2: dispatched (worktree /abs/path, branch task-2, BASE 3f9c2a1)
@@ -35,12 +35,13 @@ Task 2: reviewed (2 findings)          or: reviewed clean
 Task 2: fix round 1/5 (1 addressed, 1 open)
 Task 2: complete (merged 8e01b7d)
 Task 4: interrupted (worktree /abs/path, branch task-4)
+Task 5: built inline — <reason>   (main session; never `dispatched`)
 ```
 
 **Resume** reads the ledger, then `git worktree list` and the task branches: `complete` → skip.
 `dispatched`, `reviewed`, `fix round` or `interrupted` with its worktree or branch still there →
 continue from that state — review its commits, or redispatch into that same worktree (as in fix rounds
-4–5 below) — never a second fresh dispatch, which would leave two branches for one task. Worktree and
+4–5 below) — never a second fresh dispatch (two branches for one task). Worktree and
 branch gone → dispatch fresh.
 
 ## Small phase (no plan)
