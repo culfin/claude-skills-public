@@ -2,6 +2,10 @@
 
 Why things changed, not just what. Rules in the skills stay free of history; it lives here.
 
+## v4.21.3 — 2026-11-29
+
+**dev** — The execution path of a planned phase is recorded. Paired replays of real phases showed sessions with a plan building every task in the main session instead of dispatching implementers, with nothing in the record; the one run that dispatched per task cost about three times as much and caught the most. The owner wants live numbers before deciding whether inline building is allowed. The ledger now has `Task <N>: built inline — <reason>` for a task the main session wrote (never a `dispatched` line for it), and the slim gate summary counts `Path: <n> dispatched, <n> built inline (<reasons>)`. Evidence (`claude plugin eval`, 1 case × 3 runs, read by hand): old 1/3 (two runs wrote a false `dispatched` line for an inline task), new 3/3. Hot path unchanged at 7620 words.
+
 ## v4.21.2 — 2026-11-29
 
 **dev** — Gate dispatches run in the foreground. A replay of a real phase started its fix agent with `run_in_background: true` and ended its turn to wait for the notification; a headless run (night shift, `claude -p`) ends with the turn, so the gate never finished. `gate-slim.md` now says every gate dispatch runs in the foreground (parallel ones in one message), and `gate.md` names the Step A wave and the fix dispatch as foreground. Evidence (`claude plugin eval`, 1 case × 3 runs, read by hand): old 0/3 (all `run_in_background: true`), new 3/3.

@@ -86,6 +86,10 @@ class DevDocsTests(unittest.TestCase):
         g = " ".join(text("gate.md").split())
         self.assertIn("as parallel foreground Agent subagents", g)
         self.assertIn("go to one foreground fix dispatch", g)
+        # Owner 29.11.2026: replays built planned tasks in the main session without a trace; the ledger names the path.
+        x = " ".join(text("execution.md").split())
+        self.assertIn("Task 5: built inline — <reason> (main session; never `dispatched`)", x)
+        self.assertIn("- Path: <n> dispatched, <n> built inline (<reasons>) | no plan", s)
 
     def test_security_review_ignores_the_tier(self):
         g = text("gate.md")
