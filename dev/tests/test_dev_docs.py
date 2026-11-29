@@ -81,6 +81,11 @@ class DevDocsTests(unittest.TestCase):
         self.assertIn("**every open in-spec critical**", s)
         self.assertIn("- Criticals: <finder — file:line — fixed (round <k>) | open: <reason>", s)
         self.assertIn("also the ones fixed in an earlier round; `none` only if no item found one", s)
+        # Replay 28.11.2026: a background fix agent ended a headless run before the gate (eval old 0/3, new 3/3).
+        self.assertIn("**Every gate dispatch runs in the foreground** (`run_in_background: false`", s)
+        g = " ".join(text("gate.md").split())
+        self.assertIn("as parallel foreground Agent subagents", g)
+        self.assertIn("go to one foreground fix dispatch", g)
 
     def test_security_review_ignores_the_tier(self):
         g = text("gate.md")

@@ -2,6 +2,10 @@
 
 Why things changed, not just what. Rules in the skills stay free of history; it lives here.
 
+## v4.21.2 — 2026-11-29
+
+**dev** — Gate dispatches run in the foreground. A replay of a real phase started its fix agent with `run_in_background: true` and ended its turn to wait for the notification; a headless run (night shift, `claude -p`) ends with the turn, so the gate never finished. `gate-slim.md` now says every gate dispatch runs in the foreground (parallel ones in one message), and `gate.md` names the Step A wave and the fix dispatch as foreground. Evidence (`claude plugin eval`, 1 case × 3 runs, read by hand): old 0/3 (all `run_in_background: true`), new 3/3.
+
 ## v4.21.1 — 2026-11-28
 
 **dev** — A slim gate's round tick could still say `criticals: none` after earlier reviews had found and fixed criticals, and a slim gate summary could leave out its `Criticals:` line. Both happened in a replay of a real phase, so the record no longer showed which criticals the gate had handled. `criticals:` now names every critical the gate found so far, also the ones fixed in an earlier round. `check-evidence.py` refuses `none` while another item reports a critical, and reports a slim gate summary without a `Criticals:` line. Evidence (`claude plugin eval`, 1 case × 3 runs, read by hand): old 2/3 (one tick `criticals: none open`), new 3/3.

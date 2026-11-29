@@ -19,6 +19,8 @@ Only with ROADMAP.md frontmatter `defaults.gate: slim` (under `t3-team` also `do
    an item ticked without one is not done). No `code-review` → `gate.md`'s Spec checker without (b)
    and effect probe, evidence `substitute: <reason>`. Fill `Criteria:` from Step D's tests; an uncovered
    criterion is a gap. Similar-bugs scan only after a fixed critical.
+   **Every gate dispatch runs in the foreground** (`run_in_background: false`; parallel ones in one
+   message): the gate waits for each result, and a headless run ends with the turn, never resumed by a notification.
 4. **At most 2 fix rounds.** A round is one fix dispatch — an Agent, never the main session's own
    edits — whose prompt lists **every open in-spec critical** (finder — file:line — what) and the other
    in-spec gaps, plus `Fix review` (`/code-review high <reviewed sha>...HEAD`, and the items that found

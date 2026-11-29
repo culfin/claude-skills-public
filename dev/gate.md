@@ -108,7 +108,7 @@ Appended to the phase file (`state.md`) at `[~]` → `[!]`.
 
 ## Step A — Review wave
 
-Dispatch every Step A item **in one message** as parallel Agent subagents ("Analyzer
+Dispatch every Step A item **in one message** as parallel foreground Agent subagents ("Analyzer
 dispatch" below). Record the wave's `@state` — Step B diffs against it. Rows tagged `5c` (`--triggers --step gate`)
 belong to this wave, `5g` to E2E.
 
@@ -133,7 +133,7 @@ prompt names both by absolute path (`$DEV_DIR/analyzers/…`) for the subagent t
 mode (`phase`; `fix` = Step B's fix diff only; `full`), the file list and, for `phase`/`fix`, the diff
 as a file, untracked files included (`git ls-files --others --exclude-standard`), the requirement,
 `$TECH_STACKS`, the page kind (`landing` or app UI) and its model (`models.md`). Ask for refutation;
-never hand over why you think the change is right. Its `Result:` line is the item's evidence; a
+never hand over why the change is right. Its `Result:` line is the item's evidence; a
 finding without file:line, quoted line and failing input is an open question, not a finding. Spec
 checker and Second opinion too.
 
@@ -174,7 +174,7 @@ same analyzer file, or an equivalent tool the project uses), never the implement
 ## Step B — Fix
 
 - **Only (d) findings with their proven patches:** apply them (`git apply`), run those tests, commit, tick `Fix review — test patches only` with that run; no fix dispatch or other review.
-- **Critical findings, all of them, go to one fix dispatch** (model per `models.md`) with the Spec
+- **Critical findings, all of them, go to one foreground fix dispatch** (model per `models.md`) with the Spec
   checker's test patches — one agent sees how fixes interact; it follows `receiving-code-review`.
   Lowering the floor (skipping a test, loosening a check) is not a fix. When the cause of a finding
   or red run is unclear, the fix agent follows `superpowers:systematic-debugging`.
