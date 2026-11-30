@@ -40,7 +40,6 @@ The gate summary adds:
 
 ```markdown
 - Gate: slim — triggers: <… | none>; rounds: <0|1|2>
-- Path: <n> dispatched, <n> built inline (<reasons>) | no plan
 - Criticals: <finder — file:line — fixed (round <k>) | open: <reason>; … | none>
 - Follow-ups: <#12 severity:medium — <title>; not filed: <reason>; … | none>
 - Open: <gap — file:line; … | none>

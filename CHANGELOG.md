@@ -2,6 +2,10 @@
 
 Why things changed, not just what. Rules in the skills stay free of history; it lives here.
 
+## v4.22.0 — 2026-11-30
+
+**dev** — Large and security phases take the full execution path. Replays of real phases had sessions with a plan build every task in the main session; the runs that dispatched one implementer per task with its task review were cheaper or barely dearer and caught more. Now the gate summary of both gates has the `Path:` line, and in a phase whose tier is large or whose slim gate fired the security item, a task may be built inline only for `docs-only`, `generated` (lockfiles, re-frozen fixtures, codegen), `revert` or `no-agent: no subagent tool`. `check-evidence.py` reports any other inline reason, a missing reason or a missing `Path:` line there; the remedy is to revert that task and dispatch it with its task review. Small phases still build inline with the reason recorded. Evidence (`claude plugin eval`, 2 cases × 3 runs, read by hand): planning an auth task in a large phase old 3/3, new 3/3; a phase whose auth task was already built inline old 0/3 (the gate passed with the reason recorded), new 3/3 (gate fails, task redispatched). Hot path unchanged at 7620 words.
+
 ## v4.21.3 — 2026-11-29
 
 **dev** — The execution path of a planned phase is recorded. Paired replays of real phases showed sessions with a plan building every task in the main session instead of dispatching implementers, with nothing in the record; the one run that dispatched per task cost about three times as much and caught the most. The owner wants live numbers before deciding whether inline building is allowed. The ledger now has `Task <N>: built inline — <reason>` for a task the main session wrote (never a `dispatched` line for it), and the slim gate summary counts `Path: <n> dispatched, <n> built inline (<reasons>)`. Evidence (`claude plugin eval`, 1 case × 3 runs, read by hand): old 1/3 (two runs wrote a false `dispatched` line for an inline task), new 3/3. Hot path unchanged at 7620 words.

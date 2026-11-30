@@ -88,8 +88,11 @@ class DevDocsTests(unittest.TestCase):
         self.assertIn("go to one foreground fix dispatch", g)
         # Owner 29.11.2026: replays built planned tasks in the main session without a trace; the ledger names the path.
         x = " ".join(text("execution.md").split())
-        self.assertIn("Task 5: built inline — <reason> (main session; never `dispatched`)", x)
-        self.assertIn("- Path: <n> dispatched, <n> built inline (<reasons>) | no plan", s)
+        self.assertIn("Task 5: built inline — <reason> (main session; limits: `gate.md` Path)", x)
+        # Owner 30.11.2026: large or security phases build inline only for the listed reasons (check-evidence.py).
+        g2 = " ".join(text("gate.md").split())
+        self.assertIn("- Path: <n> dispatched, <n> built inline (<reasons>) | no plan — large/security: inline only "
+                      "`docs-only`, `generated`, `revert`, `no-agent: no subagent tool`", g2)
 
     def test_security_review_ignores_the_tier(self):
         g = text("gate.md")

@@ -4,12 +4,11 @@ The gate cannot be skipped or configured away; it scales with risk (tier).
 
 ## Project Commands per Stack
 
-Step D runs the project's commands for typecheck, lint, tests and build. **Run only what the project configures** — a missing linter or type checker is "not configured", not a failure; everything that runs must be green.
+Step D runs the project's typecheck, lint, test and build commands. **Run only what the project configures** — a missing linter or type checker is "not configured", not a failure; everything that runs must be green.
 Order: the CI workflow, then `Makefile`/`justfile` targets, then package scripts
 (`package.json`, `pyproject.toml`, `composer.json`), then the standard command of each tool the
 project configures or its stack always has (`cargo check`/`clippy`/`test`, `go vet`/`test`, `ruff check`,
-`mypy`, `pytest`, `swift test`, `dotnet test`; TypeScript without a typecheck script: `$PM tsc --noEmit`). `$PM` (once per session) from the lock file: `pnpm-lock.yaml` → `pnpm`,
-`bun.lockb`/`bun.lock` → `bun`, `yarn.lock` → `yarn`, `package-lock.json` → `npm`; none → `npm`.
+`mypy`, `pytest`, `swift test`, `dotnet test`; TypeScript without a typecheck script: `$PM tsc --noEmit`). `$PM` from the lock file: `pnpm-lock.yaml`, `bun.lock(b)`, `yarn.lock`; else `npm`.
 Swift and .NET typecheck with the build. No build file (`scripts.build`, `Makefile`, `Cargo.toml`,
 `go.mod`, `Package.swift`, `.csproj`) → the item's evidence is "no build step".
 
@@ -217,6 +216,7 @@ Permanent, in `docs/gates/phase-<N>.md` before the gate commit (old format: STAT
 ```markdown
 ## Gate summary — Phase N: <Name>
 - Tier: small|large — <first reason>
+- Path: <n> dispatched, <n> built inline (<reasons>) | no plan — large/security: inline only `docs-only`, `generated`, `revert`, `no-agent: no subagent tool`
 - Found: <N critical (Step D too) + M notes> (Diff review: X, Spec checker: Y, security: W)
 - Fixed: <what was fixed, in one sentence>
 - Tests: <Spec checker N gaps, tests red→green proven | no gaps>
@@ -248,4 +248,4 @@ If one of these thoughts comes up, that is the signal to **do** the step.
 | Thought | Reality |
 |---|---|
 | "The tier script said small, but this touches auth — fine, it said small" | If it missed a sensitive path, rerun the tier with `--gate full` and note the missed path in the gate summary; never argue the tier. |
-| "The error was already there before" | Then prove it: the **same** failure (same test, same cause) on the unchanged base, in a separate worktree, never by resetting the user's tree; this change neither causes nor hides it; the tests covering this change still run and pass. Record it in the gate summary — *completed with a known pre-existing failure*, never "all green". It never excuses a failing required CI run. |
+| "The error was already there before" | Then prove it: the **same** failure (same test, same cause) on the unchanged base, in a separate worktree, never by resetting the user's tree; this change neither causes nor hides it; its own tests pass. Record it — *completed with a known pre-existing failure*, never "all green". It never excuses a failing required CI run. |
