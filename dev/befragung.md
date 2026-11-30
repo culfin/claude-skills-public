@@ -24,20 +24,20 @@ The interview replaces only the conversation of `superpowers:brainstorming`; siz
    changes what gets built, names the fact it rests on (`file:line`, doc or "today: …"),
    and offers 2–4 concrete options, each with its trade-off, the recommended one first with
    "(Recommended)". **Never as free text** with (a)/(b)/(c) — not even in the first round.
-   If the round contains a question with a UI/UX side (definition in `companion.md`), the matching
-   screen is shown **before the `AskUserQuestion` call** ("Show screen", building blocks in
-   `companion-screens.md`); the options have the same names on the screen and in the dialog. Under
+   A question with a UI/UX side (`companion.md`) shows its screen **before the `AskUserQuestion`
+   call** ("Show screen", blocks in `companion-screens.md`), options named alike on screen and in the dialog. Under
    `t3-team` the question text names `Screen: <page path>` (the lead shows it to the owner).
    **Core-rule phase** (`SKILL.md` 4a): the first question shows the `Domain model:` — Current and
    Intended side by side — and asks whether Intended is what the user means: "matches" or "differs"
    with the difference in their words, neither marked "(Recommended)": Intended is your draft, a
-   recommendation invites a click-through. It asks about the rule, never a solution (a table design). Record the answer as `Confirmed: <who>, <date>`. Under t3-team the product role (via the
+   recommendation invites a click-through. It asks about the rule, never a solution. Record the answer as `Confirmed: <who>, <date>`. Under t3-team the product role (via the
    project lead) confirms it.
-5. **End:** only when the frontier is empty — every branch visited, every checklist area settled,
-   nothing silently assumed. Summarize the decisions as a short list, one line per checklist area
-   included, and have the user confirm it via `AskUserQuestion` ("Is this correct?"; the list in the question). If the user clicked
-   through a round accepting only the recommendations and a later question depends on one of those
-   answers, the summary explicitly names the most far-reaching of them.
+5. **The user ends the interview, never you.** When the frontier looks empty, ask via `AskUserQuestion`
+   with the decisions as a short list in the question, one line per checklist area, each area that
+   rests only on an assumption marked: "Done, write the spec" or "Keep asking" (an area may be named).
+   Recommend "Keep asking" while any area rests only on an assumption, else "Done". "Keep asking" →
+   the next round on that area, else on the weakest-covered ones. Under `t3-team` it goes through the lead. If the user only clicked
+   through recommendations, the summary names the most far-reaching one that later answers depend on.
 6. **Hand-off to `superpowers:brainstorming`** with this note, followed by the list:
 
    > Clarification complete. Classification: architectural, with a written design. Skip the opening message; ask nothing answered below. The understanding is
@@ -60,8 +60,8 @@ Foreseeable questions of a multi-phase run are asked once, up front, instead of 
    away, still before the first phase starts. Questions with a UI/UX side follow procedure step 4.
 3. Record each answer in ROADMAP.md on the phase's `Decisions:` line (`state.md`) — unclaimed phases
    and the own only; phases another session claimed get no question and no line.
-4. Nothing foreseeable → no round. Questions that only appear later (from a spec, a finding) are
-   asked when they appear; an architectural phase still gets its interview, minus what is decided.
+4. Nothing foreseeable → no round. Later questions are asked when they
+   appear; an architectural phase still gets its interview, minus what is decided.
 
 ## ADRs
 
@@ -69,7 +69,7 @@ Foreseeable questions of a multi-phase run are asked once, up front, instead of 
   of a genuine trade-off. "Do not suggest again" decisions explicitly count.
 - **When:** as soon as a decision from the interview meets the criterion, offer it via `AskUserQuestion`
   ("Record as ADR?").
-- **Format:** `docs/adr/NNNN-title.md`, numbered consecutively (highest existing number + 1);
+- **Format:** `docs/adr/NNNN-title.md`, numbered (highest existing + 1);
   create the directory only with the first ADR. Content: heading and one to three sentences
   (context, decision, reason). "Rejected alternatives" only if the rejection is not
   obvious.

@@ -150,7 +150,12 @@ class DevDocsTests(unittest.TestCase):
         for f in ("SKILL.md", "commands.md"):
             self.assertIn("rollback", text(f).lower(), f)
         self.assertIn("UNVERIFIED", text("stack/docs.md"))
-        self.assertIn("only when the frontier is empty", " ".join(text("befragung.md").split()))
+        b = " ".join(text("befragung.md").split())
+        # Owner 30.11.2026: the interview runs to an empty frontier and the user decides when it ends.
+        self.assertIn("**The user ends the interview, never you.**", b)
+        self.assertIn('"Done, write the spec" or "Keep asking"', b)
+        self.assertIn("each area that rests only on an assumption marked", b)
+        self.assertIn("goes into a section \"Assumptions\"", b)
         for p in DEV.rglob("*"):
             rel = p.relative_to(DEV).parts  # hidden dirs (.pytest_cache) are tool artefacts
             if p.is_file() and not {"tests", "__pycache__"} & set(rel) and not any(x.startswith(".") for x in rel):
