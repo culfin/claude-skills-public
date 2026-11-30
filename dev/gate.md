@@ -145,15 +145,14 @@ untracked files the prompt names. Exit 0 → its findings count like any analyze
 only Codex raised is critical only if it breaks a criterion's or a hard project rule's wording, crashes
 or loses data; else a note: no question, no round. Evidence: its `Result:` line, `codex`, `@…`. On a Codex host or exit 3, a fresh Claude subagent gives it (same prompt, input, Codex's rule; evidence `substitute: <reason | fallback line>`, `@…`); none could run → `skipped: <reason>`. The Claude item runs regardless. Phase file `Builder: codex` → no `codex diff` item.
 
-**Spec checker** — gets the diff and the requirement (`@spec:`, else the phase file's acceptance
+**Spec checker** — gets the diff and the requirement (`@spec:`, untagged `D-NN` count as criteria; else the phase file's acceptance
 criteria, else the ROADMAP.md phase description; none → item closed as "no spec"). It numbers
 the acceptance criteria (C1, C2, …) and returns a verdict table first —
 `C1 | met / not met / untested | test name or file:line` — then its findings, each with a quote of the requirement: (a) required but missing or partial, (b) implemented but not
 required, (c) implemented but probably wrong, (d) acceptance criterion without a test. (a), (c), (d)
 are critical, (b) is a note. For each (d) it writes the test and **sees it red once** (break the
 checked code, test red, restore, test green) and returns the test as a patch with that evidence.
-Dispatch it with `isolation: "worktree"` (broken code in the shared tree misleads the other
-reviewers), the phase HEAD sha and, as a second file, `git diff HEAD` plus untracked files: its
+Dispatch it with `isolation: "worktree"`, the phase HEAD sha and, as a second file, `git diff HEAD` plus untracked files: its
 worktree may start from `<main>` or in another checkout, so it first runs `git checkout --detach <sha>`,
 then applies only that second file.
 Its patch saved: `git worktree remove --force <path>`, `git branch -D` its own agent branch only. Simplicity never removes a
@@ -161,14 +160,14 @@ requirement: a dropped criterion, error handling, trust-boundary validation, or 
 data-integrity behaviour is critical.
 
 **Effect probe** (Spec checker) — for at most 2 criteria `met` by an
-existing test, security- or contract-critical ones first: name that test, break the guarding line in its worktree (comment out, negate, default
-value), run only that test, restore. Still green → critical, the test cannot fail; no named red
+existing test, security- or contract-critical ones first: name that test, break the guarding line in its worktree, run only that test,
+restore. Still green → critical, the test cannot fail; no named red
 test → invalid, not passed.
 
 **Timeouts.** A subagent still running after 15 minutes is cancelled and restarted once, its scope
 split if useful. Still no report → its item stays open with "timeout", the phase
 stays `[!]`; Step D may go on. Only an independent substitute counts (another subagent with the
-same analyzer file, or an equivalent tool the project uses), never the implementer on its own change.
+same analyzer file, or an equivalent tool), never the implementer on its own change.
 
 ## Step B — Fix
 

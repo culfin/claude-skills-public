@@ -156,6 +156,12 @@ class DevDocsTests(unittest.TestCase):
         self.assertIn('"Done, write the spec" or "Keep asking"', b)
         self.assertIn("each area that rests only on an assumption marked", b)
         self.assertIn("goes into a section \"Assumptions\"", b)
+        # Owner 30.11.2026 (P4): numbered decisions, plan coverage before the commit, decisions as gate criteria.
+        self.assertIn("numbered `D-01`, `D-02`, … (tag", b)
+        sk = " ".join(text("SKILL.md").split())
+        self.assertIn('scripts/check-decisions.py" <spec> <plan>` (every untagged `D-NN` cited) exits 0 before you commit the plan', sk)
+        self.assertIn("untagged `D-NN` count as criteria", " ".join(text("gate.md").split()))
+        self.assertIn("acceptance criteria and untagged `D-NN` decisions", " ".join(text("gate-slim.md").split()))
         # Owner 30.11.2026 (P3): the interview writes a checkpoint per area and resumes from it.
         self.assertIn("the phase file's `## Interview`. Whatever is decided there is not asked again", b)
         self.assertIn("update the checkpoint: the phase file's `## Interview` lists each settled area", b)

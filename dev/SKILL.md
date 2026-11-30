@@ -181,7 +181,8 @@ available → invoke it in planning mode before the criteria or spec; its UX que
 UI/UX side: "Show screen", and pass on the hand-off note's screen sentence (`befragung.md`, step 6).
 
 **4b. Planning:** `superpowers:writing-plans` with "no execution-method question; do not start
-execution — `/dev` does" (`sources.md` O15). Commit the plan, add `@plan:` to ROADMAP.md, go on to 4c — no approval.
+execution — `/dev` does" (`sources.md` O15). `python3 "$DEV_DIR/scripts/check-decisions.py" <spec> <plan>` (every untagged `D-NN`
+cited) exits 0 before you commit the plan, add `@plan:` to ROADMAP.md, go on to 4c — no approval.
 
 **4c. Execution → read `execution.md`.** No separate verification step: gate Step D proves it.
 
