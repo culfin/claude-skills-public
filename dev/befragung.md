@@ -24,6 +24,13 @@ The interview replaces only the conversation of `superpowers:brainstorming`; siz
    changes what gets built, names the fact it rests on (`file:line`, doc or "today: …"),
    and offers 2–4 concrete options, each with its trade-off, the recommended one first with
    "(Recommended)". **Never as free text** with (a)/(b)/(c) — not even in the first round.
+   - A pure building choice the user will not see (an internal name, a library detail) also offers
+     "You decide"; that answer is recorded as *delegated to the builder*, apart from the Assumptions.
+   - The user picks "Other" to explain in their own words → your next message is one open question
+     in plain text, no tool call; wait, the next `AskUserQuestion` comes after their answer.
+   - The call right after an area's last answers opens with "More on <that area>, or next area?".
+   - A new capability raised in the interview is not discussed: it goes to the spec's "Later" list
+     and is offered as a ROADMAP.md backlog entry.
    A question with a UI/UX side (`companion.md`) shows its screen **before the `AskUserQuestion`
    call** ("Show screen", blocks in `companion-screens.md`), options named alike on screen and in the dialog. Under
    `t3-team` the question text names `Screen: <page path>` (the lead shows it to the owner).
@@ -43,7 +50,8 @@ The interview replaces only the conversation of `superpowers:brainstorming`; siz
    > Clarification complete. Classification: architectural, with a written design. Skip the opening message; ask nothing answered below. The understanding is
    > confirmed — no playback. Show screens only with the `/dev` skill's "Show screen" (`companion.md`), only for
    > questions with a UI/UX side. Copy the list
-   > into the spec as the section "Decisions from the interview". Every requirement in the spec traces
+   > into the spec as the section "Decisions from the interview" (delegated ones marked), with "Later" for
+   > capabilities moved out of scope. Every requirement in the spec traces
    > to one of these decisions or to a cited fact; anything else goes into a section "Assumptions" —
    > none stays silent. After the builder check, add the calls you made yourself to the phase's
    > `Decisions:` line in ROADMAP.md.
