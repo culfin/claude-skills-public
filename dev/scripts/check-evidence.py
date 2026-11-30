@@ -57,7 +57,8 @@ untriggered specialists are absent, as any untriggered item. Each Fix review evi
 `round <k>:`; k > 2 is refused (`mark`) and reported (`check`): at most 2 fix rounds, then the lead decides.
 It also names every critical with its state, `criticals: <C1 fixed, C2 open: <reason> | none>`; a missing
 `criticals:`, an `open` without its reason, or `none` while other items report a critical is refused and reported
-the same way. A slim gate summary without a `Criticals:` line is reported.
+the same way. A slim gate summary without a `Criticals:` line is reported, and so is a large or security phase whose
+`Path:` line shows a task built inline for a reason other than docs-only, generated, revert or no-agent.
 
 `mark` ticks one item of that section in place (no hand edit of the line): ITEM is the start of its
 name (case-insensitive, must match one item), EVIDENCE the decisive output; it appends the current
@@ -254,6 +255,30 @@ def skipped(state_file, repair=False):
     return out
 
 
+INLINE_OK = re.compile(r"(docs-only|generated|revert)\b|no-agent\b.*\bno subagent tool\b", re.I)
+
+
+def path_problems(text, name):
+    """A large or security phase (gate.md, Gate summary `Path:`) builds a planned task inline only for an allowed reason."""
+    sensitive = re.search(r"^- Tier: large\b", text, re.M) or re.search(r"^- Gate: slim\b[^\n]*\btriggers:[^\n]*\bsecurity\b", text, re.M)
+    if not sensitive:
+        return []
+    m = re.search(r"^- Path: (.*)$", text, re.M)
+    if not m:
+        return [f"gate summary {name}: a large or security phase needs a 'Path:' line "
+                "('<n> dispatched, <n> built inline (<reasons>) | no plan', gate.md)"]
+    inline = re.search(r"(\d+)\s+built inline(?:\s*\(([^)]*)\))?", m.group(1))
+    if not inline or int(inline.group(1)) == 0:
+        return []
+    reasons = [re.sub(r"^(task\s*\d+\s*:\s*)", "", r.strip(), flags=re.I) for r in (inline.group(2) or "").split(";") if r.strip()]
+    bad = [r for r in reasons if not INLINE_OK.match(r)]
+    if len(reasons) < int(inline.group(1)) or bad:
+        return [f"gate summary {name}: built inline in a large or security phase ({'; '.join(bad) or 'reason missing'}) — "
+                "allowed only docs-only, generated, revert, or no-agent: no subagent tool; revert that task and dispatch it "
+                "with its task review (execution.md)"]
+    return []
+
+
 def summary_problems(state_file):
     """The gate summary (docs/gates/phase-<N>.md beside .dev/) counts every critical once (gate.md, Gate summary):
     `Found: <N> critical` equals the entries of `Criticals:`, and each `untested` criterion is a Spec checker one."""
@@ -262,15 +287,16 @@ def summary_problems(state_file):
     gate = state_file.parent.parent / "docs" / "gates" / state_file.name if m and state_file.parent.name == ".dev" else None
     if gate is None or not gate.is_file():
         return []
+    path_issues = path_problems(gate.read_text(encoding="utf-8"), gate.name)
     lines = {k: v for k, v in re.findall(r"^- (Found|Criticals|Criteria): (.*)$", gate.read_text(encoding="utf-8"), re.M)}
     if "Criticals" not in lines:  # a summary from before v4.18.0; the slim gate always has one (v4.21.1)
         slim = re.search(r"^- Gate: slim\b", gate.read_text(encoding="utf-8"), re.M)
-        return [f"gate summary {gate.name}: slim gate summary has no 'Criticals:' line — name each critical "
-                "'<finder — file:line — fixed (round <k>) | open: <reason>>' or write 'none'"] if slim else []
+        return path_issues + ([f"gate summary {gate.name}: slim gate summary has no 'Criticals:' line — name each critical "
+                "'<finder — file:line — fixed (round <k>) | open: <reason>>' or write 'none'"] if slim else [])
     crit = lines["Criticals"].strip()
     entries = [] if re.match(r"none\b", crit, re.I) else [e for e in re.split(r";\s+(?=[^;]*—)", crit) if e.strip()]
     found = re.match(r"\s*(\d+)\s+critical", lines.get("Found", ""))
-    problems = []
+    problems = list(path_issues)
     if found and int(found.group(1)) != len(entries):
         problems.append(f"gate summary {gate.name}: Found says {found.group(1)} critical, Criticals lists {len(entries)}")
     untested = len(re.findall(r"\buntested\b", lines.get("Criteria", "")))

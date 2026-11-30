@@ -35,7 +35,7 @@ Task 2: reviewed (2 findings)          or: reviewed clean
 Task 2: fix round 1/5 (1 addressed, 1 open)
 Task 2: complete (merged 8e01b7d)
 Task 4: interrupted (worktree /abs/path, branch task-4)
-Task 5: built inline — <reason>   (main session; never `dispatched`)
+Task 5: built inline — <reason>   (main session; limits: `gate.md` Path)
 ```
 
 **Resume** reads the ledger, then `git worktree list` and the task branches: `complete` → skip.

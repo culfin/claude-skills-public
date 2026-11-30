@@ -641,6 +641,25 @@ class EvidenceTests(unittest.TestCase):
                     f"- [x] Fix review — round 1: 0 critical; criticals: none @{i}"])
         self.assertEqual(self.run_check(), [])
 
+    def test_large_phase_builds_inline_only_for_allowed_reasons(self):
+        # Owner 30.11.2026: large or security phases dispatch every planned task; inline only for listed reasons.
+        dev = self.root / ".dev"; dev.mkdir(exist_ok=True)
+        gates = self.root / "docs" / "gates"; gates.mkdir(parents=True, exist_ok=True)
+        i = self.sid()
+        (dev / "phase-8.md").write_text(f"## Quality Gate\n- [x] Diff review — 0 critical @{i}\n", encoding="utf-8")
+        def summary(tier, path):
+            (gates / "phase-8.md").write_text(f"## Gate summary\n- Tier: {tier} — x\n" + (f"- Path: {path}\n" if path else "")
+                                              + "- Criticals: none\n", encoding="utf-8")
+            return [p for p in ce.check(self.root, dev / "phase-8.md") if "Path" in p or "built inline" in p]
+        self.assertTrue(summary("large", "1 dispatched, 1 built inline (task 2: small, context loaded)"))
+        self.assertTrue(summary("large", "1 dispatched, 2 built inline (docs-only)"))           # one reason for two tasks
+        self.assertTrue(summary("large", None))                                                  # the line is required
+        self.assertTrue(summary("large", "0 dispatched, 1 built inline (no-agent)"))            # must name the missing tool
+        self.assertEqual(summary("large", "1 dispatched, 2 built inline (docs-only; task 3: generated)"), [])
+        self.assertEqual(summary("large", "0 dispatched, 1 built inline (no-agent: no subagent tool on this host)"), [])
+        self.assertEqual(summary("large", "3 dispatched, 0 built inline"), [])
+        self.assertEqual(summary("small", "0 dispatched, 2 built inline (two small edits)"), [])  # small phases may
+
     def test_slim_gate_summary_needs_a_criticals_line(self):
         dev = self.root / ".dev"; dev.mkdir(exist_ok=True)
         gates = self.root / "docs" / "gates"; gates.mkdir(parents=True, exist_ok=True)
