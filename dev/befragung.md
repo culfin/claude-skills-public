@@ -4,8 +4,9 @@ The interview replaces only the conversation of `superpowers:brainstorming`; siz
 
 ## Procedure
 
-1. **Read what exists:** ADRs under `docs/adr/`, existing specs from the Roadmap, the milestone goal.
-   Whatever is decided there is not asked again.
+1. **Read what exists:** ADRs under `docs/adr/`, existing specs from the Roadmap, the milestone goal,
+   the phase file's `## Interview`. Whatever is decided there is not asked again; an interrupted
+   interview resumes at its recorded frontier.
 2. **Gather facts yourself.** Anything that code, configuration or documentation can answer is
    looked up — never ask the user. A running search is an open prerequisite: only
    the questions that depend on it wait.
@@ -32,6 +33,8 @@ The interview replaces only the conversation of `superpowers:brainstorming`; siz
    - The user picks "Other" to explain in their own words → your next message is one open question
      in plain text, no tool call; wait, the next `AskUserQuestion` comes after their answer.
    - The call right after an area's last answers opens with "More on <that area>, or next area?".
+     Before it, update the checkpoint: the phase file's `## Interview` lists each settled area with
+     its decisions (delegated ones marked) and the open frontier.
    - A new capability raised in the interview is not discussed: it goes to the spec's "Later" list
      and is offered as a ROADMAP.md backlog entry.
    A question with a UI/UX side (`companion.md`) shows its screen **before the `AskUserQuestion`

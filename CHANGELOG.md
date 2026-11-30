@@ -2,6 +2,10 @@
 
 Why things changed, not just what. Rules in the skills stay free of history; it lives here.
 
+## v4.26.0 — 2026-11-30
+
+**dev** — Interview checkpoint (third interview package, idea adapted from OpenGSD, MIT). After each area's last answers, before the next question, the phase file's `## Interview` section records every settled area with its decisions (delegated ones marked) and the open frontier; an interrupted interview reads it and resumes at the recorded frontier instead of starting over. Evidence (`claude plugin eval`, 2 cases × 3 runs, read by hand): writing the checkpoint after a finished area old 0/3 → new 3/3; resuming from a recorded checkpoint 2/3 both (the state was visible in the case either way).
+
 ## v4.25.0 — 2026-11-30
 
 **dev** — Domain probes (second interview package, idea adapted from OpenGSD's domain probing, MIT; own wording). `probes/domains.md` lists, for nine generic domains (multi-tenant and organizations, auth and sessions, scheduling and time zones, units and rounding, payments, plans and trials, files, notifications, APIs and pagination, import and export), the decisions teams tend to leave implicit. The interview's decision tree takes the two or three most relevant probes of each domain the phase touches, plus a project's own `.dev/probes.md` when present; it is not a checklist and is not read on other phases. Evidence (`claude plugin eval`, 2 cases × 3 runs, case texts without hints): the tree of a trial phase for a multi-organization SaaS names at least two of the hidden decisions (second organization, client-set plan, operator-created accounts) old 0/3 → new 3/3; the tree of a calculator phase with values shown in feet asks the rounding direction and step in feet and whether a factory focus enters the result old 0/3 → new 3/3. A first wording reached only 2/3 and 1/3; the units probes were made explicit.
