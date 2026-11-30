@@ -178,7 +178,7 @@ First phase of a new milestone → `defaults.skills.milestone-start` as parallel
 Both: matching tech skills first (`--triggers --step 4a`, router). The phase builds or changes UI
 (criteria or spec name a screen, page, view, dialog or component; any `@type:`; then `--ui` in every step) and `ux-ui-design` is
 available → invoke it in planning mode before the criteria or spec; its UX questions join the round. Questions with a
-UI/UX side: "Show screen", and pass on the hand-off note's screen sentence (`befragung.md`, step 5).
+UI/UX side: "Show screen", and pass on the hand-off note's screen sentence (`befragung.md`, step 6).
 
 **4b. Planning:** `superpowers:writing-plans` with "no execution-method question; do not start
 execution — `/dev` does" (`sources.md` O15). Commit the plan, add `@plan:` to ROADMAP.md, go on to 4c — no approval.

@@ -150,7 +150,7 @@ class DevDocsTests(unittest.TestCase):
         for f in ("SKILL.md", "commands.md"):
             self.assertIn("rollback", text(f).lower(), f)
         self.assertIn("UNVERIFIED", text("stack/docs.md"))
-        self.assertIn("three questions", text("befragung.md"))
+        self.assertIn("only when the frontier is empty", " ".join(text("befragung.md").split()))
         for p in DEV.rglob("*"):
             rel = p.relative_to(DEV).parts  # hidden dirs (.pytest_cache) are tool artefacts
             if p.is_file() and not {"tests", "__pycache__"} & set(rel) and not any(x.startswith(".") for x in rel):
