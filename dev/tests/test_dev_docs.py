@@ -156,6 +156,14 @@ class DevDocsTests(unittest.TestCase):
         self.assertIn('"Done, write the spec" or "Keep asking"', b)
         self.assertIn("each area that rests only on an assumption marked", b)
         self.assertIn("goes into a section \"Assumptions\"", b)
+        # Owner 30.11.2026 (P2): domain probes, loaded only for the domains a phase touches; project probes optional.
+        self.assertIn("**Domain probes:** for each domain in `probes/domains.md` the phase touches", b)
+        self.assertIn("`.dev/probes.md`, if present", b)
+        probes = text("probes/domains.md")
+        for domain in ("Multi-tenant", "Auth and sessions", "Scheduling", "Units, measurement and rounding",
+                       "Payments, plans and trials", "Files and uploads", "Notifications", "APIs and pagination",
+                       "Data import and export"):
+            self.assertIn(f"## {domain}", probes)
         # Owner 30.11.2026 (P1): scope guard, more-or-next per area, delegated choices, freeform follow-up.
         for phrase in ('"You decide"', "*delegated to the builder*", "one open question in plain text, no tool call",
                        '"More on <that area>, or next area?"', 'goes to the spec\'s "Later" list'):

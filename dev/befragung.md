@@ -19,6 +19,9 @@ The interview replaces only the conversation of `superpowers:brainstorming`; siz
    - data lifecycle: create, change, delete, retention
    - domain conventions: units, rounding, naming, time zones
    - existing data and users
+
+   **Domain probes:** for each domain in `probes/domains.md` the phase touches (and the project's
+   `.dev/probes.md`, if present), add its two or three most relevant probes to the tree.
 4. **Decisions in rounds** via `AskUserQuestion`: up to four mutually **independent**
    questions per call (more → further calls in the round). Each question
    changes what gets built, names the fact it rests on (`file:line`, doc or "today: …"),
