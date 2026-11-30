@@ -56,7 +56,8 @@ The interview replaces only the conversation of `superpowers:brainstorming`; siz
    > Clarification complete. Classification: architectural, with a written design. Skip the opening message; ask nothing answered below. The understanding is
    > confirmed — no playback. Show screens only with the `/dev` skill's "Show screen" (`companion.md`), only for
    > questions with a UI/UX side. Copy the list
-   > into the spec as the section "Decisions from the interview" (delegated ones marked), with "Later" for
+   > into the spec as the section "Decisions from the interview", numbered `D-01`, `D-02`, … (tag
+   > `[delegated]` or `[later]` where it applies), with "Later" for
    > capabilities moved out of scope. Every requirement in the spec traces
    > to one of these decisions or to a cited fact; anything else goes into a section "Assumptions" —
    > none stays silent. After the builder check, add the calls you made yourself to the phase's

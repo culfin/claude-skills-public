@@ -13,7 +13,7 @@ Only with ROADMAP.md frontmatter `defaults.gate: slim` (under `t3-team` also `do
    items, `Code review`, those items, summary, commit, headed `<!-- gate: slim; triggers: <… | none> -->`.
 3. Commit, then in one message `Code review` — **exactly one fresh-context reviewer**, Claude Code's
    built-in `/code-review` (Skill `code-review`), args `high <phase base>...HEAD — review against the
-   acceptance criteria in <phase file or @spec: path>; correctness gaps only, no style, no hypothetical
+   acceptance criteria and untagged `D-NN` decisions in <phase file or @spec: path>; correctness gaps only, no style, no hypothetical
    cases` — and the added items in parallel, **each its own Agent dispatch** with its `gate.md` Step A
    analyzer (fresh context, never the main session's own reading; evidence: the agent's `Result:` line —
    an item ticked without one is not done). No `code-review` → `gate.md`'s Spec checker without (b)

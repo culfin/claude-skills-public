@@ -2,6 +2,10 @@
 
 Why things changed, not just what. Rules in the skills stay free of history; it lives here.
 
+## v4.27.0 — 2026-11-30
+
+**dev** — Decision coverage (fourth interview package, idea adapted from OpenGSD's decision coverage gates, MIT). Interview decisions are numbered `D-01`, `D-02`, … in the spec, `[delegated]` or `[later]` where that applies. Planning (4b) runs `scripts/check-decisions.py <spec> <plan>` and commits the plan only when every untagged decision is cited by its id. At the gate, untagged decisions count as acceptance criteria — for the Spec checker and for the slim gate's code review — so a decision that did not reach code or tests is "not met" or "untested", a critical. Blocking rather than a warning: in paired replays of real phases the interview decisions that went missing in the code (a second organization restarting a trial, a client setting its own plan) were real criticals; an id search in the code cannot tell (ids are not in code), the reviewer reading the decision can. Evidence: unit tests for the script; `claude plugin eval` (1 case, 12 decisions, a plan missing one, 3 runs, read by hand): old and new both found the gap when they read the plan (3/3), but only new ran the decision check before committing (old 0/3 → new 3/3). The hot path stays at 7619 words (wording trimmed in `gate.md`).
+
 ## v4.26.0 — 2026-11-30
 
 **dev** — Interview checkpoint (third interview package, idea adapted from OpenGSD, MIT). After each area's last answers, before the next question, the phase file's `## Interview` section records every settled area with its decisions (delegated ones marked) and the open frontier; an interrupted interview reads it and resumes at the recorded frontier instead of starting over. Evidence (`claude plugin eval`, 2 cases × 3 runs, read by hand): writing the checkpoint after a finished area old 0/3 → new 3/3; resuming from a recorded checkpoint 2/3 both (the state was visible in the case either way).
