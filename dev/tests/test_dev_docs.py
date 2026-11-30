@@ -156,6 +156,9 @@ class DevDocsTests(unittest.TestCase):
         self.assertIn('"Done, write the spec" or "Keep asking"', b)
         self.assertIn("each area that rests only on an assumption marked", b)
         self.assertIn("goes into a section \"Assumptions\"", b)
+        # Owner 30.11.2026 (P3): the interview writes a checkpoint per area and resumes from it.
+        self.assertIn("the phase file's `## Interview`. Whatever is decided there is not asked again", b)
+        self.assertIn("update the checkpoint: the phase file's `## Interview` lists each settled area", b)
         # Owner 30.11.2026 (P2): domain probes, loaded only for the domains a phase touches; project probes optional.
         self.assertIn("**Domain probes:** for each domain in `probes/domains.md` the phase touches", b)
         self.assertIn("`.dev/probes.md`, if present", b)
