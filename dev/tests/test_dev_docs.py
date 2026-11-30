@@ -156,6 +156,10 @@ class DevDocsTests(unittest.TestCase):
         self.assertIn('"Done, write the spec" or "Keep asking"', b)
         self.assertIn("each area that rests only on an assumption marked", b)
         self.assertIn("goes into a section \"Assumptions\"", b)
+        # Owner 30.11.2026 (P1): scope guard, more-or-next per area, delegated choices, freeform follow-up.
+        for phrase in ('"You decide"', "*delegated to the builder*", "one open question in plain text, no tool call",
+                       '"More on <that area>, or next area?"', 'goes to the spec\'s "Later" list'):
+            self.assertIn(phrase, b)
         for p in DEV.rglob("*"):
             rel = p.relative_to(DEV).parts  # hidden dirs (.pytest_cache) are tool artefacts
             if p.is_file() and not {"tests", "__pycache__"} & set(rel) and not any(x.startswith(".") for x in rel):
@@ -795,9 +799,11 @@ class DevDocsTests(unittest.TestCase):
         total = sum(n for n, _ in sizes)
         # Hot path raised 2026-11-14 by owner decision for always-on UI/UX review (7500 → 7650).
         # Total raised 2026-11-23 by owner decision for the opt-in slim gate (38189 → 38404, +215).
-        msg = f"hot path {hot}/7650, total {total}/38404; largest: {sizes[:5]}"
+        # Total raised 2026-11-30 by owner decision for the interview packages P1–P4 only: interview flow, domain
+        # probe library, interview checkpoint, decision coverage (38404 → 39404, +1000). The hot path stays.
+        msg = f"hot path {hot}/7650, total {total}/39404; largest: {sizes[:5]}"
         self.assertLessEqual(hot, 7650, msg)
-        self.assertLessEqual(total, 38404, msg)
+        self.assertLessEqual(total, 39404, msg)
 
 
 if __name__ == "__main__":
