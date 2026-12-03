@@ -199,7 +199,7 @@ input, whole codebase. A confirmed twin goes back through Step B; complex ones g
 1. **Typecheck + lint + tests and Production Build in parallel** — two background commands
    ("Project Commands per Stack"; T3: task IDs to `t3_background_wait`); one after the other only if both write the same output directory.
    Before `[gate-pass]` also run `python3 "$DEV_DIR/scripts/floor-guard.py" --base <phase base>` (`--root` as for the tier); its result
-   (`floor-guard: 0 critical` or the list) joins that evidence. Full runs that rules send to CI: affected suites locally, evidence `<n> passed; full: CI <sha>`; `[x]` waits for that SHA `green` (`ci.md`). A critical finding blocks: undo it,
+   (`floor-guard: 0 critical` or the list) joins that evidence. Full runs that rules send to CI: affected suites locally, evidence `<n> passed; full: CI <sha>`; `[x]` waits for that SHA `green`, then names that run's counts and id (`ci.md`). A critical finding blocks: undo it,
    or record it in `.floor-guard-allow` with the reason after the user's explicit approval. Notes
    (type or lint suppressions) never block; list them in the gate summary.
 2. **E2E Tests** after the build — small tier only if UI files or a user flow changed, large tier

@@ -14,7 +14,7 @@ If `.github/workflows/` exists, CI checks the gate commit while `/dev` goes on:
    PR from the phase branch to `<main>` (`gh pr create`), opened once, never merged here; the push of
    each later commit updates it. T3: `link_pull_request` with its URL at once (`runtime.md`).
    Never push to a protected or production branch for this. **One push, one CI run per phase:** a
-   phase's gate commit goes out together with its completion commit (`SKILL.md` 7.5), which carries
+   phase's gate commit goes out together with its completion commit (`SKILL.md` 7.5; an item awaiting CI: gate commit first), which carries
    the gate SHA's `## CI` line into `docs/gates/`. A CI repair or a `/dev check` round (review findings) goes
    out once, when its checks are green — never commit by commit: every push to an open PR cancels the run of
    the push before it. `<main>` comes into the branch only on a conflict (`gh pr view <pr> --json mergeable`
@@ -41,7 +41,9 @@ If `.github/workflows/` exists, CI checks the gate commit while `/dev` goes on:
    session repairs own SHAs, only reports others;
    Milestone End and Pre-Release Review (one session; Milestone End also starts on its own after the
    last phase) repair every `red`/`timeout` SHA of the milestone or release.
-   - `green <ids>`, or the line says `→ repaired in` → done.
+   - `green <ids>`, or the line says `→ repaired in` → done. An item awaiting it (`gate.md` Step D) gets that run's
+     counts and id before the completion commit, `unit 412 passed, e2e 18 passed; CI run <id>`: the merge's
+     evidence check reads the phase file as it stood before its deletion.
    - `red …` or `timeout` → the repairer halts after the current step: show the failing run(s)
      (`gh run view <id> --log-failed`) and repair (below). A `timeout` from missing `jq` or failing
      `gh` (`gh auth status`) is a tooling problem: report it, never repair.
@@ -51,8 +53,10 @@ If `.github/workflows/` exists, CI checks the gate commit while `/dev` goes on:
 
 ## Repairing a red CI SHA
 
-**Repairing a red CI SHA of a phase, closed or not.** Open a short checklist in
-`docs/gates/phase-<N>.md` (in the phase file while it exists) and let `check-evidence.py check
+**Repairing a red CI SHA of a phase, closed or not.** A deleted phase file comes back first,
+unchanged (`git checkout <gate sha> -- .dev/phase-<N>.md`): its fix reviews, Codex's too, read the requirement there;
+the commit closing the repair deletes it again. Open a short checklist in
+`docs/gates/phase-<N>.md` (in the phase file before completion) and let `check-evidence.py check
 <that file> --before-commit --repair` check it like a gate:
 
 ```markdown

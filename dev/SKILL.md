@@ -194,7 +194,7 @@ cited) exits 0 before you commit the plan, add `@plan:` to ROADMAP.md, go on to 
 
 ### 5. Mandatory Quality Gate
 
-**→ Read `gate.md`**, then `ci.md` at the gate commit. Every checkmark needs evidence; the phase stays `[!]` until all are `[x]`.
+**→ Read `gate.md`**, then `ci.md` at the gate commit.
 
 ### 6. Post-Phase
 
@@ -207,8 +207,8 @@ A check already on the Gate Checklist is not run again, even if a post-skill lis
 1. **Verify Gate Checklist:** `python3 "$DEV_DIR/scripts/check-evidence.py" check` must exit 0. Any unchecked → STOP, return to it in step 5.
 2. Mark `[x]` in ROADMAP.md (replacing `[!]`, dropping `@claim:`); `@spec:` and `@plan:` present (small phases have neither)
 3. **Gate record:** append the phase file's `## CI` and `## Minor (deferred)` to `docs/gates/phase-<N>.md` (it holds the Gate summary); STATE.md stays untouched.
-4. Delete `.dev/phase-<N>.md` and the phase's SDD workspace (`execution.md`).
-5. Commit it all in one commit: `roadmap: complete Phase N — <name>`; then push gate and completion commit together (`ci.md`)
+4. Delete `.dev/phase-<N>.md` and the SDD workspace (`execution.md`) after the last fix round and its reviews, Codex's too (`ci.md`).
+5. One commit, `roadmap: complete Phase N — <name>`; then push gate and completion commit together (`ci.md`)
 6. `git fetch`, then read `git show origin/<main>:<prefix>ROADMAP.md`: every phase of the milestone `[x]`/`[—]` there, this one counted as done → append `Milestone End pending: <milestone name>` below any such lines in STATE.md (a merge keeps all), then Milestone End (`commands.md`)
 
 ### 8. Next Action
