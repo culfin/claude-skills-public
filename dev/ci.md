@@ -42,8 +42,8 @@ If `.github/workflows/` exists, CI checks the gate commit while `/dev` goes on:
    Milestone End and Pre-Release Review (one session; Milestone End also starts on its own after the
    last phase) repair every `red`/`timeout` SHA of the milestone or release.
    - `green <ids>`, or the line says `→ repaired in` → done. An item awaiting it (`gate.md` Step D) gets that run's
-     counts and id before the completion commit, `unit 412 passed, e2e 18 passed; CI run <id>`: the merge's
-     evidence check reads the phase file as it stood before its deletion.
+     counts and id, `unit 412 passed, e2e 18 passed; CI run <id>`, in a commit of its own before the completion
+     commit: the merge's evidence check reads the phase file in the commit before the one deleting it.
    - `red …` or `timeout` → the repairer halts after the current step: show the failing run(s)
      (`gh run view <id> --log-failed`) and repair (below). A `timeout` from missing `jq` or failing
      `gh` (`gh auth status`) is a tooling problem: report it, never repair.
