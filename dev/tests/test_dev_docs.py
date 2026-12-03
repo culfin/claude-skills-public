@@ -665,7 +665,7 @@ class DevDocsTests(unittest.TestCase):
         self.assertIn("pass every background task ID you wait on to `t3_background_wait` at once", s)
         self.assertIn("`## Position` is written only at a halt, pause or hand-off", s)
         self.assertNotIn("Each step overwrites", s)
-        self.assertIn("push gate and completion commit together", s)
+        self.assertIn("push gate and completion commit together (except: `ci.md`)", s)
         self.assertIn("One push, one CI run per phase", " ".join(text("ci.md").split()))
         self.assertIn("~350k tokens of growth since that note", s)
         self.assertIn("never from the end of 4c to the gate commit", s)
