@@ -48,19 +48,17 @@ Wherever **"Show screen"** appears in this skill, this is exactly what is meant 
    tool into `${TMPDIR:-/tmp}/dev-screens/<repo name>/src/<name>.html` — outside the repo, a new name per
    screen (`<phase>-<what>`, e.g. `12-export-options`). Screenshots go next to it; reference them by file name.
 2. **Make the page:** `python3 "$DEV_DIR/scripts/screen-page.py" <fragment>` prints the page path
-   (`…/dev-screens/<repo name>/<name>.html`): styles follow the T3 theme, images become absolute paths.
-3. **Show it.** With T3's tools: `html_preview` with the page path (console empty; check the phone width
-   with `width: 390` and the other theme with `appearance` when the project has them), then `html_render`
-   with the same path, `height` = the preview's `contentHeight`, `title` = the screen's heading. Without
-   them (another host): name the page's absolute path as the message's last line, to open in a browser.
+   (`…/dev-screens/<repo name>/<name>.html`): styles follow the host theme, images are embedded.
+3. **Show it.** OpenBot: `openbot.html_render` with the page file's content as `html` and `title` = the
+   screen's heading (the frame fits the page; on phones about 360px wide). Other hosts: name the page's
+   absolute path as the message's last line, to open in a browser.
 4. **Ask after it:** a question about the screen comes after the render, via `AskUserQuestion` with the
-   option labels exactly as on the screen. Under `t3-team` a task thread's question goes to the project lead,
-   who does not see your thread: its text names `Screen: <page path>` (also in a `QUESTION`), and the lead shows
-   that page before asking the owner.
+   option labels exactly as on the screen. A child task's question goes to its starter,
+   who does not see the task: its `QUESTION` names `Screen: <page path>`, and the starter shows
+   that page before asking the user.
 
 A screen shows the state **after** the change, never the one before — it is the confirmation surface.
-**Real screens** of the running app come from T3's `preview_*` browser tools (a dev server only through the
-project's server action, `runtime.md`), else Playwright; save the shots into the screen's `src/` folder.
+**Real screens** of the running app come from Playwright (a dev server as in `runtime.md`); save the shots into the screen's `src/` folder.
 Not here: Claude Code Artifacts and `/design` publish to claude.ai (external storage) — only on the user's
 explicit word.
 

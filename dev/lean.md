@@ -2,7 +2,7 @@
 
 Read only when the ROADMAP.md frontmatter sets `defaults.flow: lean`; without it this file does not
 apply. It adds to `SKILL.md`, `commands.md` and `next.md`; everything not named here runs as usual (claim,
-branch, phase file, gate, PR). Under `t3-team`, its approval (`docs/team.md` `Flow: lean`) is also required.
+branch, phase file, gate, PR). Under a team skill, its approval (`docs/team.md` `Flow: lean`) is also required.
 
 ```yaml
 defaults:
@@ -56,10 +56,10 @@ for any phase (`gate.md`). The builder writes a test per criterion first, named 
 
 - **One session builds and gates one phase.** No hand-off inside a phase: the context hint applies
   only at the phase end, never between 4c tasks.
-- **After step 7 the run ends** with "Phase N done — `/clear`, then `/dev next`" (child thread:
-  report done to the parent, `runtime.md`). The next phase starts in a fresh context with the phase
+- **After step 7 the run ends** with "Phase N done — `/clear`, then `/dev next`" (child task:
+  report done to the starter, `runtime.md`). The next phase starts in a fresh context with the phase
   file, its criteria and `Decisions:` line, not in this session's history.
-- `/dev parallel` and the lead start one child thread per phase, as before.
+- `/dev parallel` and the lead start one child task per phase, as before.
 
 ## Builder: Codex
 
@@ -69,7 +69,7 @@ planning and the gate, so Claude reviews Codex. Pilot projects only.
 1. Write the brief as for the implementer (`execution.md`: the small phase's
    `.superpowers/sdd/phase-…` file, or the plan) and add the test command. The worktree must be clean
    at the phase HEAD.
-2. Run in the background (T3: its task ID to `t3_background_wait`), `--out` under `$TMPDIR`:
+2. Run in the background (its end wakes you), `--out` under `$TMPDIR`:
    `bash "$DEV_DIR/scripts/codex-build.sh" --brief <file> --head <HEAD sha> --out <file> --roadmap <path>`
    `--roadmap` is the phase's own ROADMAP.md relative to the worktree root, the same file `/dev` reads
    for the phase (`<prefix>ROADMAP.md`; monorepo: `apps/web/ROADMAP.md`); omitted = `ROADMAP.md` at the root.

@@ -15,7 +15,7 @@ Every real screen contains the actual names, values and texts of the current pro
 - **Visual first.** A screen that is mostly text is wrong — write that text in the chat instead.
   Text on a screen: headings, labels, captions of at most one or two sentences per block.
 - **One statement per screen**; the heading states it.
-- **Colors only via these variables** (they follow the T3 theme): `var(--success)` done/good,
+- **Colors only via these variables** (they follow the host theme): `var(--success)` done/good,
   `var(--warning)` notice/in progress, `var(--error)` critical/blocker, `var(--accent)`
   current/recommended; surfaces `var(--bg-secondary)`, lines `var(--border)`.
 - **The recommended option** visibly carries "Recommended" and **the same label** as the option in

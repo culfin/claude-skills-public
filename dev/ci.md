@@ -12,15 +12,15 @@ If `.github/workflows/` exists, CI checks the gate commit while `/dev` goes on:
    format: STATE.md) `## CI` and follow it.
    CI runs only on `pull_request` (the workflows' `on:`) and the project takes PRs → the route is a
    PR from the phase branch to `<main>` (`gh pr create`), opened once, never merged here; the push of
-   each later commit updates it. T3: `link_pull_request` with its URL at once (`runtime.md`).
+   each later commit updates it. Name its URL in your answer at once.
    Never push to a protected or production branch for this. **One push, one CI run per phase:** a
    phase's gate commit goes out together with its completion commit (`SKILL.md` 7.5; an item awaiting CI: gate commit first), which carries
    the gate SHA's `## CI` line into `docs/gates/`. A CI repair or a `/dev check` round (review findings) goes
    out once, when its checks are green — never commit by commit: every push to an open PR cancels the run of
    the push before it. `<main>` comes into the branch only on a conflict (`gh pr view <pr> --json mergeable`
    → `CONFLICTING`) or when the merge itself refuses a branch that is behind; `BEHIND` alone is no reason.
-2. After the push, start `bash "$DEV_DIR/scripts/ci-watch.sh" <gate sha>` with `run_in_background` (T3: its task ID to
-   `t3_background_wait` at once, `runtime.md`); the gate SHA goes into the phase file right after the gate commit:
+2. After the push, start `bash "$DEV_DIR/scripts/ci-watch.sh" <gate sha>` with `run_in_background` (its end wakes
+   you, `runtime.md`); the gate SHA goes into the phase file right after the gate commit:
    ```markdown
    ## CI
    - <sha>

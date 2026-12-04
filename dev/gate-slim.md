@@ -1,6 +1,6 @@
 # Slim gate — opt-in
 
-Only with ROADMAP.md frontmatter `defaults.gate: slim` (under `t3-team` also `docs/team.md` line
+Only with ROADMAP.md frontmatter `defaults.gate: slim` (under a team skill also `docs/team.md` line
 `Gate: slim`). Replaces `gate.md`'s checklist, Steps A–C and `## Minor (deferred)`; the rest stays.
 
 1. **Deterministic checks first:** Step D; red → fix (not a round). **Green rule:** every test or guard
@@ -28,7 +28,7 @@ Only with ROADMAP.md frontmatter `defaults.gate: slim` (under `t3-team` also `do
    counts: tick `round <k>: <result>; criticals: <C1 fixed, C2 open: <reason> | none>` — every critical the gate
    found so far, also the ones fixed in an earlier round; `none` only if no item found one — with
    `check-evidence.py mark`, which refuses round 3, a round without `criticals:` and an `open` without its reason. Still a gap after round 2 → **no third round**: push, open or keep the PR
-   (`ci.md`), list each gap under `Open:`, leave `[!]`, halt for the user (child thread: the lead).
+   (`ci.md`), list each gap under `Open:`, leave `[!]`, halt for the user (child task: its starter).
 5. **A critical in a file the phase diff changes, or one that bypasses an acceptance criterion, is an
    in-spec gap** — also when pre-existing or on unchanged lines: it goes into the next fix round, never
    a follow-up (a migration it needs is written; running it beyond dev stays a halt). Any other finding

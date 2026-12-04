@@ -28,8 +28,8 @@ checks it only when it is there.
 
 ## Screens
 
-`/dev` shows UI screens as self-contained HTML pages: in T3 with `html_preview`/`html_render` in the
-thread, on other hosts as a file path to open. No server, no port, nothing to configure.
+`/dev` shows UI screens as self-contained HTML pages: in OpenBot with `openbot.html_render` in the
+chat, on other hosts as a file path to open. No server, no port, nothing to configure.
 
 ## superpowers on hosts other than Claude Code
 

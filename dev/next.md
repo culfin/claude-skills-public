@@ -4,7 +4,7 @@ Read when the router in `SKILL.md` points here (`/dev next <N>`, Session Start s
 
 ## Pick a phase
 
-**Triggered by:** `/dev next <N>` (also the task of a child thread). `/dev next <N> on <branch>` (a
+**Triggered by:** `/dev next <N>` (also the brief of a child task). `/dev next <N> on <branch>` (a
 child that continues a phase): first `git fetch -q && git switch <branch>`; the claim is then this
 branch's. Session Start runs as usual; step 6 then takes Phase N instead of the first open one:
 

@@ -38,18 +38,18 @@ The interview replaces only the conversation of `superpowers:brainstorming`; siz
    - A new capability raised in the interview is not discussed: it goes to the spec's "Later" list
      and is offered as a ROADMAP.md backlog entry.
    A question with a UI/UX side (`companion.md`) shows its screen **before the `AskUserQuestion`
-   call** ("Show screen", blocks in `companion-screens.md`), options named alike on screen and in the dialog. Under
-   `t3-team` the question text names `Screen: <page path>` (the lead shows it to the owner).
+   call** ("Show screen", blocks in `companion-screens.md`), options named alike on screen and in the dialog. A child
+   task's `QUESTION` names `Screen: <page path>` (the starter shows it to the user).
    **Core-rule phase** (`SKILL.md` 4a): the first question shows the `Domain model:` — Current and
    Intended side by side — and asks whether Intended is what the user means: "matches" or "differs"
    with the difference in their words, neither marked "(Recommended)": Intended is your draft, a
-   recommendation invites a click-through. It asks about the rule, never a solution. Record the answer as `Confirmed: <who>, <date>`. Under t3-team the product role (via the
+   recommendation invites a click-through. It asks about the rule, never a solution. Record the answer as `Confirmed: <who>, <date>`. Under a team skill the product role (via the
    project lead) confirms it.
 5. **The user ends the interview, never you.** When the frontier looks empty, ask via `AskUserQuestion`
    with the decisions as a short list in the question, one line per checklist area, each area that
    rests only on an assumption marked: "Done, write the spec" or "Keep asking" (an area may be named).
    Recommend "Keep asking" while any area rests only on an assumption, else "Done". "Keep asking" →
-   the next round on that area, else on the weakest-covered ones. Under `t3-team` it goes through the lead. If the user only clicked
+   the next round on that area, else on the weakest-covered ones. A child task asks its starter. If the user only clicked
    through recommendations, the summary names the most far-reaching one that later answers depend on.
 6. **Hand-off to `superpowers:brainstorming`** with this note, followed by the list:
 
