@@ -110,6 +110,6 @@ A child task skips step 7.6 (Milestone End) unless its brief starts Milestone En
 **At the context hint** (`SKILL.md`; its thresholds and boundaries, never mid-gate): no "`/clear`,
 then `/dev next`" — nobody types in a task. Write `## Handoff` and commit the phase file as
 `/dev pause` does (`commands.md`). Then finish with `DONE from <you>: context full on <branch>; PR
-<url|none>; open next <step>, CI <sha|none>`. The parent removes your worktree (clean and pushed; git
-refuses a branch checked out twice), adds a fresh one for `<branch>` and starts a new task there with
-`/dev next <N> on <branch>`. Halts for the user stay as above.
+<url|none>; open next <step>, CI <sha|none>`. The parent starts a new task in the same worktree with
+`/dev next <N> on <branch>` — yours has ended, so one task works in it at a time; the worktree goes
+only after the merge (`/dev status`, "Overview and clean-up"). Halts for the user stay as above.

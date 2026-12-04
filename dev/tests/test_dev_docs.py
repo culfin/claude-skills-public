@@ -388,6 +388,9 @@ class DevDocsTests(unittest.TestCase):
         self.assertIn("no route to it → write the question into `## Handoff`", r)
         self.assertIn("context full on <branch>; PR <url|none>; open next <step>, CI <sha|none>", r)
         self.assertIn("`/dev next <N> on <branch>`", r)
+        # v4.29.0 (owner 04.12.2026): a context-full child's successor reuses its worktree, no remove-and-re-add.
+        self.assertIn("The parent starts a new task in the same worktree with `/dev next <N> on <branch>`", r)
+        self.assertNotIn("adds a fresh one", r)
         self.assertIn("On `<main>` the run then ends", r)
         # v4.12.4 RED: a child starts at its worktree root; with ROADMAP.md in a subfolder
         # `/dev next <N>` there stops with "No ROADMAP.md found".
