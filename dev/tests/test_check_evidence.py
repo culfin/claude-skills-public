@@ -641,6 +641,30 @@ class EvidenceTests(unittest.TestCase):
                     f"- [x] Fix review — round 1: 0 critical; criticals: none @{i}"])
         self.assertEqual(self.run_check(), [])
 
+    def test_rules_apply_only_from_their_release_date(self):
+        # A merge helper checks a gate written on 2026-11-27 with today's checker: rules released later
+        # (round-tick criticals, the slim Criticals line, the Path line) must not fail it.
+        dev = self.root / ".dev"; dev.mkdir(exist_ok=True)
+        gates = self.root / "docs" / "gates"; gates.mkdir(parents=True, exist_ok=True)
+        i = self.sid()
+        (dev / "phase-9.md").write_text("## Quality Gate\n<!-- gate: slim -->\n"
+                                        f"- [x] Security review — Result: 2 critical @{i}\n"
+                                        f"- [x] Fix review — round 1: 0 critical @{i}\n", encoding="utf-8")
+        (gates / "phase-9.md").write_text("## Gate summary\n- Tier: large — sensitive files\n"
+                                          "- Gate: slim — triggers: security; rounds: 1\n- Open: none\n", encoding="utf-8")
+        try:
+            ce.AS_OF = None
+            today = ce.check(self.root, dev / "phase-9.md")
+            self.assertTrue(any("criticals" in p.lower() for p in today), today)
+            self.assertTrue(any("Path:" in p for p in today), today)
+            ce.AS_OF = "2026-11-27"
+            self.assertEqual(ce.check(self.root, dev / "phase-9.md"), [])
+            ce.AS_OF = "2026-11-29"   # round criticals and the Criticals line apply, the Path line not yet
+            mid = ce.check(self.root, dev / "phase-9.md")
+            self.assertTrue(mid and not any("Path:" in p for p in mid), mid)
+        finally:
+            ce.AS_OF = None
+
     def test_large_phase_builds_inline_only_for_allowed_reasons(self):
         # Owner 30.11.2026: large or security phases dispatch every planned task; inline only for listed reasons.
         dev = self.root / ".dev"; dev.mkdir(exist_ok=True)
