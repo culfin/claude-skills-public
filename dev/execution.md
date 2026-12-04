@@ -75,7 +75,7 @@ Record the wave's BASE (`git rev-parse HEAD` on the phase branch).
   single-task wave, or a host without worktree isolation, runs serially in the current tree.
 - **Load brake:** one Agent call per message, with `bash "$DEV_DIR/scripts/load-ok.sh"` before each —
   load changes only between messages. Exit 1 → one background `bash "$DEV_DIR/scripts/load-ok.sh" --wait`
-  (polls ≤ 10 min; T3: task ID to `t3_background_wait`; no foreground `sleep`); exit 1 again →
+  (polls ≤ 10 min; its end wakes you; no foreground `sleep`); exit 1 again →
   run the rest serially in the current tree. A serial task's BASE is HEAD before its
   dispatch (ledger line).
 - **In a worktree, implementers run unit tests only;** integration and E2E run once on the merged

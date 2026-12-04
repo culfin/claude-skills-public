@@ -12,7 +12,7 @@ Execution) stays in `SKILL.md`; the gate is in `gate.md`, CI in `ci.md`.
 2. **Show full roadmap** — in the chat only (screens are for the user interface): blockers
    first, then per milestone `### Milestone 2: UI Shell (1/3)` and a table `# | Phase | Type | Status
    | Spec | Plan` (status done/next/pending/claimed by <branch>), then requirements.
-3. **T3 mode:** worktree overview and removal offer (`runtime.md`, "Overview and clean-up").
+3. **OpenBot mode:** worktree overview and removal offer (`runtime.md`, "Overview and clean-up").
 
 After display: AskUserQuestion with Start/Add/Skip/Done options.
 

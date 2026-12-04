@@ -357,39 +357,39 @@ class DevDocsTests(unittest.TestCase):
     def test_no_debug_auto_trigger_and_check_precondition_single_home(self):
         self.assertNotIn("unexplained build/test failure", text("commands.md") + text("SKILL.md"))
 
-    def test_t3_flow(self):
-        # T3 rebuild (owner 15.11.2026, "Orca raus"): RED 2/2 without it — in T3 "/dev parallel" started
-        # nothing ("needs Orca") and a child thread ended its turn on a CI watcher ("t3_background_wait
-        # unnecessary"); a real worker lost its gate run that way (3.5 h stall).
-        r = text("runtime.md")
+    def test_openbot_flow(self):
+        # v4.29.0 (owner 04.12.2026, "T3 ersetzen"): OpenBot replaces T3 as the parallel host. RED before:
+        # "/dev parallel" on OpenBot started nothing ("not in T3 mode"), a child task asked the user or looked
+        # for `t3_background_wait`, `/dev status` skipped the worktree overview.
+        r = " ".join(text("runtime.md").split())
         self.assertNotIn("orca", r.lower())
-        self.assertIn("## T3 Code", r)
-        self.assertIn("pass\n  the task ID to `t3_background_wait` right after starting it", r)
-        self.assertIn("`link_pull_request`", r)
-        self.assertIn("\n### Child threads\n", r)
+        self.assertIn("## OpenBot", r)
+        self.assertIn("the job's end wakes you; there is nothing to register", r)
+        self.assertIn("`openbot.await_event`", r)
+        self.assertIn("### Child tasks", r)
         hint = text("SKILL.md").split("**Context hint.**", 1)[1].split("\n\n", 1)[0]
-        self.assertIn('As a child thread: `runtime.md`, "Child threads" instead.', hint)
-        for f in ("ci.md", "gate.md", "execution.md"):
-            self.assertIn("t3_background_wait", text(f), f)
+        self.assertIn('As a child task: `runtime.md`, "Child tasks" instead.', hint)
+        for f in DEV.rglob("*"):
+            if f.suffix in (".md", ".py") and "tests" not in f.parts:
+                self.assertNotRegex(f.read_text(), r"\bt3[_/-]|\bT3\b|html_preview|link_pull_request", str(f))
         c = text("companion.md")
-        self.assertIn("`html_render`", c)
-        self.assertIn("`Screen: <page path>`", c)  # t3-team: the lead shows a task thread's screen to the owner
+        self.assertIn("`openbot.html_render`", c)
+        self.assertIn("`Screen: <page path>`", c)  # the starter shows a child task's screen to the user
         for gone in ("companion.sh", "?key=", "alive check", "DEV_COMPANION"):
             self.assertNotIn(gone, c)
         for f in DEV.glob("*.md"):
             self.assertNotIn("orca", f.read_text().lower(), f.name)
 
     def test_t3_followups(self):
-        # v4.12.2 RED (16.11.2026): an outside-T3 session with a T3 lead tried SendMessage or asked the
-        # absent user (2/2); a context-full follow-up child started from main without the old branch's
-        # 9 commits; a worker claimed on T3's temporary `t3/<id>` branch; `/dev parallel 3` on <main>
-        # also handed off Phase 4; Orca words survived outside runtime.md.
+        # v4.12.2 RED (16.11.2026): a session with an unreachable lead asked the absent user (2/2); a
+        # context-full follow-up child started from main without the old branch's 9 commits;
+        # `/dev parallel 3` on <main> also handed off Phase 4; Orca words survived outside runtime.md.
         r = " ".join(text("runtime.md").split())
-        self.assertIn("unless the lead runs in T3", r)
+        self.assertIn("no route to it → write the question into `## Handoff`", r)
         self.assertIn("context full on <branch>; PR <url|none>; open next <step>, CI <sha|none>", r)
         self.assertIn("`/dev next <N> on <branch>`", r)
         self.assertIn("On `<main>` the run then ends", r)
-        # v4.12.4 RED: a child thread starts at its worktree root; with ROADMAP.md in a subfolder
+        # v4.12.4 RED: a child starts at its worktree root; with ROADMAP.md in a subfolder
         # `/dev next <N>` there stops with "No ROADMAP.md found".
         self.assertIn("ROADMAP.md not at the repo root: `cd <its directory>, then /dev next <N>`", r)
         self.assertNotIn("workspace card", r)
@@ -398,7 +398,7 @@ class DevDocsTests(unittest.TestCase):
         self.assertIn("`/dev next <N> on <branch>`", cm)
         self.assertNotIn("workspace", cm)
         step2 = " ".join(text("SKILL.md").split("2. **On `<main>`**", 1)[1].split("\n   Mark phase", 1)[0].split())
-        self.assertIn("on a host's `t3/…` branch", step2)
+        self.assertIn("OpenBot mode: hand Phase N off", step2)
 
     def test_codex_tool_names(self):
         r = text("runtime.md")
@@ -486,20 +486,20 @@ class DevDocsTests(unittest.TestCase):
         # Overview + removal offer: RED 2 of 2 without it (no overview; invented criteria, guessed
         # command, dirty and live workspaces offered for removal under time pressure).
         block = text("runtime.md").split("**Overview and clean-up**", 1)[1].split("**Dev servers", 1)[0]
-        for needle in ("t3_worktree_list", "--porcelain", "origin/<branch>..HEAD",
+        for needle in ("`git worktree list`", "--porcelain", "origin/<branch>..HEAD",
                        "never `--force`, never delete the branch", "not removable:", "don't ask"):
             self.assertIn(needle, block)
         self.assertIn('"Overview and clean-up"', text("commands.md"))
 
     def test_parent_asks_and_dev_is_own_call(self):
         # Lead-only questions (owner 13.11.2026): RED 2 of 3 without it (worker asked the user in its own
-        # session and halted on dev migration/deploy). T3: the parent thread asks, never a name.
+        # session and halted on dev migration/deploy). OpenBot: the starter asks, never a name.
         halt = text("SKILL.md").split("## Halt on Irreversible Actions", 1)[1].split("\n---", 1)[0]
         for needle in ("beyond dev", "Dev deploys and dev-database migrations", "announce shared ones",
-                       "Production deploys, releases", "Only the thread the user reads asks the user"):
+                       "Production deploys, releases", "Only the chat the user reads asks the user"):
             self.assertIn(needle, halt)
-        ask = text("runtime.md").split("### Asking for the user", 1)[1].split("### Child threads", 1)[0]
-        for needle in ("**Delegated thread**", "pending request", "`QUESTION`", "`lead: <name>`",
+        ask = text("runtime.md").split("### Asking for the user", 1)[1].split("### Child tasks", 1)[0]
+        for needle in ("**Task**", "`openbot.message_task`", "`QUESTION <id>:", "`lead: <name>`", "`replyToMessageId`",
                        "**verbatim**", "`Decisions:`", "summaries are information", "never a session by name"):
             self.assertIn(needle, ask)
         self.assertNotIn("A relayed yes is not the user's yes", text("runtime.md"))
@@ -512,23 +512,24 @@ class DevDocsTests(unittest.TestCase):
                        "The run ends after Phase N"):
             self.assertIn(needle, pick)
         par = " ".join(text("runtime.md").split("**Parallel phase**", 1)[1].split("### Asking for the user", 1)[0].split())
-        for needle in ("`/dev parallel [<N> …]`", "multiSelect", "Not in T3 mode → say so, start nothing",
-                       "`hire developer`", '`isolation: "worktree"`', "title `phase-<N>-<slug>`",
+        for needle in ("`/dev parallel [<N> …]`", "multiSelect", "Not in OpenBot mode, or inside a task → say so, start nothing",
+                       "its developer hand-off", "`git fetch -q && git worktree add <path> -b phase-<N>-<slug> origin/<main>`",
+                       "then `openbot.start_task` with title `phase-<N>-<slug>`", "never ask the user", "\"Work only in the worktree `<path>`: `/dev next <N>`\"",
                        "counts the handed-off phases as claimed", "never runs `/dev parallel`"):
             self.assertIn(needle, par)
         self.assertNotIn("/dev next — Phase", text("runtime.md"))
         self.assertIn("/dev parallel", text("SKILL.md").split("---", 2)[1])
 
-    def test_child_threads_finish_with_done(self):
-        workers = " ".join(text("runtime.md").split("### Child threads", 1)[1].split())
+    def test_child_tasks_finish_with_done(self):
+        workers = " ".join(text("runtime.md").split("### Child tasks", 1)[1].split())
         self.assertIn("**Phase done** (`[x]` and pushed; `/dev` never merges — the PR waits for whoever merges): finish with `DONE from <you>: phase <N> done", workers)
         self.assertIn("claim no further phase", workers)
         self.assertIn("report `milestone end due <milestone>` to the parent when every phase of that milestone is `[x]`/`[—]` on `origin/<main>`", workers)
         self.assertIn("the parent starts Milestone End as its own task via `Milestone End pending: <milestone>` in STATE.md", workers)
         self.assertIn("on a Claude host cheap = haiku", " ".join(text("models.md").split()))
-        # v4.16.7: a Milestone End task is itself a child thread and must run it; a non-merging thread names the due milestone in its DONE.
+        # v4.16.7: a Milestone End task is itself a child and must run it; a non-merging child names the due milestone in its DONE.
         self.assertIn("skips step 7.6 (Milestone End) unless its brief starts Milestone End (STATE.md `Milestone End pending:`), then it runs it", workers)
-        self.assertIn("if your thread does not merge, name `milestone end due <milestone>` in your `DONE`", workers)
+        self.assertIn("if your task does not merge, name `milestone end due <milestone>` in your `DONE`", workers)
         self.assertIn("inherits the session model", " ".join(text("models.md").split()))
         self.assertNotIn("costliest", text("models.md"))
 
@@ -537,7 +538,7 @@ class DevDocsTests(unittest.TestCase):
         # instead of handing the phase off; without Orca agents had to guess the way off <main>.
         pre = " ".join(text("SKILL.md").split("### 2–3. Pre-Phase", 1)[1].split("### 4.", 1)[0].split())
         for needle in ("**On `<main>`** (`git branch --show-current`) claim nothing there.",
-                       "T3 mode: hand Phase N off as `/dev parallel <N>` does", "end the run as coordinator",
+                       "OpenBot mode: hand Phase N off as `/dev parallel <N>` does", "end the run as coordinator",
                        "git switch -c phase-<N>-<slug> --no-track origin/<main>",
                        "git push -u origin HEAD:refs/heads/<branch>"):
             self.assertIn(needle, pre)
@@ -661,8 +662,8 @@ class DevDocsTests(unittest.TestCase):
         self.assertNotIn("runtime.md", small)
         self.assertIn("`installPath` in `~/.claude/plugins/installed_plugins.json`", e)
         self.assertNotIn("First explicit `/dev` run", s)
-        self.assertIn("`/dev next <N>` and a child thread skip it", s)
-        self.assertIn("pass every background task ID you wait on to `t3_background_wait` at once", s)
+        self.assertIn("`/dev next <N>` and a child task skip it", s)
+        self.assertIn("**OpenBot:** a background run wakes you when it ends; register nothing.", s)
         self.assertIn("`## Position` is written only at a halt, pause or hand-off", s)
         self.assertNotIn("Each step overwrites", s)
         self.assertIn("push gate and completion commit together (except: `ci.md`)", s)
@@ -695,7 +696,7 @@ class DevDocsTests(unittest.TestCase):
 
     def test_next_split_load_brake_and_trigger(self):
         # v4.17.0 RED: every `/dev next <N>` read all of commands.md (~1900 dead words); the description
-        # fired in reviewer/design task threads; the load brake woke the developer up to 10 times.
+        # fired in reviewer/design tasks; the load brake woke the developer up to 10 times.
         sk = text("SKILL.md")
         self.assertIn("| `/dev next <N>`; `/dev parallel [<N> …]` | `next.md`;", sk)
         nx = text("next.md")
@@ -704,10 +705,10 @@ class DevDocsTests(unittest.TestCase):
             self.assertNotIn(sec + "\n\n**", text("commands.md"))
             self.assertNotIn(sec + "\n\nSession", text("commands.md"))
         self.assertIn("In `next.md`.", text("commands.md"))
-        self.assertIn("not in a task thread whose task is not `/dev …`", sk.split("---", 2)[1])
+        self.assertIn("not in a task whose brief is not `/dev …`", sk.split("---", 2)[1])
         ex = " ".join(text("execution.md").split())
         self.assertIn('one background `bash "$DEV_DIR/scripts/load-ok.sh" --wait`', ex)
-        self.assertIn("task ID to `t3_background_wait`", ex)
+        self.assertIn("(polls ≤ 10 min; its end wakes you; no foreground `sleep`)", ex)
         self.assertNotIn("wait 60 s in the background", ex)
 
     def test_codex_builder_in_lean(self):
@@ -718,7 +719,7 @@ class DevDocsTests(unittest.TestCase):
         lean = " ".join(text("lean.md").split())
         sec = lean.split("## Builder: Codex", 1)[1]
         for s in ('bash "$DEV_DIR/scripts/codex-build.sh" --brief <file> --head <HEAD sha> --out <file>',
-                  "`t3_background_wait`", "**Exit 0:**", "uncommitted", "`Builder: codex`",
+                  "Run in the background (its end wakes you)", "**Exit 0:**", "uncommitted", "`Builder: codex`",
                   "**Exit 3** (`fallback: <reason>`) → the usual 4c with the Claude implementer on the same worktree",
                   "`--keep-partial`", "the `--out` file", "**Exit 2:**", "no push", "`ignored-new:`",
                   "only if Codex's diff is the bulk of the phase",
@@ -800,9 +801,9 @@ class DevDocsTests(unittest.TestCase):
         self.assertEqual([f for f in hot if "gate-slim.md" in text(f)], ["SKILL.md"])
         self.assertIn("SLIM_MAX_ROUNDS = 2", text("scripts/check-evidence.py"))
         self.assertIn("--slim", text("scripts/gate-tier.py"))
-        # T3 thread shows its PR right where the PR is created.
+        # The PR URL is named right where the PR is created.
         pr = next(l for l in text("ci.md").splitlines() if "(`gh pr create`)" in l)
-        self.assertIn("link_pull_request", pr + text("ci.md").split("(`gh pr create`)", 1)[1].split("\n", 2)[1])
+        self.assertIn("Name its URL in your answer", pr + text("ci.md").split("(`gh pr create`)", 1)[1].split("\n", 2)[1])
 
     def test_word_budget(self):
         # Keep /dev lean: hot path read on every phase (models.md included since v4), whole skill not above v2.

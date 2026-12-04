@@ -4,12 +4,15 @@
     python3 screen-page.py FRAGMENT.html [--name NAME] [--dir DIR]
 
 Writes DIR/NAME.html (DIR default: ${TMPDIR:-/tmp}/dev-screens/<repo name>/, outside the repo; NAME
-default: the fragment's file name) and prints its absolute path. Relative <img src> paths become absolute
-(resolved next to the fragment), so html_preview/html_render inline them. Colours follow the T3 theme
-variables (html_render's base sheet); the :where(:root) fallbacks apply only where no theme sets them
-(a static file opened in a browser). No background on html/body, no outer card: html_render's frame rules.
+default: the fragment's file name) and prints its absolute path. Relative <img src> files (resolved next to
+the fragment) are embedded as data: URLs, since a page shown by html_render loads no local paths; a missing
+file keeps its absolute path. Colours follow the host theme variables (html_render's base sheet); the
+:where(:root) fallbacks apply only where no theme sets them (a static file opened in a browser). No
+background on html/body, no outer card: html_render's frame rules.
 """
 import argparse
+import base64
+import mimetypes
 import os
 import re
 import subprocess
@@ -73,7 +76,12 @@ def main():
         url = m.group(2)
         if re.match(r"^(?:[a-z][a-z0-9+.-]*:|/|#)", url, re.I):
             return m.group(0)
-        return f'{m.group(1)}{os.path.normpath(os.path.join(base, url))}{m.group(3)}'
+        path = os.path.normpath(os.path.join(base, url))
+        mime = mimetypes.guess_type(path)[0]
+        if mime and mime.startswith("image/") and os.path.isfile(path):
+            with open(path, "rb") as f:
+                path = f"data:{mime};base64,{base64.b64encode(f.read()).decode()}"
+        return f'{m.group(1)}{path}{m.group(3)}'
 
     body = re.sub(r'(<img\b[^>]*?\bsrc=")([^"]+)(")', absolute, body, flags=re.I)
     out_dir = a.dir or os.path.join(os.environ.get("TMPDIR", "/tmp"), "dev-screens", repo_name(os.getcwd()))
