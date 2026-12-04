@@ -201,6 +201,16 @@ def is_slim(text, repair=False):
     return slim
 
 
+# Rules added after a gate was written must not fail it later (a merge helper checks old gate commits with today's
+# checker). `check --as-of <YYYY-MM-DD>` (the evidence commit's date) skips every rule released after that date.
+RULE_SINCE = {"round criticals": "2026-11-28", "slim summary criticals line": "2026-11-28", "path line": "2026-11-30"}
+AS_OF = None
+
+
+def rule_applies(rule):
+    return AS_OF is None or AS_OF >= RULE_SINCE[rule]
+
+
 def round_problem(name, evidence, earlier=0):
     """Slim gate: a Fix review names its round, at most SLIM_MAX_ROUNDS, and every critical the gate found so far
     (EARLIER = criticals the other items report); None if fine."""
@@ -212,6 +222,8 @@ def round_problem(name, evidence, earlier=0):
     if int(m.group(1)) > SLIM_MAX_ROUNDS:
         return (f"slim gate: {name} round {m.group(1)} refused — at most {SLIM_MAX_ROUNDS} fix rounds; halt, keep the PR "
                 "open, list the remaining findings under 'Open:' in the gate summary for the lead (gate-slim.md)")
+    if not rule_applies("round criticals"):
+        return None
     c = CRITICALS.search(evidence)
     if not c or not c.group(1).strip():
         return (f"slim gate: {name} must name every critical with its state "
@@ -260,6 +272,8 @@ INLINE_OK = re.compile(r"(docs-only|generated|revert)\b|no-agent\b.*\bno subagen
 
 def path_problems(text, name):
     """A large or security phase (gate.md, Gate summary `Path:`) builds a planned task inline only for an allowed reason."""
+    if not rule_applies("path line"):
+        return []
     sensitive = re.search(r"^- Tier: large\b", text, re.M) or re.search(r"^- Gate: slim\b[^\n]*\btriggers:[^\n]*\bsecurity\b", text, re.M)
     if not sensitive:
         return []
@@ -290,7 +304,7 @@ def summary_problems(state_file):
     path_issues = path_problems(gate.read_text(encoding="utf-8"), gate.name)
     lines = {k: v for k, v in re.findall(r"^- (Found|Criticals|Criteria): (.*)$", gate.read_text(encoding="utf-8"), re.M)}
     if "Criticals" not in lines:  # a summary from before v4.18.0; the slim gate always has one (v4.21.1)
-        slim = re.search(r"^- Gate: slim\b", gate.read_text(encoding="utf-8"), re.M)
+        slim = rule_applies("slim summary criticals line") and re.search(r"^- Gate: slim\b", gate.read_text(encoding="utf-8"), re.M)
         return path_issues + ([f"gate summary {gate.name}: slim gate summary has no 'Criticals:' line — name each critical "
                 "'<finder — file:line — fixed (round <k>) | open: <reason>>' or write 'none'"] if slim else [])
     crit = lines["Criticals"].strip()
@@ -421,7 +435,15 @@ def main():
                    help="phase file (.dev/phase-<N>.md) or, in transition, STATE.md; default: see above")
     c.add_argument("--before-commit", action="store_true")
     c.add_argument("--repair", action="store_true")
+    c.add_argument("--as-of", metavar="YYYY-MM-DD", help="check with the rules in force on that date (the evidence "
+                   "commit's date); rules released later are skipped")
     a = p.parse_args()
+    global AS_OF
+    if getattr(a, "as_of", None):
+        if not re.fullmatch(r"\d{4}-\d{2}-\d{2}", a.as_of):
+            print("--as-of needs YYYY-MM-DD", file=sys.stderr)
+            return 2
+        AS_OF = a.as_of
     root = subprocess.run(["git", "rev-parse", "--show-toplevel"], capture_output=True, text=True).stdout.strip()
     if not root:
         print("not inside a git repository", file=sys.stderr)
