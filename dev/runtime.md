@@ -49,12 +49,15 @@ its first 30 characters). `Phase 7: Export für Prüfberichte und Lieferscheine`
 
 - **Background runs** you wait on (gate Step D, `ci-watch.sh`, the load wait in `execution.md`): start
   them with `run_in_background`, then the turn may end — the job's end wakes you; there is nothing to
-  register. Waits over ~15 minutes: `openbot.await_event`. Never a phase `DONE` while a run you wait on
-  is open. Codex: no background commands — run them in the foreground.
+  register. Waits over ~15 minutes: in a task, a background run with a long `timeout` (up to 2 h);
+  `openbot.await_event` only in the agent's own chat, never in a task. Never a phase `DONE` while a run
+  you wait on is open. Codex: no background commands — run them in the foreground.
 - **PR opened** → name its URL in your answer.
 - **Overview and clean-up** (`/dev status`): `git worktree list` for this repo. A worktree
-  is a **removal candidate** when its PR is merged, `git -C <path> status --porcelain` and `git -C
-  <path> log origin/<branch>..HEAD` are both empty, and no task works in it. Candidates go into one
+  is a **removal candidate** when its PR is merged, `git -C <path> status --porcelain` is empty, its
+  commits are pushed — `origin/<branch>` exists (`git rev-parse --verify -q origin/<branch>`) and `git -C
+  <path> log origin/<branch>..HEAD` is empty, or `git -C <path> merge-base --is-ancestor HEAD
+  origin/<main>` succeeds; a deleted remote branch alone is not pushed — and no task works in it. Candidates go into one
   AskUserQuestion (multiSelect, "Keep all" last) with the step's own question; others get a line
   `not removable: <branch> (<uncommitted|unpushed|task running>)`. On the yes: `git worktree remove
   <path>` — never `--force`, never delete the branch. "Just clean up, don't ask" changes none of this.
@@ -67,7 +70,7 @@ yes). Not in OpenBot mode, or inside a task → say so, start nothing. Without n
 over the `[ ]` phases of the current milestone that no branch claims and that build on no phase not yet
 `[x]` (`next.md`, "Pick a phase"); each phase left out gets a line with its reason. Per chosen or
 named phase one task: with a team skill, its developer hand-off (slot, brief, `DONE`); without it
-first `git fetch -q && git worktree add <path> -b phase-<N>-<slug> origin/<main>` (`<path>` beside the
+first `git fetch -q && git worktree add <path> -b phase-<N>-<slug> --no-track origin/<main>` (`<path>` beside the
 repo, never inside it), then `openbot.start_task` with title `phase-<N>-<slug>` and a brief: "Work only in
 the worktree `<path>`: `/dev next <N>`" (ROADMAP.md not at the repo root: `cd <its directory>, then /dev next <N>`)
 plus "never ask the user: end your turn with `QUESTION <id>: <question>; options <a (recommended)|b|…>`
@@ -85,8 +88,8 @@ whoever started it, never the user and never a session by name:
 - **Task** (started with `openbot.start_task`): the user does not read it, even though AskUserQuestion
   exists there. End your turn with one line `QUESTION <id>: <question>; options <a (recommended)|b|…>`
   (a screen: add `Screen: <page path>`); the starter asks the user and replies with `openbot.message_task`.
-- **Agent started by another agent's message:** the same `QUESTION` line as a reply to that message
-  (`openbot.send_message` with `replyToMessageId`), then wait for the answer.
+- **Agent started by another agent's message:** your turn's final answer is the reply to it — end the
+  turn with the same `QUESTION` line, no extra message, then wait for the answer.
 - **Elsewhere**, a session whose start prompt names `lead: <name>`: `SendMessage` to that lead; no
   route to it → write the question into `## Handoff` and push as `/dev pause` does, post it as a
   PR comment `## Handoff` if a PR exists, and halt. Never ask the user instead.

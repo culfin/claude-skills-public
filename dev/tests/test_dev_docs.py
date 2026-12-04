@@ -365,7 +365,8 @@ class DevDocsTests(unittest.TestCase):
         self.assertNotIn("orca", r.lower())
         self.assertIn("## OpenBot", r)
         self.assertIn("the job's end wakes you; there is nothing to register", r)
-        self.assertIn("`openbot.await_event`", r)
+        self.assertIn("`openbot.await_event` only in the agent's own chat, never in a task", r)
+        self.assertIn("a background run with a long `timeout` (up to 2 h)", r)
         self.assertIn("### Child tasks", r)
         hint = text("SKILL.md").split("**Context hint.**", 1)[1].split("\n\n", 1)[0]
         self.assertIn('As a child task: `runtime.md`, "Child tasks" instead.', hint)
@@ -489,7 +490,10 @@ class DevDocsTests(unittest.TestCase):
         # Overview + removal offer: RED 2 of 2 without it (no overview; invented criteria, guessed
         # command, dirty and live workspaces offered for removal under time pressure).
         block = text("runtime.md").split("**Overview and clean-up**", 1)[1].split("**Dev servers", 1)[0]
+        # Review 04.12.2026: a deleted remote branch made `log origin/<branch>..HEAD` look empty, i.e. pushed.
         for needle in ("`git worktree list`", "--porcelain", "origin/<branch>..HEAD",
+                       "`git rev-parse --verify -q origin/<branch>`", "merge-base --is-ancestor HEAD",
+                       "a deleted remote branch alone is not pushed",
                        "never `--force`, never delete the branch", "not removable:", "don't ask"):
             self.assertIn(needle, block)
         self.assertIn('"Overview and clean-up"', text("commands.md"))
@@ -502,7 +506,7 @@ class DevDocsTests(unittest.TestCase):
                        "Production deploys, releases", "Only the chat the user reads asks the user"):
             self.assertIn(needle, halt)
         ask = text("runtime.md").split("### Asking for the user", 1)[1].split("### Child tasks", 1)[0]
-        for needle in ("**Task**", "`openbot.message_task`", "`QUESTION <id>:", "`lead: <name>`", "`replyToMessageId`",
+        for needle in ("**Task**", "`openbot.message_task`", "`QUESTION <id>:", "`lead: <name>`", "your turn's final answer is the reply to it",
                        "**verbatim**", "`Decisions:`", "summaries are information", "never a session by name"):
             self.assertIn(needle, ask)
         self.assertNotIn("A relayed yes is not the user's yes", text("runtime.md"))
@@ -516,7 +520,7 @@ class DevDocsTests(unittest.TestCase):
             self.assertIn(needle, pick)
         par = " ".join(text("runtime.md").split("**Parallel phase**", 1)[1].split("### Asking for the user", 1)[0].split())
         for needle in ("`/dev parallel [<N> …]`", "multiSelect", "Not in OpenBot mode, or inside a task → say so, start nothing",
-                       "its developer hand-off", "`git fetch -q && git worktree add <path> -b phase-<N>-<slug> origin/<main>`",
+                       "its developer hand-off", "`git fetch -q && git worktree add <path> -b phase-<N>-<slug> --no-track origin/<main>`",
                        "then `openbot.start_task` with title `phase-<N>-<slug>`", "never ask the user", "\"Work only in the worktree `<path>`: `/dev next <N>`\"",
                        "counts the handed-off phases as claimed", "never runs `/dev parallel`"):
             self.assertIn(needle, par)
