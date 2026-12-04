@@ -85,7 +85,7 @@ def pr_sha(tmp_path):
 
 def run(tmp_path, *extra, variable="16", busy=(0,), other="free", checks=("SUCCESS",), heads=None,
         ev_script=False, pr_phase=None, local_phase=None, pull_ref=True, pr_files=None, ev_arg=None, cwd=None, base_files=None, pr_changes=None, push_base=True,
-        main_advance=None, merge_main=False, base_seq=None, extra_state=None):
+        main_advance=None, merge_main=False, base_seq=None, extra_state=None, extra_env=None):
     repo = make_repo(tmp_path, pr_phase, local_phase, pull_ref, pr_files, base_files, pr_changes, push_base,
                      main_advance, merge_main)
     sha = pr_sha(tmp_path)
@@ -100,7 +100,8 @@ def run(tmp_path, *extra, variable="16", busy=(0,), other="free", checks=("SUCCE
     log.write_text("")
     cfg = tmp_path / "ci.json"
     cfg.write_text(json.dumps(CI_CONFIG))
-    env = {**os.environ, "FAKE_GH_STATE": str(state), "FAKE_GH_LOG": str(log), "DEV_CI_CONFIG": str(cfg)}
+    env = {**os.environ, "FAKE_GH_STATE": str(state), "FAKE_GH_LOG": str(log), "DEV_CI_CONFIG": str(cfg),
+           **(extra_env or {})}
     cmd = [sys.executable, str(SCRIPT), "--repo", str(repo), "--pr", "7", "--poll", "0.05", "--gap", "0.05"]
     if ev_arg is not None:
         cmd += ["--evidence-script", ev_arg]
@@ -1045,8 +1046,9 @@ def test_every_failing_evidence_point_is_reported(tmp_path):
 
 
 def test_no_capacity_config_skips_the_capacity_check(tmp_path):
-    repo_cfg = tmp_path / "none.json"
-    r, log, _ = run(tmp_path, "--ci-config", str(repo_cfg), busy=(16,), extra_state={"queue": "5"})
+    home = tmp_path / "home"
+    home.mkdir()
+    r, log, _ = run(tmp_path, busy=(16,), extra_state={"queue": "5"}, extra_env={"DEV_CI_CONFIG": "", "HOME": str(home)})
     assert r.returncode == 0 and merged(log), r.stdout
     assert "no capacity config" in r.stdout and "actions/runners" not in log and "CI_QUEUE" not in log
 
@@ -1091,3 +1093,27 @@ def test_follow_deploy_waits_for_a_chained_run(tmp_path):
     r, log, _ = run(tmp_path, "--follow-deploy", "--deploy-settle", "0.3",
                     extra_state={"runs_seq": [[GREEN_RUN], [GREEN_RUN], [GREEN_RUN, chained]]})
     assert r.returncode == 8, r.stdout
+
+
+# Review of the /dev integration: a main merge's first parent is the PR side; the deleting commit's own code.
+def test_code_changed_after_gate_then_main_merged_in_exits_6(tmp_path):
+    fix = ("fix: after the gate", {"src/code": "v2"})
+    r, log, _ = run_hist(tmp_path, [GATE, DONE, fix], main_after={"lib/other": "o1"}, merge_main_at=2)
+    assert r.returncode == 6 and not merged(log), r.stdout + r.stderr
+    assert "src/code" in r.stdout
+
+
+def test_code_in_the_commit_deleting_the_phase_file_exits_6(tmp_path):
+    done = (DONE[0], {**DONE[1], "src/code": "v2"})
+    r, log, _ = run_hist(tmp_path, [GATE, done])
+    assert r.returncode == 6 and not merged(log), r.stdout + r.stderr
+    assert "src/code" in r.stdout
+
+
+def test_explicit_missing_ci_config_refuses(tmp_path):
+    r, log, _ = run(tmp_path, "--ci-config", str(tmp_path / "missing.json"))
+    assert r.returncode == 2 and not merged(log), r.stdout
+    d = tmp_path / "env"
+    d.mkdir()
+    r, log, _ = run(d, extra_env={"DEV_CI_CONFIG": str(d / "missing.json")})
+    assert r.returncode == 2 and not merged(log), r.stdout

@@ -43,7 +43,7 @@ reads `~/.config/dev/ci.json` (or `$DEV_CI_CONFIG`, or `--ci-config`):
 `queueVar` is an organization variable holding the number of jobs waiting for a runner (kept current by the
 pool's own monitor), `runnerPrefix` the name prefix of the pool's runners, `instancesVar` an organization variable
 with the pool size (fallback when the queue variable is older than 10 minutes: busy runners ≤ 75 % of the pool).
-Without the file there is no capacity check (GitHub-hosted runners). `dev/scripts/machine.py` keeps ports and
+Without the file there is no capacity check (GitHub-hosted runners); a file named by `--ci-config` or `$DEV_CI_CONFIG` that is missing stops the merge. `dev/scripts/machine.py` keeps ports and
 heavy-run locks under `~/.claude/dev-machine/` (`DEV_MACHINE_HOME`); at most two heavy runs per machine
 (`DEV_HEAVY_MAX`).
 

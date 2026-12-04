@@ -21,7 +21,7 @@ from the base branch; none of these -> skipped; --phase-file checks just that fi
 twice --gap seconds apart; skipped when the merge starts no workflow -> merge -> with --follow-deploy, the dev deploy.
 
 Capacity (self-hosted runner pools only) comes from a JSON file: --ci-config, else $DEV_CI_CONFIG, else
-~/.config/dev/ci.json. Keys: "queueVar" (organization variable holding the number of jobs waiting for a runner, kept
+~/.config/dev/ci.json (a named file that is missing exits 2). Keys: "queueVar" (organization variable holding the number of jobs waiting for a runner, kept
 current by the pool's own monitor), "runnerPrefix" (name prefix of the pool's runners, followed by a digit) and
 "instancesVar" (organization variable with the pool size). The rule: queueVar == 0; when it is missing or older than
 10 min, busy pool runners <= floor(0.75 * instancesVar). No file -> no capacity check (GitHub-hosted runners).
@@ -228,9 +228,10 @@ def capacity_ok():
 
 def load_config(path):
     """The capacity config, {} when no file exists; None when it exists but is unusable."""
-    path = path or os.environ.get("DEV_CI_CONFIG") or os.path.expanduser("~/.config/dev/ci.json")
+    explicit = path or os.environ.get("DEV_CI_CONFIG")
+    path = explicit or os.path.expanduser("~/.config/dev/ci.json")
     if not os.path.exists(path):
-        return {}
+        return None if explicit else {}  # a named file that is missing is a mistake, not "no pool"
     try:
         cfg = json.load(open(path))
         if all(isinstance(cfg.get(k), str) and cfg[k] for k in ("queueVar", "runnerPrefix", "instancesVar")):
@@ -668,8 +669,10 @@ def unchecked_changes(git, since, sha, bref):
     names = diff_names(git, since, sha, "ACDMRT")
     if names is None:
         return None
-    sources = [bref] + [l.split()[1] for l in git("rev-list", "--parents", "--merges", f"{since}..{sha}").stdout.splitlines()
-                        if len(l.split()) > 2]
+    # a merge's parent that is on the base branch (its first parent is the PR side after `git merge main`)
+    on_base = lambda c: not git("merge-base", "--is-ancestor", c, bref).returncode
+    sources = [bref] + [p for l in git("rev-list", "--parents", "--merges", f"{since}..{sha}").stdout.splitlines()
+                        for p in l.split()[1:] if on_base(p)]
     blob = lambda c, f: git("rev-parse", "-q", "--verify", f"{c}:{f}").stdout.strip()
     out = []
     for f in names:
@@ -732,7 +735,10 @@ def evidence(repo, pr, sha, phase_file, script, base_ref):
             say(f"evidence: {len(failed)} of {len(points)} evidence points failed -> no merge")
             return False
         if points:
-            late = unchecked_changes(git, points[0][0], sha, bref)
+            c, kind, _ = points[0]
+            # a gate's evidence is the state before the commit that deleted the phase file: its code counts too
+            since = git("rev-parse", f"{c}^").stdout.strip() if kind == "gate" else c
+            late = unchecked_changes(git, since, sha, bref)
             if late is None:
                 say("evidence: cannot diff the PR after its gate -> no merge")
                 return False
@@ -802,7 +808,7 @@ def main():
     global DEADLINE, RL_BASE, CFG, ORG
     CFG = load_config(a.ci_config)
     if CFG is None:
-        say("capacity config unreadable or incomplete (queueVar, runnerPrefix, instancesVar) -> no merge")
+        say("capacity config missing, unreadable or incomplete (queueVar, runnerPrefix, instancesVar) -> no merge")
         return 2
     DEADLINE = time.monotonic() + a.max_min * 60
     RL_BASE = a.rl_backoff

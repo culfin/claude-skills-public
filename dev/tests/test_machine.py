@@ -70,3 +70,29 @@ def test_expired_entries_are_dropped(tmp_path):
                                                      "ports": {"3000": {"project": "p", "holder": "old", "at": 0}}}))
     assert m(tmp_path, "heavy", "lock", "p1", "--holder", "new").returncode == 0
     assert "3000" not in m(tmp_path, "status").stdout
+
+
+def _listen(family, host):
+    s = socket.socket(family)
+    s.bind((host, 0))
+    s.listen()
+    return s
+
+
+def test_port_take_skips_loopback_listeners(tmp_path):
+    for family, host in ((socket.AF_INET, "127.0.0.1"), (socket.AF_INET6, "::1")):
+        try:
+            s = _listen(family, host)
+        except OSError:
+            continue
+        with s:
+            busy = s.getsockname()[1]
+            r = m(tmp_path, "port", "take", "p", "--holder", host, "--from", str(busy), "--to", str(busy))
+            assert r.returncode == 3, (host, r.stdout)
+
+
+def test_corrupt_state_is_an_error_and_kept(tmp_path):
+    (tmp_path / "state.json").write_text("{broken")
+    r = m(tmp_path, "heavy", "lock", "p", "--holder", "a")
+    assert r.returncode == 6 and "state.json" in r.stderr
+    assert (tmp_path / "state.json").read_text() == "{broken"

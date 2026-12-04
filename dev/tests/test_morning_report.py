@@ -60,3 +60,17 @@ def test_gh_failure_is_one_line_exit_7(tmp_path):
 def test_bad_since_exits_2(tmp_path):
     r = run(tmp_path, {}, "--since", "late")
     assert r.returncode == 2
+
+
+def test_red_workflow_found_by_id_not_name(tmp_path):
+    # two workflows with the same display name: the red one must not be hidden by the other's later green run
+    runs = [{"workflowName": "CI", "workflowDatabaseId": 1, "status": "completed", "conclusion": "failure",
+             "createdAt": "2026-01-09T20:00:00Z", "url": "red"},
+            {"workflowName": "CI", "workflowDatabaseId": 2, "status": "completed", "conclusion": "success",
+             "createdAt": "2026-01-09T21:00:00Z", "url": "green"}]
+    r = run(tmp_path, {"pr_list": [], "run_list": runs})
+    assert section(r.stdout, "Main").strip() == "- CI red: red"
+    log = (tmp_path / "gh.log").read_text()
+    run_call = next(l for l in log.splitlines() if l.startswith("run list"))
+    assert "--branch main" in run_call and "workflowDatabaseId" in run_call
+    assert int(run_call.split("--limit ")[1].split()[0]) >= 200

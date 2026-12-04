@@ -68,12 +68,13 @@ def collect(repo, since, branch):
            gh_json(repo, "pr", "list", "--state", "merged", "--search", f"merged:>={day}", *fields))
     merged = [p for p in prs if p.get("state") == "MERGED" and (t := parse_time(p.get("mergedAt"))) and t >= since]
     opened = [p for p in prs if p.get("state") == "OPEN"]
-    args = ["run", "list", "--limit", "50", "--json", "workflowName,status,conclusion,createdAt,url"]
-    runs = gh_json(repo, *args, *(["--branch", branch] if branch else []))
-    latest = {}
+    args = ["run", "list", "--branch", branch, "--limit", str(LIMIT), "--json",
+            "workflowDatabaseId,workflowName,status,conclusion,createdAt,url"]
+    runs = gh_json(repo, *args)
+    latest = {}  # per workflow id: two workflows may share a display name
     for run in sorted(runs, key=lambda r: r.get("createdAt") or ""):
         if run.get("status") == "completed":
-            latest[run.get("workflowName")] = run
+            latest[run.get("workflowDatabaseId") or run.get("workflowName")] = run
     main_red = [r for r in latest.values() if r.get("conclusion") in FAILED]
     return merged, [p for p in opened if not red(p)], [p for p in opened if red(p)], main_red
 

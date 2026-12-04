@@ -13,10 +13,12 @@ it waits up to that many minutes (run it in the background, its end wakes you). 
 entry holds it and nothing listens on it. Entries expire (ports after 12 h, heavy locks after 3 h), so a
 crashed session blocks nobody for long; renew by taking again with the same holder.
 State: $DEV_MACHINE_HOME/state.json (default ~/.claude/dev-machine), guarded by a file lock.
-Exit codes: 0 ok, 2 usage, 3 no free port, 4 not the holder, 5 heavy limit reached.
+Exit codes: 0 ok, 2 usage, 3 no free port, 4 not the holder, 5 heavy limit reached, 6 state.json unreadable
+(kept as it is).
 """
 import argparse
 import contextlib
+import errno
 import fcntl
 import json
 import os
@@ -26,6 +28,10 @@ import time
 from pathlib import Path
 
 PORT_TTL, HEAVY_TTL = 12 * 3600, 3 * 3600
+
+
+class Broken(Exception):
+    """state.json exists but cannot be read."""
 
 
 def home() -> Path:
@@ -40,9 +46,11 @@ def state():
         fcntl.flock(lock, fcntl.LOCK_EX)
         path = home() / "state.json"
         try:
-            st = json.loads(path.read_text())
-        except (OSError, ValueError):
-            st = {}
+            st = json.loads(path.read_text()) if path.exists() else {}
+            if not isinstance(st, dict):
+                raise ValueError("not an object")
+        except (OSError, ValueError) as exc:  # never wipe what other sessions hold
+            raise Broken(f"{path} unreadable ({exc}); fix or remove it by hand")
         now = time.time()
         st = {"ports": {p: e for p, e in st.get("ports", {}).items() if now - e.get("at", 0) < PORT_TTL},
               "heavy": {k: e for k, e in st.get("heavy", {}).items() if now - e.get("at", 0) < HEAVY_TTL}}
@@ -53,12 +61,22 @@ def state():
 
 
 def listening(port: int) -> bool:
-    with socket.socket() as s:
-        s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
-        try:
-            s.bind(("0.0.0.0", port))
-        except OSError:
-            return True
+    """Something answers on loopback (Vite binds ::1 only) or the port cannot be bound on any address."""
+    for family, host in ((socket.AF_INET, "127.0.0.1"), (socket.AF_INET6, "::1")):
+        with socket.socket(family) as s:
+            s.settimeout(0.3)
+            try:
+                if s.connect_ex((host, port)) == 0:
+                    return True
+            except OSError:
+                pass
+    for family, host in ((socket.AF_INET, "0.0.0.0"), (socket.AF_INET6, "::")):
+        with socket.socket(family) as s:
+            try:
+                s.bind((host, port))
+            except OSError as exc:
+                if family == socket.AF_INET or exc.errno not in (errno.EAFNOSUPPORT, errno.EADDRNOTAVAIL):  # no IPv6 here
+                    return True
     return False
 
 
@@ -156,7 +174,11 @@ def main(argv=None) -> int:
     unlock.set_defaults(fn=heavy_unlock)
     sub.add_parser("status").set_defaults(fn=status)
     a = ap.parse_args(argv)
-    return a.fn(a)
+    try:
+        return a.fn(a)
+    except Broken as exc:
+        print(str(exc), file=sys.stderr)
+        return 6
 
 
 if __name__ == "__main__":
