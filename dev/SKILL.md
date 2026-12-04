@@ -32,9 +32,9 @@ step needs.
 | `/dev updates` | skill `dev-updates` (separate); not available → "`/dev updates` needs the `dev-updates` skill — N updates waiting in `pending/`, nothing applied" | On the command |
 | Frontmatter `defaults.flow: lean`; `defaults.gate: slim` (else never) | `lean.md`; `gate-slim.md` | `/dev init`, `add`, `reorder`, bundled round; 4a; 4c; step 7; 4d; gate |
 | A new use of a foreign skill | `sources.md` | On the change |
-| Implementation; quality gate | `execution.md`; `gate.md` | Step 4c and its resume; gate entry, resuming `[!]` |
+| Implementation; with a plan also; quality gate | `execution.md`; `execution-waves.md`; `gate.md` | Step 4c and its resume; gate entry, resuming `[!]` |
 | CI in background, CI repair | `ci.md` | Gate commit; Pre-Phase step 1; Milestone End, Pre-Release Review, `/dev check` |
-| Subagent models, footer; state formats; unmigrated project | `models.md`, `dispatch-footer.md`; `state.md`; `state-old-format.md` | Before dispatching subagents; before writing a phase file, gate record or STATE.md; old format (Session Start 2) |
+| Subagent models, footer; state formats; unmigrated project, `migrate:`, `Phase head:` | `models.md`, `dispatch-footer.md`; `state.md`; `state-old-format.md` | Before dispatching subagents; before writing a phase file, gate record or STATE.md; old format (Session Start 2) |
 | Screens ("Show screen", without asking; user interface only) | `companion.md`; `companion-screens.md` | Before the first screen; when writing one |
 | Host other than Claude Code; OpenBot hand-off, PR, asking, child tasks | `runtime.md` | When that step comes |
 | Bundled round, interview, ADRs; E2E | `befragung.md`; `e2e-testing.md` | Run start over several phases, architectural 4a; gate Step D |
@@ -116,7 +116,7 @@ task skip it. **OpenBot:** a background run wakes you when it ends; register not
 
 - clarification questions only the user can answer (`befragung.md`);
 - irreversible actions (section above);
-- a gate finding still critical after 3 attempts (or 6 gate rounds in total, `gate.md` Step B), or a task finding after 5 fix rounds that every ruling would only guess (`execution.md`);
+- a gate finding still critical after 3 attempts (or 6 gate rounds in total, `gate.md` Step B), or a task finding after 5 fix rounds that every ruling would only guess (`execution-waves.md`);
 - the context hint (below);
 - Milestone End (`commands.md`);
 - plus the gate's own stops (`gate.md`, `ci.md`).
@@ -150,7 +150,7 @@ First phase of a new milestone → `defaults.skills.milestone-start` as parallel
    `/dev parallel <N>` does (`runtime.md`, "Parallel phase"), report the child task and end the run
    as coordinator. Otherwise `git fetch -q && git switch -c phase-<N>-<slug> --no-track
    origin/<main>` (slug: `runtime.md`), then claim there; push it only as `git push -u origin HEAD:refs/heads/<branch>`.
-   Mark phase `[~]` in ROADMAP.md with `@claim:<current branch>@<today>`. New phase: create `.dev/phase-<N>.md` with `Branch: <current branch>`, `## Position` and `Phase base: <git rev-parse HEAD>`; a `[!]` phase without one stays `[!]`, its file per `next.md`, `phase file missing:`. Takeover: replace the claim and only the `Branch:` line; `Phase base:` stays. Old format: no phase file (`state.md`). Commit them at once as `roadmap: claim Phase N` on this branch, push it (refspec above) if the repo has a remote — never a PR or commit to `<main>` for a claim: `state-check.py` reads claims from every recent branch.
+   Mark phase `[~]` in ROADMAP.md with `@claim:<current branch>@<today>`. New phase: create `.dev/phase-<N>.md` with `Branch: <current branch>`, `## Position` and `Phase base: <git rev-parse HEAD>`; a `[!]` phase without one stays `[!]`, its file per `next.md`, `phase file missing:`. Takeover: replace the claim and only the `Branch:` line; `Phase base:` stays. Commit them at once as `roadmap: claim Phase N` on this branch, push it (refspec above) if the repo has a remote — never a PR or commit to `<main>` for a claim: `state-check.py` reads claims from every recent branch.
 3. Resolve pre-skills: `defaults.phase-types.<@type>.pre` from the frontmatter (post-skills: `.post`); an unknown type → empty lists (reported once, "Parse phases"). Built-in phase types and `@gate:`: `gate.md`.
 4. Dispatch pre-skills as parallel Agent subagents; 4a gets their output paths and reads only relevant findings.
 
@@ -158,7 +158,7 @@ First phase of a new milestone → `defaults.skills.milestone-start` as parallel
 
 **Resume logic:**
 - `[!]` → Quality Gate (step 5) at the first open item of the phase file's Gate Checklist
-- `[~]` with `@plan:` path on disk, or acceptance criteria ending in `Criteria complete.` (small phase; without that line if the phase already has commits) → execution (4c); the ledger says which tasks are done (`execution.md`, "Ledger")
+- `[~]` with `@plan:` path on disk, or acceptance criteria ending in `Criteria complete.` (small phase; without that line if the phase already has commits) → execution (4c); the ledger says which tasks are done (`execution-waves.md`)
 - `[~]` with `@spec:` path on disk → planning (4b)
 - The phase file has `## UI review — approved findings` → those IDs are part of this phase: fix each to its criterion in `UI-REVIEW.md`, then clear it (`state.md`)
 - `[~]` with neither, or with criteria lacking that last line → clarification (4a)
@@ -218,7 +218,5 @@ One status line, then the next phase — unless a halt from "The run" applies.
 ---
 
 ## Error Handling
-
-A `[—]` phase is skipped; status shows its reason.
 
 **Principle:** Never block for recoverable errors (unknown `@type:`, a skill not installed, a malformed `defaults` entry): warn and continue. Stop only for missing ROADMAP.md, broken YAML and "The run" halts.

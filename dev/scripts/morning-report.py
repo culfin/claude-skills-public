@@ -1,0 +1,116 @@
+#!/usr/bin/env python3
+"""Morning report of a repo from `gh` (no model), for a daily routine of whoever leads the project.
+
+  python3 morning-report.py --repo DIR [--since 18:00] [--now ISO|EPOCH] [--branch main]
+
+Sections: Merged (PRs merged since --since), Open, Red (open PRs whose CI has a failure) and Main (the latest
+run of each workflow on --branch, default the repo's default branch, when it ended red). --since is HH:MM
+(the latest such time in the past, so 18:00 at 07:30 means yesterday evening) or an ISO date-time; --now
+replaces the wall clock. If gh fails, the report is one failure line and exit 7.
+Exit codes: 0 ok, 2 bad input, 7 gh failed.
+"""
+import argparse
+import datetime
+import json
+import os
+import re
+import subprocess
+import sys
+
+GH = os.environ.get("DEV_GH_BIN", "gh")
+LIMIT = 200
+FAILED = {"FAILURE", "ERROR", "TIMED_OUT", "STARTUP_FAILURE", "failure", "timed_out", "startup_failure"}
+
+
+def parse_now(value):
+    try:
+        return datetime.datetime.fromtimestamp(float(value)).astimezone()
+    except ValueError:
+        pass
+    t = datetime.datetime.fromisoformat(value)
+    return t if t.tzinfo else t.astimezone()
+
+
+def parse_since(value, now):
+    m = re.fullmatch(r"(\d{1,2}):(\d{2})", value)
+    if m:
+        t = now.replace(hour=int(m[1]), minute=int(m[2]), second=0, microsecond=0)
+        return t if t <= now else t - datetime.timedelta(days=1)
+    t = datetime.datetime.fromisoformat(value)
+    return t if t.tzinfo else t.astimezone()
+
+
+def parse_time(text):
+    try:
+        return datetime.datetime.fromisoformat(text.replace("Z", "+00:00")).astimezone()
+    except (ValueError, AttributeError):
+        return None
+
+
+def gh_json(repo, *args):
+    try:
+        r = subprocess.run([GH, *args], capture_output=True, text=True, cwd=repo)
+    except OSError as exc:
+        raise RuntimeError(f"gh not runnable: {exc}")
+    if r.returncode:
+        raise RuntimeError(r.stderr.strip() or f"gh {args[0]} {args[1]} failed")
+    return json.loads(r.stdout or "[]")
+
+
+def red(pr):
+    return any((c.get("conclusion") or c.get("state")) in FAILED for c in pr.get("statusCheckRollup") or [])
+
+
+def collect(repo, since, branch):
+    fields = ["--limit", str(LIMIT), "--json", "number,title,state,mergedAt,statusCheckRollup"]
+    day = (since - datetime.timedelta(days=1)).strftime("%Y-%m-%d")  # day granularity; filtered exactly below
+    prs = (gh_json(repo, "pr", "list", "--state", "open", *fields) +
+           gh_json(repo, "pr", "list", "--state", "merged", "--search", f"merged:>={day}", *fields))
+    merged = [p for p in prs if p.get("state") == "MERGED" and (t := parse_time(p.get("mergedAt"))) and t >= since]
+    opened = [p for p in prs if p.get("state") == "OPEN"]
+    args = ["run", "list", "--branch", branch, "--limit", str(LIMIT), "--json",
+            "workflowDatabaseId,workflowName,status,conclusion,createdAt,url"]
+    runs = gh_json(repo, *args)
+    latest = {}  # per workflow id: two workflows may share a display name
+    for run in sorted(runs, key=lambda r: r.get("createdAt") or ""):
+        if run.get("status") == "completed":
+            latest[run.get("workflowDatabaseId") or run.get("workflowName")] = run
+    main_red = [r for r in latest.values() if r.get("conclusion") in FAILED]
+    return merged, [p for p in opened if not red(p)], [p for p in opened if red(p)], main_red
+
+
+def main(argv=None):
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("--repo", required=True)
+    ap.add_argument("--since", default="18:00")
+    ap.add_argument("--now")
+    ap.add_argument("--branch", help="default: the repo's default branch")
+    a = ap.parse_args(argv)
+    if not os.path.isdir(a.repo):
+        print("--repo is not a directory", file=sys.stderr)
+        return 2
+    try:
+        now = parse_now(a.now) if a.now else datetime.datetime.now().astimezone()
+        since = parse_since(a.since, now)
+    except (ValueError, OverflowError, OSError):
+        print("bad --now or --since", file=sys.stderr)
+        return 2
+    name = os.path.basename(os.path.abspath(a.repo))
+    try:
+        branch = a.branch or gh_json(a.repo, "repo", "view", "--json", "defaultBranchRef")["defaultBranchRef"]["name"]
+        merged, rest, reds, main_red = collect(a.repo, since, branch)
+    except (RuntimeError, ValueError, KeyError, TypeError) as exc:
+        print(f"# {name} morning report FAILED: {' '.join(str(exc).split())[:120]}")
+        return 7
+    fmt = lambda p: f"- #{p['number']} {p['title']}"
+    print(f"# {name} morning report (since {since.strftime('%Y-%m-%d %H:%M')})")
+    for title, items in (("Merged", [fmt(p) for p in merged]), ("Open", [fmt(p) for p in rest]),
+                         ("Red", [fmt(p) for p in reds]),
+                         ("Main", [f"- {r.get('workflowName')} red: {r.get('url')}" for r in main_red])):
+        print(f"\n## {title}")
+        print("\n".join(items) if items else "- none")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

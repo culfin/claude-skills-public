@@ -23,7 +23,7 @@ python3 "$DEV_DIR/scripts/gate-tier.py" --base <phase base> --type <@type> --tas
 ```
 
 `<phase base>` is the phase file's `Phase base:` line; a CI repair never changes it (none recorded →
-the parent of its `roadmap: claim` commit; a `Phase head:` line: `next.md`). `*.md` files count only towards sensitive paths,
+the parent of its `roadmap: claim` commit; a `Phase head:` line: `state-old-format.md`). `*.md` files count only towards sensitive paths,
 not size. Line 1 is `small` or `large`, the `- …` lines are the reasons; copy both into the checklist
 header. Exit 2 means git failed — fix the base ref, never guess a tier. `@gate: full` forces large (`--gate full`).
 
@@ -210,7 +210,7 @@ input, whole codebase. A confirmed twin goes back through Step B; complex ones g
 
 ## Gate summary
 
-Permanent, in `docs/gates/phase-<N>.md` before the gate commit (old format: STATE.md):
+Permanent, in `docs/gates/phase-<N>.md` before the gate commit:
 
 ```markdown
 ## Gate summary — Phase N: <Name>

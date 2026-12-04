@@ -1,8 +1,8 @@
-# Lean flow — pilot
+# Lean flow
 
 Read only when the ROADMAP.md frontmatter sets `defaults.flow: lean`; without it this file does not
 apply. It adds to `SKILL.md`, `commands.md` and `next.md`; everything not named here runs as usual (claim,
-branch, phase file, gate, PR). Under a team skill, its approval (`docs/team.md` `Flow: lean`) is also required.
+branch, phase file, gate, PR).
 
 ```yaml
 defaults:
@@ -10,8 +10,13 @@ defaults:
   builder: claude   # claude (default) | codex
 ```
 
-`defaults.builder: codex|claude` names who implements in 4c. Missing or any other value → `claude`,
-the usual 4c (`execution.md`).
+`defaults.builder: codex|claude` builds a normal phase in 4c (missing or any other value → `claude`). Each phase's `@type:` and 4a decide first; sensitive wins over UI:
+
+| Phase | Builds in 4c | Adds |
+|---|---|---|
+| Sensitive: `@type:` `auth`, `security`, `migration` or `data`, or it touches SQL, server or deploy files, or secrets | Claude implementer, capable tier | the gate's Codex items, as with `defaults.second-opinion: codex` |
+| UI: `@type:` `ui` or `landing`, or it builds UI (`SKILL.md` 4a) | Claude | step 7: **Show screen** for the owner's acceptance, building block "Before/After" per changed view; a child task adds `Screen: <page path>` to its `DONE` |
+| Normal: all others | `defaults.builder` | — |
 
 ## Cut
 
@@ -59,12 +64,11 @@ for any phase (`gate.md`). The builder writes a test per criterion first, named 
 - **After step 7 the run ends** with "Phase N done — `/clear`, then `/dev next`" (child task:
   report done to the starter, `runtime.md`). The next phase starts in a fresh context with the phase
   file, its criteria and `Decisions:` line, not in this session's history.
-- `/dev parallel` and the lead start one child task per phase, as before.
 
 ## Builder: Codex
 
-With `defaults.builder: codex`, Codex replaces the Claude implementer in 4c; this session keeps
-planning and the gate, so Claude reviews Codex. Pilot projects only.
+When Codex builds (table above), it replaces the Claude implementer in 4c; this session keeps
+planning and the gate, so Claude reviews Codex.
 
 1. Write the brief as for the implementer (`execution.md`: the small phase's
    `.superpowers/sdd/phase-…` file, or the plan) and add the test command. The worktree must be clean
