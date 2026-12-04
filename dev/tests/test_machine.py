@@ -1,0 +1,72 @@
+import json
+import os
+import socket
+import subprocess
+import sys
+import time
+from pathlib import Path
+
+SCRIPT = Path(__file__).resolve().parents[1] / "scripts" / "machine.py"
+
+
+def m(tmp_path, *args, **env):
+    e = {**os.environ, "DEV_MACHINE_HOME": str(tmp_path), **env}
+    return subprocess.run([sys.executable, str(SCRIPT), *args], capture_output=True, text=True, env=e, timeout=30)
+
+
+def free_range():
+    with socket.socket() as s:
+        s.bind(("0.0.0.0", 0))
+        return s.getsockname()[1]
+
+
+def test_port_take_is_unique_and_stable_per_holder(tmp_path):
+    lo = free_range()
+    a = m(tmp_path, "port", "take", "p1", "--holder", "a", "--from", str(lo), "--to", str(lo + 50))
+    b = m(tmp_path, "port", "take", "p1", "--holder", "b", "--from", str(lo), "--to", str(lo + 50))
+    again = m(tmp_path, "port", "take", "p1", "--holder", "a", "--from", str(lo), "--to", str(lo + 50))
+    assert a.returncode == b.returncode == 0
+    assert a.stdout != b.stdout and again.stdout == a.stdout
+
+
+def test_port_take_skips_a_listening_port(tmp_path):
+    with socket.socket() as s:
+        s.bind(("0.0.0.0", 0))
+        s.listen()
+        busy = s.getsockname()[1]
+        r = m(tmp_path, "port", "take", "p", "--holder", "a", "--from", str(busy), "--to", str(busy))
+        assert r.returncode == 3
+
+
+def test_port_free_only_by_holder(tmp_path):
+    lo = free_range()
+    port = m(tmp_path, "port", "take", "p", "--holder", "a", "--from", str(lo), "--to", str(lo + 5)).stdout.strip()
+    assert m(tmp_path, "port", "free", port, "--holder", "b").returncode == 4
+    assert m(tmp_path, "port", "free", port, "--holder", "a").returncode == 0
+    assert "nothing held" in m(tmp_path, "status").stdout
+
+
+def test_heavy_one_per_project_two_per_machine(tmp_path):
+    assert m(tmp_path, "heavy", "lock", "p1", "--holder", "a").returncode == 0
+    assert m(tmp_path, "heavy", "lock", "p1", "--holder", "a").returncode == 0  # renew
+    assert m(tmp_path, "heavy", "lock", "p1", "--holder", "b").returncode == 5
+    assert m(tmp_path, "heavy", "lock", "p2", "--holder", "c").returncode == 0
+    r = m(tmp_path, "heavy", "lock", "p3", "--holder", "d")
+    assert r.returncode == 5 and "runs 2 of 2" in r.stderr
+    assert m(tmp_path, "heavy", "unlock", "p1", "--holder", "b").returncode == 4
+    assert m(tmp_path, "heavy", "unlock", "p1", "--holder", "a").returncode == 0
+    assert m(tmp_path, "heavy", "lock", "p3", "--holder", "d").returncode == 0
+
+
+def test_heavy_limit_from_env_and_wait(tmp_path):
+    assert m(tmp_path, "heavy", "lock", "p1", "--holder", "a", DEV_HEAVY_MAX="1").returncode == 0
+    t = time.monotonic()
+    r = m(tmp_path, "heavy", "lock", "p2", "--holder", "b", "--wait-min", "0.02", DEV_HEAVY_MAX="1")
+    assert r.returncode == 5 and time.monotonic() - t >= 1
+
+
+def test_expired_entries_are_dropped(tmp_path):
+    (tmp_path / "state.json").write_text(json.dumps({"heavy": {"p1": {"holder": "old", "at": 0}},
+                                                     "ports": {"3000": {"project": "p", "holder": "old", "at": 0}}}))
+    assert m(tmp_path, "heavy", "lock", "p1", "--holder", "new").returncode == 0
+    assert "3000" not in m(tmp_path, "status").stdout

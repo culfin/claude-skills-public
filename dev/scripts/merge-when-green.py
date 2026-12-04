@@ -1,0 +1,937 @@
+#!/usr/bin/env python3
+"""Wait until a PR is green and CI capacity is free, then squash-merge it (engineering decides
+the merge; this script only waits, so nobody polls by hand).
+
+  python3 merge-when-green.py --repo DIR --pr N [--poll 60] [--max-min 120] [--gap 30] [--ci-config FILE]
+      [--no-pr-ci] [--phase-file REL_PATH] [--evidence-script PATH] [--dry-run] [--rl-backoff 60]
+      [--follow-deploy [--deploy-max-min 90] [--deploy-settle 300]]
+
+--repo is a local checkout path (a directory), not `owner/name`; owner/name comes from its `origin` URL.
+All GitHub traffic is REST (`gh api`, never GraphQL: its 5000/h quota is shared by every session on the
+machine): PR head/base/mergeable_state from pulls/N, CI from commits/SHA/check-runs (paginated) plus
+commits/SHA/status, merge via `PUT pulls/N/merge`. A rate limit (403/429 "rate limit", RATE_LIMITED, secondary)
+is waited out (at least 60 s with jitter, longer per retry-after / x-ratelimit-reset or exponential backoff)
+and the same call retried; a wait that exceeds the remaining --max-min exits 5 at once; a wait after the capacity
+check sends the script back to re-check capacity, head, base and CI before the merge; it is never CI red nor unreadable capacity.
+
+Order: CI checks green -> evidence check (the [<dir>/].dev/phase-<N>.md files the PR itself adds or changes vs. its
+merge base, on the head; a finished phase whose file the PR deletes, a docs/gates/check-*.md record or a '(CI repair)'
+checklist, on the commit it was written for, and no code change after the newest of them unless it comes unchanged
+from the base branch; none of these -> skipped; --phase-file checks just that file) -> capacity checked
+twice --gap seconds apart; skipped when the merge starts no workflow -> merge -> with --follow-deploy, the dev deploy.
+
+Capacity (self-hosted runner pools only) comes from a JSON file: --ci-config, else $DEV_CI_CONFIG, else
+~/.config/dev/ci.json. Keys: "queueVar" (organization variable holding the number of jobs waiting for a runner, kept
+current by the pool's own monitor), "runnerPrefix" (name prefix of the pool's runners, followed by a digit) and
+"instancesVar" (organization variable with the pool size). The rule: queueVar == 0; when it is missing or older than
+10 min, busy pool runners <= floor(0.75 * instancesVar). No file -> no capacity check (GitHub-hosted runners).
+--follow-deploy: after the merge, follow the workflow runs of the merge commit (events push and workflow_run, so a
+deploy and the E2E run it chains); all completed and nothing new for --deploy-settle seconds -> done; a red run exits
+8, runs still open after --deploy-max-min exit 9, no run at all within 4 x --deploy-settle means nothing deploys it.
+--no-pr-ci (only for a repo whose PRs run no CI): a PR head with zero check runs counts
+as green when also no check suite counts (suite_counts), no legacy status exists and no workflow file at the PR head
+(contents/.github/workflows?ref=<sha>, each file read) triggers on `pull_request` or `pull_request_target`; the same
+check runs on the PR's base SHA (`pull_request_target` runs the base's workflows); a missing directory (404) means
+no workflows (the token already needs contents access to read the PR, so a 404 is not a hidden repo); a file that
+mentions `pull_request` anywhere, is unreadable or not a regular file (any-case .yml/.yaml entry), whose `on:` is not
+in the simple whitelisted forms (check_triggers), or whose `push` may run on a PR branch (allowed: `branches:` naming
+exactly the base branch, or only `tags:`/`tags-ignore:`) exits 7. Any existing check run is judged as
+without the flag (red stays red, pending pending). The branch is kept (no --delete-branch). --dry-run does all but the merge.
+
+Exit codes: 0 merged (or dry-run ok; with --follow-deploy: deploy green or none), 1 the REST merge itself failed, 2 usage, 4 CI red, 5 CI or capacity not ready within
+--max-min or GitHub rate limited until then ("rate limited"), 6 evidence check failed or PR head/base not fetchable, 7 variable, runner list, PR head or (--no-pr-ci) a workflow file unreadable (never merges blind), 8 a deploy run of
+the merge commit red, 9 deploy runs not finished within --deploy-max-min.
+The merge is pinned: the head SHA seen green is the one evidence-checked and the one passed
+as `sha=` to the REST merge (like --match-head-commit); if the head moves, or the merge answers 409
+"Head branch was modified", everything starts over.
+"""
+import argparse
+import base64
+import datetime
+import json
+import os
+import random
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+import time
+
+GH = os.environ.get("DEV_GH_BIN", "gh")
+CFG = {}  # --ci-config: queueVar, runnerPrefix, instancesVar
+ORG = ""  # owner of the repo (organization variables and runners)
+RL_RE = re.compile(r"rate[ _]limit", re.I)
+RED_CONCLUSIONS = {"failure", "cancelled", "timed_out", "action_required", "startup_failure"}
+OK_CONCLUSIONS = {"success", "neutral", "skipped"}
+DEADLINE = float("inf")  # monotonic time at which --max-min runs out
+RL_BASE = 60.0  # minimum / first backoff (s) on a rate limit
+RL_COUNT = 0  # rate-limit waits so far: a wait makes earlier capacity readings stale
+
+
+class RateLimited(Exception):
+    """GitHub kept rate limiting us until --max-min ran out."""
+
+
+class Resp:
+    def __init__(self, rc, status, headers, body, err):
+        self.rc, self.status, self.headers, self.body, self.err = rc, status, headers, body, err
+        self.limited = False  # api(once=True): rate limited, waited, not retried
+
+
+def parse_resp(p):
+    out = p.stdout
+    status, headers, body = 0, {}, out
+    m = re.match(r"HTTP/\S+ (\d+)", out)
+    if m:  # `gh api -i`: status line, headers, blank line, body
+        status = int(m.group(1))
+        parts = re.split(r"\r?\n\r?\n", out, maxsplit=1)
+        head, body = parts[0], (parts[1] if len(parts) > 1 else "")
+        for line in head.splitlines()[1:]:
+            k, _, v = line.partition(":")
+            headers[k.strip().lower()] = v.strip()
+    return Resp(p.returncode, status, headers, body, p.stderr)
+
+
+def is_rate_limit(r):
+    """Only 403/429 count: with the message, or x-ratelimit-remaining 0 (429 always)."""
+    if not r.rc or r.status not in (403, 429):
+        return False
+    return (r.status == 429 or r.headers.get("x-ratelimit-remaining") == "0"
+            or bool(RL_RE.search(r.body) or RL_RE.search(r.err)))
+
+
+def rate_wait(r, attempt):
+    """Seconds to wait: at least the base backoff (with jitter), longer if the headers say so."""
+    jitter = random.uniform(1.0, 1.25)
+    ra = r.headers.get("retry-after", "")
+    reset = r.headers.get("x-ratelimit-reset", "")
+    if ra.isdigit():
+        hdr = float(ra)
+    elif reset.isdigit() and r.headers.get("x-ratelimit-remaining") == "0":
+        hdr = max(0.0, float(reset) - time.time()) + 1
+    else:
+        return RL_BASE * 2 ** attempt * jitter
+    return max(hdr, RL_BASE * jitter)
+
+
+def api(*args, once=False):
+    """`gh api -i ARGS`; a rate limit is waited out (reset header, else exponential backoff) and the
+    same call retried until DEADLINE; a wait longer than the remaining time raises RateLimited at
+    once. once=True: wait but do not retry (Resp.limited), so the caller can re-check first.
+    Never returned as an ordinary error."""
+    global RL_COUNT
+    attempt = 0
+    while True:
+        r = parse_resp(gh("api", "-i", *args))
+        if not is_rate_limit(r):
+            return r
+        wait = rate_wait(r, attempt)
+        if wait >= DEADLINE - time.monotonic():
+            raise RateLimited()
+        say(f"GitHub rate limit, waiting {wait:.1f}s")
+        time.sleep(wait)
+        RL_COUNT += 1
+        if once:
+            r.limited = True
+            return r
+        attempt += 1
+
+
+def gh(*args, cwd=None):
+    return subprocess.run([GH, *args], capture_output=True, text=True, cwd=cwd)
+
+
+def say(msg):
+    print(f"merge-when-green: {msg}", flush=True)
+
+
+def pages(path, key):
+    """(all items of a paginated REST list, its total_count or None), None when unreadable."""
+    items, total = [], None
+    for page in range(1, 51):
+        r = api(f"{path}{'&' if '?' in path else '?'}per_page=100&page={page}")
+        try:
+            if r.rc:
+                return None
+            obj = json.loads(r.body)
+            data = obj[key]
+        except (ValueError, KeyError, TypeError):
+            return None
+        total = obj.get("total_count", total)
+        items += data
+        if len(data) < 100:
+            return items, total
+    return None
+
+
+def repo_slug(repo):
+    """owner/name from the origin URL (https or ssh form); None when not derivable."""
+    u = subprocess.run(["git", "-C", repo, "remote", "get-url", "origin"], capture_output=True, text=True)
+    m = re.search(r"[:/]([^/:]+)/([^/]+?)(?:\.git)?/?$", u.stdout.strip()) if not u.returncode else None
+    return f"{m.group(1)}/{m.group(2)}" if m else None
+
+
+def capacity():
+    """(threshold, busy) or None when unreadable."""
+    v = api(f"orgs/{ORG}/actions/variables/{CFG['instancesVar']}")
+    got = pages(f"orgs/{ORG}/actions/runners", "runners")
+    runners = got[0] if got else None
+    pool = re.compile(re.escape(CFG["runnerPrefix"]) + r"[0-9]")
+    try:
+        if v.rc or runners is None:
+            return None
+        total = int(json.loads(v.body)["value"])
+        names = [x["name"] for x in runners]  # KeyError: a runner without a name
+    except (ValueError, KeyError, TypeError):
+        return None
+    if not any(pool.match(n) for n in names):
+        return None  # an empty pool list is a broken read, not "nothing busy"
+    busy = sum(1 for x in runners if x.get("status") == "online" and x.get("busy") and pool.match(x["name"]))
+    return total * 3 // 4, busy
+
+
+QUEUE_MAX_AGE = 600  # queue variable older than this: fall back to the busy-runner limit
+
+
+def queue_state():
+    """(waiting jobs, age in s) from the queue variable, or None when missing or unreadable."""
+    v = api(f"orgs/{ORG}/actions/variables/{CFG['queueVar']}")
+    if v.rc:
+        return None
+    try:
+        obj = json.loads(v.body)
+        at = datetime.datetime.strptime(obj["updated_at"], "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=datetime.timezone.utc)
+        return int(obj["value"]), (datetime.datetime.now(datetime.timezone.utc) - at).total_seconds()
+    except (ValueError, KeyError, TypeError):
+        return None
+
+
+def capacity_ok():
+    """Merge while no job waits for a pool runner (queue variable == 0). Missing or older than QUEUE_MAX_AGE:
+    busy <= floor(0.75 * pool size); that unreadable too: None (no merge)."""
+    q = queue_state()
+    if q is not None and q[1] <= QUEUE_MAX_AGE:
+        if q[0] == 0:
+            return True
+        say(f"{q[0]} job(s) waiting for a runner ({CFG['queueVar']})")
+        return False
+    c = capacity()
+    if c is None:
+        return None
+    thr, busy = c
+    if busy <= thr:
+        return True
+    say(f"busy {busy} > limit {thr}" + (f" ({CFG['queueVar']} stale or missing)" if q is None or q[1] > QUEUE_MAX_AGE else ""))
+    return False
+
+
+def load_config(path):
+    """The capacity config, {} when no file exists; None when it exists but is unusable."""
+    path = path or os.environ.get("DEV_CI_CONFIG") or os.path.expanduser("~/.config/dev/ci.json")
+    if not os.path.exists(path):
+        return {}
+    try:
+        cfg = json.load(open(path))
+        if all(isinstance(cfg.get(k), str) and cfg[k] for k in ("queueVar", "runnerPrefix", "instancesVar")):
+            return cfg
+    except (OSError, ValueError, AttributeError):
+        pass
+    return None
+
+
+DEPLOY_EVENTS = {"push", "workflow_run"}  # runs a merge starts or chains; manual, scheduled and PR runs are not its deploy
+
+
+def follow_deploy(slug, sha, a):
+    """Follow the workflow runs of the merge commit until they end (exit code as in the docstring)."""
+    global DEADLINE
+    start, quiet_since, seen = time.monotonic(), None, 0
+    DEADLINE = start + a.deploy_max_min * 60  # a rate-limit wait may use the deploy budget, not the merge's
+    while True:
+        got = pages(f"repos/{slug}/actions/runs?head_sha={sha}", "workflow_runs")
+        if got is None:
+            say("workflow runs of the merge commit unreadable")
+            return 7
+        runs = [r for r in got[0] if r.get("event") in DEPLOY_EVENTS]
+        waited = time.monotonic() - start
+        if not runs and waited >= 4 * a.deploy_settle:
+            say(f"no deploy run for {sha} -> nothing deploys this merge")
+            return 0
+        if runs and all(r.get("status") == "completed" for r in runs):
+            red = [r.get("name", "?") for r in runs if r.get("conclusion") not in OK_CONCLUSIONS]
+            if red:
+                say(f"deploy red for {sha}: {', '.join(red)}")
+                return 8
+            if quiet_since is None or len(runs) != seen:
+                quiet_since, seen = time.monotonic(), len(runs)
+            if time.monotonic() - quiet_since >= a.deploy_settle:
+                say(f"deploy green for {sha} ({len(runs)} run(s))")
+                return 0
+        else:
+            quiet_since = None
+        if waited >= a.deploy_max_min * 60:
+            say(f"deploy runs of {sha} not finished within --deploy-max-min")
+            return 9
+        time.sleep(a.poll)
+
+
+EMPTY_SUITE_GRACE_MIN = 10  # set from --empty-suite-grace-min
+
+
+def suite_counts(suite):
+    """A non-completed suite blocks unless it is a third-party app's empty suite that is older than the grace
+    period (claude, sentry, cursor leave empty queued suites forever). Fail closed: GitHub Actions suites
+    always count (they exist before their runs); a missing or non-int run count, or a missing or unparsable
+    created_at, blocks; so does a young empty suite (a CI app may still add its runs)."""
+    if (suite.get("app") or {}).get("slug") == "github-actions":
+        return True
+    n = suite.get("latest_check_runs_count")
+    if type(n) is not int or n != 0:
+        return True
+    try:
+        created = datetime.datetime.fromisoformat(str(suite["created_at"]).replace("Z", "+00:00"))
+        if created.tzinfo is None:
+            return True
+        age = (datetime.datetime.now(datetime.timezone.utc) - created).total_seconds()
+    except (KeyError, ValueError, TypeError):
+        return True
+    return age < EMPTY_SUITE_GRACE_MIN * 60
+
+
+PR_TRIGGER = "pull_request"  # check_triggers() verdict: the file mentions a pull request trigger
+_ID, _PLAIN, _GLOB = r"[A-Za-z_][A-Za-z0-9_-]*", r"[A-Za-z0-9_./-]+", r"[A-Za-z0-9_./*-]+"
+_CRON, _TEXT, _NUM = r"[0-9*/,\- ]+", r"[A-Za-z0-9 _./:,()-]*", r"-?[0-9]+(?:\.[0-9]+)?"
+_ROOT_KEY = re.compile(rf"""({_ID}|"on"|'on'):(?: .*)?""")  # every column-0 content line of the file
+_INLINE = re.compile(rf"(?P<one>{_ID})|\[ *(?P<list>{_ID}(?: *, *{_ID})*) *\]")  # shapes a, b
+_EVENT = re.compile(rf"(?P<ind> +)(?P<key>{_ID}):(?: +(?:{_ID}|{_NUM}))?")  # shapes c, d
+_ITEM = re.compile(rf"""( +)- +(?:(?P<v>{_PLAIN})|'(?P<sq>{_GLOB})'|"(?P<dq>{_GLOB})"|cron: +'{_CRON}'|cron: +"{_CRON}")""")  # f-h
+_NESTED = re.compile(" +(?:" + "|".join((  # shapes e and i (no re.X: its spaces are significant here)
+    rf"{_ID}: +\[ *{_PLAIN}(?: *, *{_PLAIN})* *\]", rf"{_ID}: +'{_TEXT}'", rf'{_ID}: +"{_TEXT}"')) + ")")
+_BARE = re.compile(rf" +{_ID}:")
+_FLOW_LIST = re.compile(rf"\[ *({_PLAIN}(?: *, *{_PLAIN})*) *\]")
+_OPAQUE_EVENTS = {"workflow_dispatch", "workflow_call"}  # bodies: any content, but each line closed (_OPAQUE)
+# One body line: optional `- `, optional `key:`, then nothing, a quoted scalar closed on this line, a plain scalar not
+# starting with an indicator and without `: ` or `#`, or a one-line `[a, b]` of plain items; never another flow
+# collection, block scalar, anchor, alias, tag, `?` or `<<`: each could open a node that reaches past the event's
+# indent, even past a column-0 line.
+_SCALAR = rf"""(?:'(?:[^']|'')*'|"(?:[^"\\]|\\.)*"|(?:[^\s'"\[\]{{}}|>&*!%@`#,?:-]|[-?](?=\S))(?:[^:#]|:(?=\S))*?)"""
+_OPAQUE = re.compile(rf" +(?:- +)?(?:{_ID}:(?: +(?:{_SCALAR}|{_FLOW_LIST.pattern}))?|{_SCALAR})?(?: +#.*)?")
+_PUSH_KEYS = {"branches", "tags", "tags-ignore", "paths", "paths-ignore"}
+_BAD_CHARS = re.compile("[\x00-\x09\x0b-\x1f\x7f\x85\u2028\u2029\ufeff]")  # tabs, CR, other line breaks, BOM
+
+
+def _strip_comment(s):
+    """Drop a trailing ` # comment`, but only when no quote precedes it (else the `#` stays and fails the shape)."""
+    m = re.search(r" #", s)
+    return (s[:m.start()] if m and not re.search(r"""['"]""", s[:m.start()]) else s).rstrip(" ")
+
+
+def check_triggers(text, base_ref):
+    """Trigger verdict of one workflow file by a strict whitelist, not a YAML parser: PR_TRIGGER if the text mentions
+    `pull_request` anywhere (any case, comments too); else the event names if it is one block-style document with a
+    single column-0 `on:`/`"on":`/`'on':`/`true:` whose value uses only simple line shapes (see _INLINE, _EVENT,
+    _NESTED, _ITEM; a bare `workflow_dispatch:`/`workflow_call:` body is skipped) and whose `push`, if any, is limited to base_ref or to tags (_push_only_on); anything else (bare
+    push, flow maps, anchors, aliases, tags, block scalars, escapes, tabs) is None: cannot verify."""
+    if PR_TRIGGER in text.lower():
+        return PR_TRIGGER
+    text = text.replace("\r\n", "\n")
+    if _BAD_CHARS.search(text):
+        return None
+    lines, started, root, keys = text.split("\n"), False, False, []
+    for i, line in enumerate(lines):
+        if not line.strip(" ") or line.lstrip(" ").startswith("#"):
+            continue
+        if line.startswith(" "):
+            if not root:
+                return None  # indented root: a column-0 line could sit inside one of its quoted scalars
+            continue
+        if line.rstrip(" ") == "---" and not started:
+            started = True  # explicit start of the only document (a second `---` fails _ROOT_KEY below)
+            continue
+        started = root = True
+        m = _ROOT_KEY.fullmatch(line)
+        if not m:
+            return None  # flow root, `?`, `<<`, alias, anchor, tag, directive, `...`, second document, quoted key
+        if m.group(1).strip("'\"").lower() in ("on", "true", "yes", "y"):
+            keys.append(i)
+    if len(keys) != 1 or not re.match(r"""(on|"on"|'on'|true):""", lines[keys[0]]):
+        return None  # no trigger key, a duplicate (which one wins is parser-specific) or a YAML 1.1 spelling
+    first = keys[0]
+    inline = _strip_comment(lines[first].split(":", 1)[1]).strip(" ")
+    region = []
+    for line in lines[first + 1:]:
+        if line.strip(" ") and not line.startswith(" ") and not line.startswith("#"):
+            break
+        if line.strip(" ") and not line.lstrip(" ").startswith("#"):
+            region.append(_strip_comment(line))
+    if inline:
+        m = _INLINE.fullmatch(inline)
+        if region or not m:
+            return None
+        events = {m.group("one")} if m.group("one") else set(re.split(r" *, *", m.group("list")))
+        return None if "push" in events else events  # a bare push runs on every branch, PR branches too
+    if not region:
+        return None
+    events, top, prev, push, opaque = set(), min(_indent(r) for r in region), None, None, False
+    for n, r in enumerate(region):
+        e = _EVENT.fullmatch(r)
+        if opaque and _indent(r) > top:
+            if not _OPAQUE.fullmatch(r):
+                return None
+            continue  # a workflow_dispatch/workflow_call body (inputs, secrets): it never runs on a PR or push
+        opaque = False
+        if _indent(r) == top:
+            if _ITEM.fullmatch(r) and prev in ("bare", "item"):
+                prev = "item"  # compact list at its key's indent (`schedule:` / `- cron: ...`)
+                continue
+            if not e or e.group("key") in events:
+                return None  # an event is `name:` or `name: value` at the first nesting level, each once
+            events.add(e.group("key"))
+            prev = "bare" if _BARE.fullmatch(r) else "value"
+            opaque = prev == "bare" and e.group("key") in _OPAQUE_EVENTS
+            if e.group("key") == "push":
+                push = n
+        elif not (e or _ITEM.fullmatch(r) or _NESTED.fullmatch(r)):
+            return None
+    if any(e.lower().startswith(PR_TRIGGER) for e in events):
+        return PR_TRIGGER
+    if push is not None and not _push_only_on(region, push, top, base_ref):
+        return None
+    return events
+
+
+def _indent(line):
+    return len(line) - len(line.lstrip(" "))
+
+
+def _push_only_on(region, at, top, base_ref):
+    """True when the `push:` block at region[at] can only run on base_ref or on tags: `branches:` (flow, block or
+    compact list) naming exactly base_ref, or no branch filter but `tags:`/`tags-ignore:`. Anything else: False."""
+    if not base_ref or not _BARE.fullmatch(region[at]):
+        return False
+    block = []
+    for r in region[at + 1:]:
+        if _indent(r) <= top:
+            break
+        block.append(r)
+    if not block:
+        return False
+    child, keys = min(_indent(r) for r in block), {}
+    for r in block:
+        if _indent(r) == child and not _ITEM.fullmatch(r):
+            m = re.fullmatch(rf" +({_ID}):(?: +(.*))?", r)
+            if not m or m.group(1) in keys or m.group(1) not in _PUSH_KEYS:
+                return False  # branches-ignore, an unknown filter, a duplicate or a list as the push value
+            key = m.group(1)
+            keys[key] = (m.group(2), [])
+        elif not keys:
+            return False
+        else:
+            keys[key][1].append(r)
+    if "branches" in keys:
+        value, rows = keys["branches"]
+        if value:
+            m = _FLOW_LIST.fullmatch(value)
+            if rows or not m:
+                return False
+            items = re.split(r" *, *", m.group(1))
+        else:
+            if not rows or len({_indent(r) for r in rows}) != 1:
+                return False
+            items = []
+            for r in rows:
+                m = _ITEM.fullmatch(r)
+                item = m and (m.group("v") or m.group("sq") or m.group("dq"))
+                if not item:
+                    return False
+                items.append(item)
+        return all(i == base_ref for i in items)
+    return "tags" in keys or "tags-ignore" in keys
+
+
+def pr_trigger_workflow(slug, sha, base_ref, where=""):
+    """None when no workflow file at sha triggers on a pull request, else a message (a file name with the
+    trigger, or why a file could not be read or parsed: the caller must not merge)."""
+    d = api(f"repos/{slug}/contents/.github/workflows?ref={sha}")
+    if d.status == 404:
+        return None
+    try:
+        entries = json.loads(d.body)
+        if d.rc or not isinstance(entries, list):
+            raise ValueError
+        files = [e for e in entries if e["name"].lower().endswith((".yml", ".yaml"))]
+    except (ValueError, KeyError, TypeError, AttributeError):
+        return f"cannot read {where}.github/workflows"
+    odd = [e["name"] for e in files if e.get("type") != "file"]
+    if odd:
+        return f"cannot verify {where}workflow entry {odd[0]} (not a regular file)"
+    files = [e["name"] for e in files]
+    for name in files:
+        f = api(f"repos/{slug}/contents/.github/workflows/{name}?ref={sha}")
+        try:
+            if f.rc:
+                raise ValueError
+            obj = json.loads(f.body)
+            text = base64.b64decode(obj["content"]).decode("utf-8") if obj.get("encoding") == "base64" else None
+        except (ValueError, KeyError, TypeError, AttributeError):
+            text = None
+        if text is None:
+            return f"cannot read {where}workflow file {name}"
+        ev = check_triggers(text, base_ref)
+        if ev == PR_TRIGGER:
+            return f"{where}workflow file {name} mentions pull_request (counted as a PR trigger)"
+        if ev is None:
+            return (f"cannot verify the `on:` trigger of {where}workflow file {name} "
+                    "(only the simple trigger forms, push only on the base branch or on tags)")
+    return None
+
+
+SAFE_EVENTS = frozenset({"workflow_dispatch", "schedule", "repository_dispatch", "workflow_call"})
+
+
+def merge_triggers_ci(slug, ref, base_ref):
+    """False only when the merge can start no workflow: no `.github/workflows` at ref, or every file's `on:` is
+    verified (check_triggers) and names only SAFE_EVENTS (an allowlist). Anything unreadable or unverifiable: True.
+    The capacity rule covers only a merge that triggers CI or a deploy."""
+    d = api(f"repos/{slug}/contents/.github/workflows?ref={ref}")
+    if d.status == 404:
+        return False
+    try:
+        entries = json.loads(d.body)
+        if d.rc or not isinstance(entries, list):
+            return True
+    except (ValueError, TypeError):
+        return True
+    for e in entries:
+        if not str(e.get("name", "")).lower().endswith((".yml", ".yaml")):
+            continue
+        if e.get("type") != "file":
+            return True
+        f = api(f"repos/{slug}/contents/.github/workflows/{e['name']}?ref={ref}")
+        try:
+            obj = json.loads(f.body)
+            text = base64.b64decode(obj["content"]).decode("utf-8") if not f.rc and obj.get("encoding") == "base64" else None
+        except (ValueError, KeyError, TypeError, AttributeError):
+            text = None
+        ev = check_triggers(text, base_ref) if text is not None else None
+        if not isinstance(ev, (set, frozenset, list)) or not set(ev) <= SAFE_EVENTS:
+            return True
+    return False
+
+
+def ci_state(slug, sha, no_pr_ci=False, base_sha=None, base_ref=None):
+    """green / red / pending from check runs, check suites (all pages) and the combined legacy status.
+    Pending whenever a list is unreadable, incomplete (count != total_count) or empty. no_pr_ci: zero runs
+    (with nothing else pending) is green if no workflow can trigger on a pull request, "unsafe" if one can or
+    a workflow file cannot be read."""
+    base = f"repos/{slug}/commits/{sha}"
+    runs = pages(f"{base}/check-runs?filter=latest", "check_runs")
+    suites = pages(f"{base}/check-suites", "check_suites")
+    st = api(f"{base}/status")
+    try:
+        if runs is None or suites is None or st.rc:
+            return "pending"
+        status = json.loads(st.body)
+        legacy = status["state"] if status.get("total_count") else None  # no statuses: ignore
+        runs, rtotal = runs
+        suites, stotal = suites
+        done = [r.get("conclusion") for r in runs if r.get("status") == "completed"]
+        if any(c in RED_CONCLUSIONS for c in done) or legacy in ("failure", "error"):
+            return "red"
+        if ((not runs and not no_pr_ci) or len(done) < len(runs) or any(c not in OK_CONCLUSIONS for c in done)
+                or legacy not in (None, "success")
+                or any(x.get("status") != "completed" and suite_counts(x) for x in suites)
+                or (rtotal is not None and rtotal != len(runs)) or (stotal is not None and stotal != len(suites))):
+            return "pending"
+        if not runs and no_pr_ci:
+            # the base too: a pull_request_target workflow runs from the base branch, not from the PR head
+            why = (pr_trigger_workflow(slug, sha, base_ref)
+                   or (pr_trigger_workflow(slug, base_sha, base_ref, "base ") if base_sha else None))
+            if why:
+                say(f"--no-pr-ci: {why} -> no merge")
+                return "unsafe"
+        return "green"
+    except (ValueError, KeyError, TypeError, AttributeError):
+        return "pending"
+
+
+def pr_info(slug, pr):
+    """(head sha, base ref, mergeable_state, base sha) of the PR or None when unreadable."""
+    r = api(f"repos/{slug}/pulls/{pr}")
+    try:
+        d = json.loads(r.body)
+        return (d["head"]["sha"], d["base"]["ref"], d.get("mergeable_state"), d["base"]["sha"]) if not r.rc else None
+    except (ValueError, KeyError, TypeError):
+        return None
+
+
+def inside(path, root):
+    path, root = os.path.realpath(path), os.path.realpath(root)
+    return path == root or path.startswith(root.rstrip(os.sep) + os.sep)
+
+
+PHASE_RX = re.compile(r"(?:(.+)/)?\.dev/phase-[^/]+\.md")
+CHECK_RX = re.compile(r"(?:(.+)/)?docs/gates/check-[^/]+\.md")
+GATE_RX = re.compile(r"(?:(.+)/)?docs/gates/phase-[^/]+\.md")
+BOOK_RX = re.compile(r"(?:.+/)?(?:ROADMAP\.md|\.dev/phase-[^/]+\.md|\.dev/\.gitkeep|docs/gates/.+)")
+
+
+def merge_base(git, pr, sha, base_ref):
+    """(merge base, fetched base ref) or None when the base cannot be fetched or the merge base not computed."""
+    if not base_ref:
+        say("evidence: cannot read the PR base branch -> no merge")
+        return None
+    bref = f"refs/mwg/base-{pr}"
+    if git("fetch", "-q", "origin", f"+refs/heads/{base_ref}:{bref}").returncode:
+        say(f"evidence: cannot fetch the base branch {base_ref} -> no merge")
+        return None
+    mb = git("merge-base", bref, sha)
+    if mb.returncode or not mb.stdout.strip():
+        say("evidence: cannot compute the merge base -> no merge")
+        return None
+    return mb.stdout.strip(), bref
+
+
+def diff_names(git, a, b, flt):
+    d = git("diff", "--name-only", "-z", "--no-renames", f"--diff-filter={flt}", a, b)
+    return None if d.returncode else [f for f in d.stdout.split("\0") if f]
+
+
+def run_checker(script, wt, prefix, *args):
+    cwd = os.path.join(wt, prefix) if prefix else wt
+    return subprocess.run([sys.executable, script, *args], capture_output=True, text=True, cwd=cwd)
+
+
+CHECKLIST_RX = re.compile(r"(?m)^\s*- \[[ x!]\]")
+
+
+def evidence_points(git, mb, sha, deleted, changed):
+    """Commits of the PR that carry gate evidence, newest first: [(commit, kind, path)].
+    kind gate: the commit before the one that deleted a finished phase file (its last checklist);
+    check: a `/dev check` record; repair: a '(CI repair)' checklist in docs/gates/phase-<N>.md."""
+    pts = []
+    for f in deleted:
+        c = git("log", "-1", "--format=%H", "--diff-filter=D", f"{mb}..{sha}", "--", f).stdout.strip()
+        # only a phase file the PR itself wrote before deleting it (an orphan from main is no evidence)
+        if c and git("log", "-1", "--format=%H", "--diff-filter=AM", f"{mb}..{c}^", "--", f).stdout.strip():
+            # a phase file without any checklist item was never gated (a renamed position stub, a split)
+            if not CHECKLIST_RX.search(git("show", f"{c}^:{f}").stdout):
+                say(f"evidence: {f} was deleted without a gate checklist (rename or stub) -> not a gate point")
+                continue
+            pts.append((c, "gate", f))
+    for f in changed:
+        kind = "check" if CHECK_RX.fullmatch(f) else "repair" if GATE_RX.fullmatch(f) else None
+        if not kind:
+            continue
+        c = git("log", "-1", "--format=%H", f"{mb}..{sha}", "--", f).stdout.strip()
+        if c and (kind == "check" or "(CI repair)" in git("show", f"{c}:{f}").stdout):
+            pts.append((c, kind, f))
+    order = git("rev-list", "--topo-order", f"{mb}..{sha}").stdout.split()
+    return sorted(pts, key=lambda p: order.index(p[0]) if p[0] in order else len(order))
+
+
+def point_ok(git, repo, tmp, script, point):
+    """Run the checker on the commit the evidence was written for."""
+    c, kind, f = point
+    m = (PHASE_RX if kind == "gate" else CHECK_RX if kind == "check" else GATE_RX).fullmatch(f)
+    prefix = m.group(1) or ""
+    at = git("rev-parse", f"{c}^").stdout.strip() if kind == "gate" else c
+    wt = os.path.join(tmp, f"at-{at[:12]}")
+    if git("worktree", "add", "--detach", wt, at).returncode:
+        say(f"evidence: cannot check out {at[:12]}")
+        return False
+    try:
+        p = os.path.join(wt, f)
+        if kind == "check":
+            r = run_checker(script, wt, prefix, "id")
+            ok = not r.returncode and r.stdout.strip() and f"@{r.stdout.strip()}" in open(p).read()
+            if not ok:
+                say(f"evidence: {f} names no result for the state it was committed with ({r.stdout.strip()}{r.stderr.strip()})")
+            return bool(ok)
+        # the gate commit itself is the last committed state of the checklist: its 'Gate commit' item may be open
+        args = ["check", p, *(["--repair"] if kind == "repair" else ["--before-commit"])]
+        # rules released after the evidence was written do not apply to it (check-evidence.py --as-of)
+        day = git("log", "-1", "--format=%cs", at).stdout.strip()
+        r = run_checker(script, wt, prefix, *args, *(["--as-of", day] if day else []))
+        if r.returncode and "--as-of" in r.stderr and "unrecognized" in r.stderr:  # an older checker
+            r = run_checker(script, wt, prefix, *args)
+        if r.returncode:
+            say(f"evidence check failed for {f} at {at[:12]}:\n{r.stdout}{r.stderr}")
+        return not r.returncode
+    finally:
+        git("worktree", "remove", "--force", wt)
+
+
+def unchecked_changes(git, since, sha, bref):
+    """Code files changed after the evidence commit that do not come unchanged from the base branch."""
+    names = diff_names(git, since, sha, "ACDMRT")
+    if names is None:
+        return None
+    sources = [bref] + [l.split()[1] for l in git("rev-list", "--parents", "--merges", f"{since}..{sha}").stdout.splitlines()
+                        if len(l.split()) > 2]
+    blob = lambda c, f: git("rev-parse", "-q", "--verify", f"{c}:{f}").stdout.strip()
+    out = []
+    for f in names:
+        if BOOK_RX.fullmatch(f):
+            continue
+        if os.path.basename(f) == "STATE.md":
+            d = git("diff", "-U0", since, sha, "--", f).stdout.splitlines()
+            if all(l.startswith(("+++", "---", "@@", "diff ", "index ", "new file", "deleted file"))
+                   or l[1:].startswith("Milestone End pending:") for l in d):
+                continue
+        head = blob(sha, f)
+        if not any(blob(s, f) == head for s in sources):
+            out.append(f)
+    return out
+
+
+def evidence(repo, pr, sha, phase_file, script, base_ref):
+    """True ok/skip, False failed or unverifiable, "moved" when the PR head is no longer `sha`.
+    Unfinished .dev/phase-<N>.md files the PR adds or changes are checked on the head. A finished
+    phase (file deleted), a `/dev check` record or a CI-repair checklist is checked on the commit it
+    was written for, and every code change after the newest such commit must come unchanged from the
+    base branch (a merge of main), so a fix after the gate needs fresh evidence."""
+    tmp = tempfile.mkdtemp(prefix="mwg-")
+    wt = os.path.join(tmp, "head")
+    if inside(script, tmp):  # defence in depth: never run a checker from the PR worktree
+        say("evidence: script lies inside the PR worktree -> no merge")
+        shutil.rmtree(tmp, ignore_errors=True)
+        return False
+    ref = f"refs/mwg/pr-{pr}"
+    git = lambda *a: subprocess.run(["git", "-C", repo, *a], capture_output=True, text=True)
+    try:
+        if git("fetch", "-q", "origin", f"+pull/{pr}/head:{ref}").returncode:
+            say("evidence: cannot fetch the PR head -> no merge")
+            return False
+        if git("rev-parse", ref).stdout.strip() != sha:
+            say("PR head moved while waiting")
+            return "moved"
+        points = []
+        if phase_file:
+            files = [phase_file]
+        else:
+            got = merge_base(git, pr, sha, base_ref)
+            if got is None:
+                return False
+            mb, bref = got
+            changed = diff_names(git, mb, sha, "d")
+            log = git("log", "--format=", "--name-only", "-z", "--no-renames", "--diff-filter=D", f"{mb}..{sha}")
+            deleted = None if log.returncode else sorted(
+                {f.strip("\n") for f in log.stdout.split("\0") if f.strip("\n")} - set(changed or []))
+            if changed is None or deleted is None:
+                say("evidence: cannot diff the PR against its merge base -> no merge")
+                return False
+            files = [f for f in changed if PHASE_RX.fullmatch(f)]
+            points = evidence_points(git, mb, sha, [f for f in deleted if PHASE_RX.fullmatch(f)], changed)
+        if not files and not points:
+            say("evidence: the PR changes no .dev/phase-<N>.md and no gate record -> skipped")
+            return True
+        failed = [p for p in points if not point_ok(git, repo, tmp, script, p)]  # every point, so all are reported
+        if failed:
+            say(f"evidence: {len(failed)} of {len(points)} evidence points failed -> no merge")
+            return False
+        if points:
+            late = unchecked_changes(git, points[0][0], sha, bref)
+            if late is None:
+                say("evidence: cannot diff the PR after its gate -> no merge")
+                return False
+            if late:
+                say(f"evidence: code changed after the newest gate evidence ({points[0][0][:12]}) and no "
+                    f"/dev check covers it: {', '.join(late[:8])} -> no merge")
+                return False
+        if files:
+            if git("worktree", "add", "--detach", wt, sha).returncode:
+                git("worktree", "prune")
+                say("evidence: cannot check out the PR head")
+                return False
+            for f in files:
+                p = os.path.join(wt, f)
+                if not os.path.isfile(p):
+                    say(f"evidence: {f} does not exist in the PR head")
+                    return False
+                m = PHASE_RX.fullmatch(f)
+                r = run_checker(script, wt, (m.group(1) or "") if m else "", "check", p)
+                if r.returncode:
+                    say(f"evidence check failed for {f}:\n{r.stdout}{r.stderr}")
+                    return False
+        say(f"evidence ok ({', '.join(files + [p[2] for p in points])})")
+        return True
+    finally:
+        git("worktree", "remove", "--force", wt)
+        git("worktree", "prune")
+        git("update-ref", "-d", ref)
+        git("update-ref", "-d", f"refs/mwg/base-{pr}")
+        shutil.rmtree(tmp, ignore_errors=True)
+
+
+def main():
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("--repo", required=True)
+    ap.add_argument("--pr", type=int, required=True)
+    ap.add_argument("--poll", type=float, default=60)
+    ap.add_argument("--max-min", type=float, default=120)
+    ap.add_argument("--gap", type=float, default=30, help="seconds between the two capacity checks")
+    ap.add_argument("--empty-suite-grace-min", type=float, default=10,
+                    help="minutes before a third-party app's empty non-completed check suite is ignored")
+    ap.add_argument("--ci-config", help="capacity config (JSON); default $DEV_CI_CONFIG or ~/.config/dev/ci.json")
+    ap.add_argument("--follow-deploy", action="store_true", help="after the merge, wait for the merge commit's deploy runs")
+    ap.add_argument("--deploy-max-min", type=float, default=90)
+    ap.add_argument("--deploy-settle", type=float, default=300, help="seconds without a new run before a green deploy counts")
+    ap.add_argument("--phase-file")
+    ap.add_argument("--evidence-script", default=os.path.join(os.path.dirname(os.path.abspath(__file__)), "check-evidence.py"))
+    ap.add_argument("--no-pr-ci", action="store_true", help="repo whose PRs run no CI: zero check runs count as green if no workflow triggers on pull requests")
+    ap.add_argument("--dry-run", action="store_true")
+    ap.add_argument("--rl-backoff", type=float, default=60, help="first backoff (s) on a rate limit without reset header")
+    a = ap.parse_args()
+    global EMPTY_SUITE_GRACE_MIN
+    EMPTY_SUITE_GRACE_MIN = a.empty_suite_grace_min
+    if not os.path.isdir(a.repo):
+        say("--repo is not a directory")
+        return 2
+    a.evidence_script = os.path.abspath(os.path.expanduser(a.evidence_script))
+    if not os.path.isfile(a.evidence_script):
+        say(f"--evidence-script is not a regular file: {a.evidence_script}")
+        return 2
+    if inside(a.evidence_script, a.repo):
+        say("--evidence-script must not lie inside --repo (a PR could replace it)")
+        return 2
+    if a.phase_file and (os.path.isabs(a.phase_file) or ".." in a.phase_file.split("/")):
+        say("--phase-file must be a path inside the PR head (relative, e.g. .dev/phase-1.md)")
+        return 2
+    global DEADLINE, RL_BASE, CFG, ORG
+    CFG = load_config(a.ci_config)
+    if CFG is None:
+        say("capacity config unreadable or incomplete (queueVar, runnerPrefix, instancesVar) -> no merge")
+        return 2
+    DEADLINE = time.monotonic() + a.max_min * 60
+    RL_BASE = a.rl_backoff
+    slug = repo_slug(a.repo)
+    if not slug:
+        say("cannot derive owner/repo from the origin URL -> no merge")
+        return 7
+    ORG = slug.split("/")[0]
+    try:
+        return run(a, slug)
+    except RateLimited:
+        say("rate limited (GitHub API) until --max-min ran out -> no merge")
+        return 5
+
+
+def run(a, slug):
+    def expired(what):
+        if time.monotonic() >= DEADLINE:
+            say(f"{what} within --max-min")
+            return True
+        return False
+
+    while True:  # one pass per observed PR head; a moved head starts over
+        info = pr_info(slug, a.pr)
+        if not info:
+            say("cannot read the PR head -> no merge")
+            return 7
+        sha, base, mstate, base_sha = info
+        s = ci_state(slug, sha, a.no_pr_ci, base_sha, base)
+        if s == "unsafe":
+            return 7
+        if s == "red":
+            again = pr_info(slug, a.pr)
+            if not again or again[0] != sha:  # red belongs to a head that is gone
+                say("PR head moved while reading CI -> starting over")
+                if expired("head kept moving"):
+                    return 5
+                time.sleep(a.poll)
+                continue
+            say("CI red")
+            return 4
+        if s != "green":
+            if expired("CI not green"):
+                return 5
+            time.sleep(a.poll)
+            continue
+        say(f"CI green for {sha} (mergeable_state={mstate})")
+
+        base = None if a.phase_file else base
+        ev = evidence(a.repo, a.pr, sha, a.phase_file, a.evidence_script, base)
+        if ev == "moved":
+            if expired("head kept moving"):
+                return 5
+            time.sleep(a.poll)
+            continue
+        if not ev:
+            return 6
+
+        mark = RL_COUNT
+        # the tree after the merge: the PR head may add or change a workflow, so both refs must be clean
+        merge_triggers_ci_needed = (merge_triggers_ci(slug, base_sha or base, base)
+                                    or merge_triggers_ci(slug, sha, base))
+        if merge_triggers_ci_needed and not CFG:
+            say("no capacity config -> no capacity check")
+            merge_triggers_ci_needed = False
+        elif not merge_triggers_ci_needed:
+            say(f"the merge triggers no workflow on {base} (base and PR head: only dispatch/schedule triggers) -> no capacity check")
+        while merge_triggers_ci_needed:
+            mark = RL_COUNT  # a rate-limit wait in either capacity read (or later) makes the pair stale
+            first = capacity_ok()
+            if first is None:
+                say(f"{CFG['instancesVar']} or runner list unreadable -> no merge")
+                return 7
+            if first:
+                time.sleep(a.gap)
+                second = capacity_ok()
+                if second is None:
+                    say("runner list unreadable on second check -> no merge")
+                    return 7
+                if second and RL_COUNT == mark:
+                    break
+            if expired("no capacity"):
+                return 5
+            time.sleep(a.poll)
+        if merge_triggers_ci_needed:
+            say("capacity ok twice")
+
+        # pin: the head, its base branch and CI must still be exactly what was checked
+        now = pr_info(slug, a.pr)
+        if (not now or now[0] != sha or now[3] != base_sha or ci_state(slug, sha, a.no_pr_ci, base_sha, now[1]) != "green"
+                or (not a.phase_file and now[1] != base)):
+            say("PR head, base branch or CI changed since the check -> starting over")
+            if expired("head kept changing"):
+                return 5
+            continue
+        if RL_COUNT != mark:
+            say("waited on a rate limit since the capacity check -> checking again")
+            continue
+        if a.dry_run:
+            say("dry run: would merge")
+            return 0
+        r = api("-X", "PUT", f"repos/{slug}/pulls/{a.pr}/merge", "-f", "merge_method=squash", "-f", f"sha={sha}", once=True)
+        if r.limited:  # waited: capacity, head, base and CI are re-checked before the next attempt
+            say("merge rate limited -> checking again before retrying")
+            continue
+        if not r.rc:
+            say(f"merged {sha}")
+            if not a.follow_deploy:
+                return 0
+            try:
+                merge_sha = json.loads(r.body)["sha"]
+            except (ValueError, KeyError, TypeError):
+                say("merge commit unknown -> deploy not followed")
+                return 7
+            try:
+                return follow_deploy(slug, merge_sha, a)
+            except RateLimited:
+                say("rate limited while following the deploy")
+                return 9
+        if r.status == 409 or (
+                r.status == 405 and "base branch was modified" in r.body.lower()):
+            say("merge refused: head or base branch was modified -> starting over")
+            if expired("head kept changing"):
+                return 5
+            time.sleep(a.poll)
+            continue
+        say(f"merge failed (HTTP {r.status}): {(r.err or r.body).strip()}")
+        return 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())

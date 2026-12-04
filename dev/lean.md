@@ -2,7 +2,7 @@
 
 Read only when the ROADMAP.md frontmatter sets `defaults.flow: lean`; without it this file does not
 apply. It adds to `SKILL.md`, `commands.md` and `next.md`; everything not named here runs as usual (claim,
-branch, phase file, gate, PR). Under a team skill, its approval (`docs/team.md` `Flow: lean`) is also required.
+branch, phase file, gate, PR).
 
 ```yaml
 defaults:

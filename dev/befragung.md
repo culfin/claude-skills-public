@@ -43,8 +43,7 @@ The interview replaces only the conversation of `superpowers:brainstorming`; siz
    **Core-rule phase** (`SKILL.md` 4a): the first question shows the `Domain model:` — Current and
    Intended side by side — and asks whether Intended is what the user means: "matches" or "differs"
    with the difference in their words, neither marked "(Recommended)": Intended is your draft, a
-   recommendation invites a click-through. It asks about the rule, never a solution. Record the answer as `Confirmed: <who>, <date>`. Under a team skill the product role (via the
-   project lead) confirms it.
+   recommendation invites a click-through. It asks about the rule, never a solution. Record the answer as `Confirmed: <who>, <date>`.
 5. **The user ends the interview, never you.** When the frontier looks empty, ask via `AskUserQuestion`
    with the decisions as a short list in the question, one line per checklist area, each area that
    rests only on an assumption marked: "Done, write the spec" or "Keep asking" (an area may be named).

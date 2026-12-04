@@ -1,0 +1,1093 @@
+import json
+import re
+import os
+import subprocess
+import sys
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE))
+os.environ["DEV_GH_BIN"] = str(HERE / "fake_gh.py")  # never the installed gh
+CI_CONFIG = {"queueVar": "CI_QUEUE", "runnerPrefix": "pool-runner-", "instancesVar": "CI_POOL_SIZE"}
+SCRIPT = HERE.parent / "scripts" / "merge-when-green.py"
+GIT = ["git", "-c", "user.name=t", "-c", "user.email=t@t"]
+
+
+def make_repo(tmp_path, pr_phase=None, local_phase=None, pull_ref=True, pr_files=None, base_files=None,
+              pr_changes=None, push_base=True, main_advance=None, merge_main=False):
+    """A clone whose LOCAL checkout differs from origin's refs/pull/7/head.
+
+    pr_phase / local_phase: content of .dev/phase-1.md on the PR head / the local checkout.
+    base_files: files already on origin's main when the PR branches off; pr_changes: files the PR
+    adds or changes (a None value deletes the file); push_base=False leaves origin without main.
+    main_advance: files committed to origin's main AFTER the PR branched; merge_main: the PR merges that in.
+    """
+    repo, bare = tmp_path / "repo", tmp_path / "origin.git"
+    if repo.exists():
+        return repo
+    g = lambda *a, cwd=repo: subprocess.run([*GIT, *a], cwd=cwd, check=True, capture_output=True)
+    subprocess.run(["git", "init", "-q", "--bare", str(bare)], check=True)
+    repo.mkdir()
+    g("init", "-q")
+    g("commit", "-q", "--allow-empty", "-m", "base")
+    g("remote", "add", "origin", str(bare))
+    if base_files:
+        for name, content in base_files.items():
+            (repo / name).parent.mkdir(parents=True, exist_ok=True)
+            (repo / name).write_text(content)
+        g("add", ".")
+        g("commit", "-q", "-m", "base files")
+    if push_base:
+        g("push", "-q", "origin", "HEAD:refs/heads/main")
+    base_sha = subprocess.run(["git", "rev-parse", "HEAD"], cwd=repo, capture_output=True, text=True).stdout.strip()
+    g("checkout", "-q", "-b", "prbranch")
+    has_pr_commit = pr_phase is not None or bool(pr_changes)
+    if has_pr_commit:
+        changes = dict(pr_changes or {})
+        if pr_phase is not None:
+            changes[".dev/phase-1.md"] = pr_phase
+        changes.update(pr_files or {})
+        for name, content in changes.items():
+            if content is None:
+                (repo / name).unlink()
+                continue
+            (repo / name).parent.mkdir(parents=True, exist_ok=True)
+            (repo / name).write_text(content)
+        g("add", "-A")
+        g("commit", "-q", "-m", "phase")
+    if main_advance:
+        g("checkout", "-q", "-B", "advance", base_sha)
+        for name, content in main_advance.items():
+            (repo / name).parent.mkdir(parents=True, exist_ok=True)
+            (repo / name).write_text(content)
+        g("add", "-A")
+        g("commit", "-q", "-m", "main advances")
+        g("push", "-q", "origin", "HEAD:refs/heads/main")
+        g("checkout", "-q", "prbranch")
+        if merge_main:
+            g("merge", "-q", "--no-edit", "advance")
+    if pull_ref:
+        g("push", "-q", "origin", "HEAD:refs/pull/7/head")
+    g("checkout", "-q", "-B", "main", base_sha)
+    if local_phase is not None:
+        (repo / ".dev").mkdir(exist_ok=True)
+        (repo / ".dev" / "phase-1.md").write_text(local_phase)
+        g("add", ".")
+        g("commit", "-q", "-m", "local phase")
+    return repo
+
+
+def pr_sha(tmp_path):
+    r = subprocess.run(["git", "-C", str(tmp_path / "origin.git"), "rev-parse", "refs/pull/7/head"],
+                       capture_output=True, text=True)
+    return r.stdout.strip() if r.returncode == 0 else "0" * 40
+
+
+def run(tmp_path, *extra, variable="16", busy=(0,), other="free", checks=("SUCCESS",), heads=None,
+        ev_script=False, pr_phase=None, local_phase=None, pull_ref=True, pr_files=None, ev_arg=None, cwd=None, base_files=None, pr_changes=None, push_base=True,
+        main_advance=None, merge_main=False, base_seq=None, extra_state=None):
+    repo = make_repo(tmp_path, pr_phase, local_phase, pull_ref, pr_files, base_files, pr_changes, push_base,
+                     main_advance, merge_main)
+    sha = pr_sha(tmp_path)
+    state = tmp_path / "state.json"
+    extra_state = {"workflows": {"ci.yml": "on:\n  push:\n    branches: [main]\n"}, **(extra_state or {})}
+    state.write_text(json.dumps({"variable": variable, "busy_seq": list(busy) if busy is not None else [None],
+                                 "other": other, "checks_seq": list(checks),
+                                 "base_seq": base_seq or ["main"],
+                                 "head_seq": [sha if h == "PR" else h for h in (heads or ["PR"])],
+                                 **(extra_state or {})}))
+    log = tmp_path / "gh.log"
+    log.write_text("")
+    cfg = tmp_path / "ci.json"
+    cfg.write_text(json.dumps(CI_CONFIG))
+    env = {**os.environ, "FAKE_GH_STATE": str(state), "FAKE_GH_LOG": str(log), "DEV_CI_CONFIG": str(cfg)}
+    cmd = [sys.executable, str(SCRIPT), "--repo", str(repo), "--pr", "7", "--poll", "0.05", "--gap", "0.05"]
+    if ev_arg is not None:
+        cmd += ["--evidence-script", ev_arg]
+    else:
+        ev = tmp_path / "ev.py"
+        # fails on content "bad"; must run inside the temporary PR-head worktree
+        if ev_script:
+            ev.write_text("import os, sys\nsys.exit(1 if 'bad' in open(sys.argv[2]).read() or 'mwg-' not in os.getcwd() else 0)")
+        else:
+            ev.write_text("import sys\nsys.exit(0)")
+        cmd += ["--evidence-script", str(ev)]
+    r = subprocess.run(cmd + list(extra), capture_output=True, text=True, env=env, timeout=30, cwd=cwd)
+    return r, log.read_text(), sha
+
+
+def merged(log):
+    return "MERGED " in log
+
+
+def test_merges_when_ci_green_and_capacity_ok_twice(tmp_path):
+    r, log, sha = run(tmp_path, busy=(12, 12))
+    assert r.returncode == 0, r.stderr
+    assert merged(log) and "--delete-branch" not in log
+    assert f"-f merge_method=squash -f sha={sha}" in log
+    assert f"MERGED {sha}" in log and "graphql" not in log and "pr view" not in log
+    assert log.count("actions/runners") == 2
+
+
+def test_waits_while_ci_pending(tmp_path):
+    r, log, _ = run(tmp_path, checks=("PENDING", "PENDING", "SUCCESS"))
+    assert r.returncode == 0, r.stderr
+    assert log.count("check-runs") == 4 and merged(log)  # 3 while waiting + 1 re-check before merge
+
+
+def test_red_ci_exits_4(tmp_path):
+    r, log, _ = run(tmp_path, checks=("FAILURE",))
+    assert r.returncode == 4 and not merged(log)
+
+
+def test_capacity_unreadable_exits_7_without_merge(tmp_path):
+    r, log, _ = run(tmp_path, busy=None)
+    assert r.returncode == 7 and not merged(log)
+    r, log, _ = run(tmp_path, variable=None)
+    assert r.returncode == 7 and not merged(log)
+
+
+def test_unreadable_on_second_check_exits_7(tmp_path):
+    r, log, _ = run(tmp_path, busy=(0, None))
+    assert r.returncode == 7 and not merged(log)
+
+
+def test_no_pool_runners_or_nameless_runner_is_unreadable(tmp_path):
+    r, log, _ = run(tmp_path, busy=(-1,))
+    assert r.returncode == 7 and not merged(log)
+    r, log, _ = run(tmp_path, busy=(-2,))
+    assert r.returncode == 7 and not merged(log)
+
+
+def test_floor_threshold_and_boundary(tmp_path):
+    r, log, _ = run(tmp_path, variable="15", busy=(11,))  # floor(0.75 * 15) = 11
+    assert r.returncode == 0 and merged(log)
+    r, log, _ = run(tmp_path, "--max-min", "0.01", variable="15", busy=(12,))
+    assert r.returncode == 5 and not merged(log)
+
+
+def test_second_check_fails_then_recovers(tmp_path):
+    r, log, _ = run(tmp_path, busy=(0, 16, 0, 0))
+    assert r.returncode == 0 and merged(log)
+    assert log.count("actions/runners") == 4
+
+
+def test_queue_rule_merges_at_full_pool_when_nothing_waits(tmp_path):
+    # gate on waiting jobs (the queue variable), not on busy runners.
+    r, log, _ = run(tmp_path, busy=(16, 16), extra_state={"queue": "0"})
+    assert r.returncode == 0 and merged(log), r.stdout
+    assert log.count("actions/runners") == 0 and log.count("CI_QUEUE") == 2
+
+
+def test_queue_rule_waits_while_jobs_wait(tmp_path):
+    r, log, _ = run(tmp_path, "--max-min", "0.01", busy=(0,), extra_state={"queue": "3"})
+    assert r.returncode == 5 and not merged(log)
+    assert "3 job(s) waiting for a runner" in r.stdout
+
+
+def test_stale_or_missing_queue_falls_back_to_the_75_percent_limit(tmp_path):
+    r, log, _ = run(tmp_path, busy=(12, 12), extra_state={"queue": "0", "queue_age": 900})
+    assert r.returncode == 0 and merged(log) and log.count("actions/runners") == 2
+    d = tmp_path / "busy"
+    d.mkdir()
+    r, log, _ = run(d, "--max-min", "0.01", busy=(13,), extra_state={"queue": "0", "queue_age": 900})
+    assert r.returncode == 5 and not merged(log)
+
+
+
+def test_evidence_uses_pr_head_not_local_checkout(tmp_path):
+    # phase file only on the pull ref, and it fails: a local-checkout implementation would skip
+    r, log, _ = run(tmp_path, ev_script=True, pr_phase="bad")
+    assert r.returncode == 6 and not merged(log)
+
+
+def test_evidence_pr_head_fails_although_local_passes(tmp_path):
+    r, log, _ = run(tmp_path, ev_script=True, pr_phase="bad", local_phase="good")
+    assert r.returncode == 6 and not merged(log)
+
+
+def test_evidence_passes_on_pr_head(tmp_path):
+    r, log, _ = run(tmp_path, ev_script=True, pr_phase="good", local_phase="bad")
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert merged(log)
+
+
+def test_unfetchable_pr_head_exits_6(tmp_path):
+    r, log, _ = run(tmp_path, pull_ref=False)
+    assert r.returncode == 6 and not merged(log)
+
+
+def test_absolute_phase_file_rejected(tmp_path):
+    r, log, _ = run(tmp_path, "--phase-file", str(tmp_path / "phase-1.md"), pr_phase="good")
+    assert r.returncode == 2 and not merged(log)
+
+
+def test_relative_phase_file_resolved_in_pr_head(tmp_path):
+    r, log, _ = run(tmp_path, "--phase-file", ".dev/phase-1.md", ev_script=True, pr_phase="bad", local_phase="good")
+    assert r.returncode == 6 and not merged(log)
+
+
+def test_moved_head_is_never_merged_unchecked(tmp_path):
+    # head seen green is the PR ref; right before the merge it has moved
+    r, log, _ = run(tmp_path, "--max-min", "0.02", heads=["PR", "f" * 40])
+    assert r.returncode == 5 and not merged(log)
+    assert "sha=" + "f" * 40 not in log
+
+
+FAKE_PASS = "import sys\nsys.exit(0)"
+REAL_CHECK = "import sys\nsys.exit(1 if 'bad' in open(sys.argv[2]).read() else 0)"
+
+
+def test_relative_evidence_script_resolved_against_caller_cwd_not_pr_head(tmp_path):
+    caller = tmp_path / "caller"
+    caller.mkdir()
+    (caller / "check.py").write_text(REAL_CHECK)
+    # the PR head ships its own always-passing "check.py"; it must not be used
+    r, log, _ = run(tmp_path, ev_arg="check.py", cwd=caller, pr_phase="bad", pr_files={"check.py": FAKE_PASS})
+    assert r.returncode == 6 and not merged(log), r.stdout + r.stderr
+
+
+def test_evidence_script_inside_repo_refused(tmp_path):
+    repo = make_repo(tmp_path, pr_phase="good")
+    (repo / "check.py").write_text(FAKE_PASS)
+    r, log, _ = run(tmp_path, ev_arg=str(repo / "check.py"), pr_phase="good")
+    assert r.returncode == 2 and not merged(log)
+
+
+def test_evidence_script_symlink_into_repo_refused(tmp_path):
+    repo = make_repo(tmp_path, pr_phase="good")
+    (repo / "check.py").write_text(FAKE_PASS)
+    link = tmp_path / "link.py"
+    link.symlink_to(repo / "check.py")
+    r, log, _ = run(tmp_path, ev_arg=str(link), pr_phase="good")
+    assert r.returncode == 2 and not merged(log)
+
+
+def test_missing_or_non_file_evidence_script_exits_2(tmp_path):
+    r, log, _ = run(tmp_path, ev_arg=str(tmp_path / "nope.py"), pr_phase="good")
+    assert r.returncode == 2 and not merged(log)
+    r, log, _ = run(tmp_path, ev_arg=str(tmp_path), pr_phase="good")
+    assert r.returncode == 2 and not merged(log)
+
+
+def test_docs_only_pr_ignores_unrelated_failing_phase_on_base(tmp_path):
+    r, log, _ = run(tmp_path, ev_script=True, base_files={".dev/phase-63.md": "bad"},
+                    pr_changes={"docs/x.md": "hello"})
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert merged(log) and "skipped" in r.stdout
+
+
+def test_pr_changing_own_phase_file_with_bad_evidence_exits_6(tmp_path):
+    r, log, _ = run(tmp_path, ev_script=True, base_files={".dev/phase-1.md": "good"},
+                    pr_changes={".dev/phase-1.md": "bad"})
+    assert r.returncode == 6 and not merged(log)
+
+
+def test_only_changed_phase_file_is_checked(tmp_path):
+    r, log, _ = run(tmp_path, ev_script=True, base_files={".dev/phase-1.md": "bad"},
+                    pr_changes={".dev/phase-2.md": "good"})
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert merged(log) and "phase-2.md" in r.stdout and "phase-1.md" not in r.stdout
+
+
+def test_deleted_phase_file_is_skipped(tmp_path):
+    r, log, _ = run(tmp_path, ev_script=True, base_files={".dev/phase-1.md": "bad"},
+                    pr_changes={".dev/phase-1.md": None, "docs/x.md": "y"})
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert merged(log)
+
+
+def test_unfetchable_base_exits_6(tmp_path):
+    r, log, _ = run(tmp_path, ev_script=True, push_base=False, pr_changes={"docs/x.md": "hello"})
+    assert r.returncode == 6 and not merged(log)
+
+
+def test_main_advancing_after_branch_off_is_not_the_prs_change(tmp_path):
+    r, log, _ = run(tmp_path, ev_script=True, pr_changes={"docs/x.md": "hello"},
+                    main_advance={".dev/phase-63.md": "bad"})
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert merged(log) and "skipped" in r.stdout
+
+
+def test_pr_that_merged_main_in_is_not_blamed_for_main_phase_files(tmp_path):
+    r, log, _ = run(tmp_path, ev_script=True, pr_changes={"docs/x.md": "hello"},
+                    main_advance={".dev/phase-63.md": "bad"}, merge_main=True)
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert merged(log) and "skipped" in r.stdout
+
+
+def test_retargeted_base_before_merge_is_never_merged(tmp_path):
+    r, log, _ = run(tmp_path, ev_script=True, pr_changes={"docs/x.md": "hello"}, base_seq=["main", "other"])
+    assert r.returncode == 6 and not merged(log), r.stdout + r.stderr
+
+
+def rl(kind="plain", match="check-runs", times=1, skip=0):
+    return {"rl": {"match": match, "times": times, "kind": kind, "skip": skip}}
+
+
+def test_rate_limit_on_ci_read_then_success_merges(tmp_path):
+    r, log, sha = run(tmp_path, "--rl-backoff", "0.05", extra_state=rl(times=2))
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert "rate limit" in r.stdout and f"MERGED {sha}" in log
+
+
+def test_rate_limit_variants_are_waited_out_not_red_or_unreadable(tmp_path):
+    for kind, match in (("secondary", "check-runs"), ("429", "pulls/7"), ("plain", "variables"),
+                        ("plain", "actions/runners"), ("plain", "/status")):
+        sub = tmp_path / f"{kind}-{match.strip('/').replace('/', '_')}"
+        sub.mkdir()
+        r, log, _ = run(sub, "--rl-backoff", "0.05", extra_state=rl(kind, match))
+        assert r.returncode == 0, (kind, match, r.stdout + r.stderr)
+        assert merged(log)
+
+
+def test_rate_limit_headers_retry_after_and_reset_are_used(tmp_path):
+    for kind in ("retry-after", "reset"):
+        sub = tmp_path / kind
+        sub.mkdir()
+        r, log, _ = run(sub, "--rl-backoff", "0.05", extra_state=rl(kind))
+        assert r.returncode == 0, (kind, r.stdout + r.stderr)
+        assert merged(log)
+        waited = float(re.search(r"waiting ([0-9.]+)s", r.stdout).group(1))
+        assert waited >= 1.0, (kind, r.stdout)  # the header, not the 0.05 s base
+
+
+def test_rate_wait_floor_is_base_backoff_even_for_zero_or_past_headers():
+    m = _slug_module()
+    m.RL_BASE = 60.0
+    for hdrs in ({"retry-after": "0"}, {"x-ratelimit-remaining": "0", "x-ratelimit-reset": "1"}):
+        assert m.rate_wait(m.Resp(1, 403, hdrs, "", ""), 0) >= 60.0
+    assert m.rate_wait(m.Resp(1, 403, {}, "", ""), 2) >= 240.0
+
+
+def test_405_mentioning_rate_limit_is_a_merge_failure_not_a_wait(tmp_path):
+    r, log, _ = run(tmp_path, "--rl-backoff", "0.05", extra_state=rl("405", "/merge", times=-1))
+    assert r.returncode == 1 and not merged(log) and "waiting" not in r.stdout
+
+
+def test_permission_403_is_unreadable_not_rate_limited(tmp_path):
+    for match in ("actions/runners", "pulls/7"):
+        sub = tmp_path / match.replace("/", "_")
+        sub.mkdir()
+        r, log, _ = run(sub, "--rl-backoff", "0.05", extra_state={"err403": match})
+        assert r.returncode == 7 and not merged(log), match
+        assert "rate limit" not in r.stdout.lower() and "waiting" not in r.stdout
+
+
+def test_rate_limit_on_merge_rechecks_capacity_before_retry(tmp_path):
+    r, log, sha = run(tmp_path, "--rl-backoff", "0.05", extra_state=rl(match="/merge"))
+    lines = log.splitlines()
+    first_merge = next(i for i, l in enumerate(lines) if "pulls/7/merge" in l)
+    assert r.returncode == 0 and f"MERGED {sha}" in log
+    assert sum("actions/runners" in l for l in lines[first_merge:]) >= 2  # read again after the wait
+    assert sum("actions/runners" in l for l in lines) == 4
+
+
+def test_rate_limit_on_pin_recheck_goes_back_to_capacity(tmp_path):
+    # pulls/7 call 1 = initial read, call 2 = the pin re-check (rate limited here)
+    r, log, _ = run(tmp_path, "--rl-backoff", "0.05", extra_state=rl(match="pulls/7", times=1, skip=1))
+    lines = log.splitlines()
+    assert r.returncode == 0 and merged(log) and "waiting" in r.stdout
+    assert sum("actions/runners" in l for l in lines) == 4  # the pair was read again
+
+
+def test_rate_limit_inside_second_capacity_read_repeats_the_pair(tmp_path):
+    r, log, _ = run(tmp_path, "--rl-backoff", "0.05", extra_state=rl(match="actions/runners", times=1, skip=1))
+    lines = log.splitlines()
+    first_merge = next(i for i, l in enumerate(lines) if "pulls/7/merge" in l)
+    assert r.returncode == 0 and merged(log)
+    # 1st read, limited 2nd read, its retry, then the whole pair again
+    assert sum("actions/runners" in l for l in lines[:first_merge]) == 5
+
+
+def test_pending_check_suite_is_not_green(tmp_path):
+    r, log, _ = run(tmp_path, "--max-min", "0.02", extra_state={"suites": ["completed", "queued"]})
+    assert r.returncode == 5 and not merged(log) and "check-suites" in log
+    r, log, _ = run(tmp_path / "ok", extra_state={"suites": ["completed", "completed"]})
+    assert r.returncode == 0 and merged(log)
+
+
+def _suite(status, slug, runs, age_min=30):
+    import datetime
+    created = datetime.datetime.now(datetime.timezone.utc) - datetime.timedelta(minutes=age_min)
+    return {"status": status, "app": {"slug": slug}, "latest_check_runs_count": runs,
+            "created_at": created.strftime("%Y-%m-%dT%H:%M:%SZ")}
+
+
+def test_queued_third_party_suite_without_runs_is_ignored(tmp_path):
+    suites = [_suite("completed", "github-actions", 1), _suite("queued", "claude", 0), _suite("queued", "sentry", 0)]
+    r, log, _ = run(tmp_path, extra_state={"suites": suites})
+    assert r.returncode == 0 and merged(log)
+
+
+def test_young_empty_third_party_suite_is_pending(tmp_path):
+    suites = [_suite("completed", "github-actions", 1), _suite("queued", "claude", 0, age_min=2)]
+    r, log, _ = run(tmp_path, "--max-min", "0.02", extra_state={"suites": suites})
+    assert r.returncode == 5 and not merged(log)
+
+
+def test_old_empty_third_party_suite_is_ignored(tmp_path):
+    suites = [_suite("completed", "github-actions", 1), _suite("queued", "claude", 0, age_min=30)]
+    r, log, _ = run(tmp_path, extra_state={"suites": suites})
+    assert r.returncode == 0 and merged(log)
+
+
+def test_suite_without_run_count_or_created_at_is_pending(tmp_path):
+    for i, drop in enumerate(("latest_check_runs_count", "created_at")):
+        s = _suite("queued", "claude", 0)
+        del s[drop]
+        r, log, _ = run(tmp_path / str(i), "--max-min", "0.02", extra_state={"suites": [s]})
+        assert r.returncode == 5 and not merged(log)
+    s = _suite("queued", "claude", 0)
+    s["created_at"] = "garbage"
+    r, log, _ = run(tmp_path / "g", "--max-min", "0.02", extra_state={"suites": [s]})
+    assert r.returncode == 5 and not merged(log)
+
+
+def test_grace_option_is_honoured(tmp_path):
+    suites = [_suite("completed", "github-actions", 1), _suite("queued", "claude", 0, age_min=2)]
+    r, log, _ = run(tmp_path, "--empty-suite-grace-min", "1", extra_state={"suites": suites})
+    assert r.returncode == 0 and merged(log)
+
+
+def test_old_empty_actions_suite_is_still_pending(tmp_path):
+    r, log, _ = run(tmp_path, "--max-min", "0.02", extra_state={"suites": [_suite("queued", "github-actions", 0, age_min=999)]})
+    assert r.returncode == 5 and not merged(log)
+
+
+def test_queued_actions_suite_without_runs_is_pending(tmp_path):
+    r, log, _ = run(tmp_path, "--max-min", "0.02", extra_state={"suites": [_suite("queued", "github-actions", 0)]})
+    assert r.returncode == 5 and not merged(log)
+
+
+def test_third_party_suite_with_pending_run_is_pending(tmp_path):
+    r, log, _ = run(tmp_path, "--max-min", "0.02", extra_state={"suites": [_suite("in_progress", "cursor", 1)]})
+    assert r.returncode == 5 and not merged(log)
+
+
+def test_red_with_moved_head_starts_over_before_reporting_red(tmp_path):
+    # red was read for head a...; the re-read shows head b... -> start over; red again for b -> 4
+    r, log, _ = run(tmp_path, checks=("FAILURE",), heads=["a" * 40, "b" * 40])
+    assert r.stdout.index("starting over") < r.stdout.index("CI red")
+    assert r.returncode == 4 and not merged(log)
+
+
+def test_merge_405_base_modified_starts_over(tmp_path):
+    r, log, sha = run(tmp_path, "--max-min", "0.02", extra_state={"merge_status": 405, "merge_msg": "Base branch was modified. Review and try the merge again."})
+    assert r.returncode == 5 and "starting over" in r.stdout and not merged(log)
+
+
+def test_zero_check_runs_is_not_green(tmp_path):
+    r, log, _ = run(tmp_path, "--max-min", "0.02", checks=("NONE",))
+    assert r.returncode == 5 and not merged(log)
+
+
+def test_stale_conclusion_is_not_green(tmp_path):
+    r, log, _ = run(tmp_path, "--max-min", "0.02", checks=("STALE",))
+    assert r.returncode == 5 and not merged(log)
+
+
+def test_pending_run_only_on_page_two_is_found(tmp_path):
+    r, log, _ = run(tmp_path, "--max-min", "0.02", checks=("PENDPAGE2",))
+    assert r.returncode == 5 and not merged(log) and "page=2" in log
+
+
+def test_total_count_mismatch_is_pending(tmp_path):
+    r, log, _ = run(tmp_path, "--max-min", "0.02", checks=("MISMATCH",))
+    assert r.returncode == 5 and not merged(log)
+
+
+def test_check_runs_read_asks_for_latest(tmp_path):
+    r, log, _ = run(tmp_path)
+    assert "check-runs?filter=latest&per_page=100" in log
+
+
+def test_rate_limit_beyond_max_min_exits_5_rate_limited(tmp_path):
+    r, log, _ = run(tmp_path, "--max-min", "0.02", "--rl-backoff", "0.05", extra_state=rl(times=-1))
+    assert r.returncode == 5 and "rate limited" in r.stdout and not merged(log)
+    r, log, _ = run(tmp_path / "b", "--max-min", "0.02", extra_state=rl(times=-1))  # default 60 s backoff capped
+    assert r.returncode == 5 and "rate limited" in r.stdout and not merged(log)
+
+
+def test_rate_limit_on_merge_is_retried(tmp_path):
+    r, log, sha = run(tmp_path, "--rl-backoff", "0.05", extra_state=rl(match="/merge"))
+    assert r.returncode == 0 and f"MERGED {sha}" in log
+
+
+def test_rate_limit_on_capacity_is_not_exit_7(tmp_path):
+    r, log, _ = run(tmp_path, "--max-min", "0.02", "--rl-backoff", "0.05", extra_state=rl(match="actions/", times=-1))
+    assert r.returncode == 5 and not merged(log)
+
+
+def test_one_failed_check_run_exits_4(tmp_path):
+    for s in ("FAILURE", "ACTION_REQUIRED", "TIMED_OUT", "CANCELLED"):
+        sub = tmp_path / s
+        sub.mkdir()
+        r, log, _ = run(sub, checks=(s,))
+        assert r.returncode == 4 and not merged(log), s
+
+
+def test_success_neutral_skipped_is_green(tmp_path):
+    r, log, _ = run(tmp_path, checks=("OKMIX",))
+    assert r.returncode == 0 and merged(log)
+
+
+def test_failure_on_second_check_run_page_is_found(tmp_path):
+    r, log, _ = run(tmp_path, checks=("BIGPAGE",))
+    assert r.returncode == 4 and not merged(log) and "page=2" in log
+
+
+def test_combined_legacy_status_counts(tmp_path):
+    st = lambda state: {"status": {"state": state, "total_count": 1, "statuses": []}}
+    r, log, _ = run(tmp_path, extra_state=st("failure"))
+    assert r.returncode == 4 and not merged(log)
+    sub = tmp_path / "p"
+    sub.mkdir()
+    r, log, _ = run(sub, "--max-min", "0.01", extra_state=st("pending"))
+    assert r.returncode == 5 and not merged(log)
+    sub = tmp_path / "s"
+    sub.mkdir()
+    r, log, _ = run(sub, extra_state=st("success"))
+    assert r.returncode == 0 and merged(log)
+
+
+def test_rest_merge_409_starts_over_and_pins_checked_head(tmp_path):
+    r, log, sha = run(tmp_path, extra_state={"merge_409": 1})
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert "starting over" in r.stdout and log.count("pulls/7/merge") == 2
+    assert [l for l in log.splitlines() if l.startswith("MERGED")] == [f"MERGED {sha}"]
+    r, log, sha = run(tmp_path / "b", "--max-min", "0.02", extra_state={"merge_409": -1})
+    assert r.returncode == 5 and not merged(log)
+    assert all(f"sha={sha}" in l for l in log.splitlines() if "pulls/7/merge" in l)
+
+
+def test_rest_merge_other_failure_exits_1(tmp_path):
+    r, log, _ = run(tmp_path, extra_state={"merge_status": 405})
+    assert r.returncode == 1 and not merged(log)
+
+
+def _slug_module():
+    import importlib.util
+    spec = importlib.util.spec_from_file_location("mwg", SCRIPT)
+    m = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(m)
+    return m
+
+
+def test_owner_repo_from_remote_url_https_and_ssh(tmp_path):
+    m = _slug_module()
+    for i, url in enumerate(("https://github.com/example-org/my.repo.git", "https://github.com/example-org/my.repo",
+                             "git@github.com:example-org/my.repo.git", "ssh://git@github.com/example-org/my.repo.git",
+                             "https://x-access-token:abc@github.com/example-org/my.repo.git/")):
+        d = tmp_path / str(i)
+        d.mkdir()
+        subprocess.run(["git", "init", "-q", str(d)], check=True)
+        subprocess.run(["git", "-C", str(d), "remote", "add", "origin", url], check=True)
+        assert m.repo_slug(str(d)) == "example-org/my.repo", url
+    e = tmp_path / "none"
+    e.mkdir()
+    subprocess.run(["git", "init", "-q", str(e)], check=True)
+    assert m.repo_slug(str(e)) is None
+
+
+def test_api_paths_use_owner_repo_from_origin(tmp_path):
+    r, log, _ = run(tmp_path)
+    slug = f"{tmp_path.name}/origin"  # remote is the bare path .../<tmp>/origin.git
+    assert f"repos/{slug}/pulls/7" in log
+
+
+# --- --no-pr-ci (repos whose workflows never run on pull requests) ---
+NO_PR = {"ci.yml": "name: CI\non:\n  push:\n    branches: [main]\n  workflow_dispatch:\njobs: {}\n",
+         "cron.yaml": "name: cron\n'on':\n  schedule:\n    - cron: '0 3 * * *'\n"}
+
+
+def nopr(tmp_path, workflows, *extra, **kw):
+    state = {"workflows": workflows} if workflows is not None else {}
+    state.update(kw.pop("extra_state", {}))
+    return run(tmp_path, "--no-pr-ci", *extra, checks=kw.pop("checks", ("NONE",)), extra_state=state, **kw)
+
+
+def test_no_pr_ci_merges_without_runs_and_pr_trigger(tmp_path):
+    r, log, sha = nopr(tmp_path, NO_PR)
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert f"MERGED {sha}" in log and f"contents/.github/workflows?ref={sha}" in log
+
+
+def test_no_pr_ci_missing_workflow_dir_merges(tmp_path):
+    r, log, _ = nopr(tmp_path, None)
+    assert r.returncode == 0 and merged(log)
+
+
+def test_no_pr_ci_refuses_pr_trigger_in_every_yaml_form(tmp_path):
+    forms = ["on: pull_request\njobs: {}\n", "on: [push, pull_request]\n", "on:\n  push:\n  pull_request:\n",
+             "on: push\n# pull_request later\n", "on: {push: {}, pull_request: *a}\n", "x: &a pull_request\non: [*a]\n"]
+    for i, form in enumerate(forms):
+        d = tmp_path / f"f{i}"
+        d.mkdir()
+        r, log, _ = nopr(d, {**NO_PR, "pr.yml": form}, "--max-min", "0.05")
+        assert r.returncode == 7 and not merged(log), (form, r.stdout)
+        assert "pr.yml" in r.stdout and "pull_request" in r.stdout
+
+
+def test_no_pr_ci_non_whitelisted_trigger_form_exits_7(tmp_path):
+    for i, form in enumerate(("on: {push: {branches: ['release/*']}}\n", "on: [push, *a]\n", "on:\n  - push\n")):
+        d = tmp_path / f"f{i}"
+        d.mkdir()
+        r, log, _ = nopr(d, {**NO_PR, "odd.yml": form}, "--max-min", "0.05")
+        assert r.returncode == 7 and not merged(log), (form, r.stdout)
+        assert "cannot verify" in r.stdout and "odd.yml" in r.stdout
+
+
+# --- the trigger whitelist itself (check_triggers): accept a small subset, refuse any pull_request, else None ---
+ACCEPT = {
+    "on: workflow_dispatch\n": {"workflow_dispatch"},
+    "on: [schedule, workflow_dispatch]\njobs: {}\n": {"schedule", "workflow_dispatch"},
+    ("name: deploy\non:\n  workflow_dispatch:\n    inputs:\n      host:\n        description: 'Target host'\n"
+     "        required: true\n        default: main\n        type: choice\n        options:\n          - main\n"
+     "          - edge-2\n"): {"workflow_dispatch"},
+    "on:\n  schedule:\n    - cron: '0 6 * * *'\n    - cron: \"*/15 1-5 * * 1,3\"\n": {"schedule"},
+    ("on:\n  push:\n    branches: [main]\n    paths:\n      - 'scripts/**'\n      - \"docs/*.md\"\n      - lib/aide.sh\n"
+     "  workflow_dispatch:\njobs:\n  a:\n    runs-on: [self-hosted, pool-runner]\n"): {"push", "workflow_dispatch"},
+    '"on":\n  schedule:\n  - cron: "0 6 * * *"\n': {"schedule"},
+    "'on': workflow_dispatch\n": {"workflow_dispatch"},
+    "true:\n  workflow_dispatch:\n": {"workflow_dispatch"},
+    ("# top comment\n---\nname: x # trailing\non: # the trigger\n  # indented comment\n\n  push: # on push\n"
+     "    branches: [main] # main only\n    tags:\n      - v1 # tag\n# column-0 comment\n  workflow_dispatch:\n"
+     "concurrency:\n  group: ci-${{ github.head_ref || github.ref_name }}\n"): {"push", "workflow_dispatch"},
+    "on:\r\n  workflow_dispatch:\r\n": {"workflow_dispatch"},
+    # push only on the base branch (inline, block or compact list) or only on tags
+    "on:\n  push:\n    branches:\n      - main\n    paths:\n      - 'scripts/**'\n": {"push"},
+    'on:\n  push:\n    branches:\n    - "main"\n    - \'main\'\n  workflow_dispatch:\n': {"push", "workflow_dispatch"},
+    "on:\n  push:\n    tags:\n      - 'v*'\n": {"push"},
+    "on:\n  push:\n    tags-ignore: [beta]\n    paths: [src]\n": {"push"},
+    "on:\n  push:\n    branches: [main]\n    tags: [v1]\n": {"push"},
+    "on:\n  schedule:\n  - cron: '0 6 * * *'\n  - cron: '0 7 * * *'\n  workflow_dispatch:\n": {"schedule", "workflow_dispatch"},
+    # a workflow_dispatch/workflow_call body is opaque: those events never run on a PR or push
+    "on:\n  workflow_dispatch:\n    inputs:\n      a:\n        description: 'all * hosts'\n": {"workflow_dispatch"},
+    "on:\n  workflow_dispatch:\n    inputs:\n      a:\n        options: [dev, prod] # c\n": {"workflow_dispatch"},
+    ("on:\n  workflow_dispatch:\n    inputs:\n      filter:\n        description: 'Name filter: \"oc-\" for one app, \"mk-\" "
+     "for another. Leave empty only together with all'\n        required: false\n        default: 'oc-'\n      all:\n"
+     "        description: 'All templates (filter must be empty). An empty filter alone never means all'\n"
+     "        type: boolean\n        default: false\n      mode:\n        description: 'update = bestehende ueberschreiben "
+     "(Normalfall) | create = neu anlegen'\n        type: choice\n        options:\n          - update\n          - create\n"
+     "        default: update\n      confirm_create:\n        description: 'Nur bei mode=create noetig: zur Bestaetigung "
+     "ANLEGEN eintippen'\n        required: false\n        default: ''\n\n# Two concurrent runs would overwrite.\n"
+     "concurrency:\n  group: brevo\n"): {"workflow_dispatch"},
+    ("on:\n  workflow_call:\n    inputs:\n      env:\n        type: string\n        default: \"dev & * \\\" [x\" # c\n"
+     "        note: it's a {plain} value\n    secrets:\n      TOKEN:\n        required: true\n  workflow_dispatch:\n"):
+        {"workflow_call", "workflow_dispatch"},
+}
+# push that may run on a PR branch (or an odd shape around it): None, base branch "main"
+PUSH_NONE = [
+    "on: push\n", "on: [push, workflow_dispatch]\n", "'on': push\n", "on:\n  push:\n", "on:\n  push: main\n",
+    "on:\n  push:\n    paths: [src]\n", "on:\n  push:\n    branches: [main, dev]\n", "on:\n  push:\n    branches: ['main*']\n",
+    "on:\n  push:\n    branches:\n      - main\n      - '*'\n", "on:\n  push:\n    branches-ignore: [dev]\n",
+    "on:\n  push:\n    branches: [main]\n    branches-ignore: [dev]\n", "on:\n  push:\n    tags: [v1]\n    branches-ignore: [x]\n",
+    "on:\n  push:\n    branches: main\n", "on:\n  push:\n    branches:\n    paths: [x]\n", "on:\n  push:\n    foo: bar\n    branches: [main]\n",
+    "on:\n  push:\n    - main\n", "on:\n  push:\n  - main\n", "on:\n  push:\n    branches: [mainx]\n",
+    "on:\n  push:\n    branches:\n      - main\n        - x\n", "on:\n  push:\n    branches:\n      - main\n     - main\n",
+    "on:\n  push:\n    branches: [main]\n  push:\n", "on:\n  workflow_dispatch: x\n  - y\n", "on:\n  - cron: '0 6 * * *'\n",
+    "on:\n  schedule:\n  - cron: '0 6 * * *'\n  push:\n  - main\n",
+]
+NONE_FORMS = [
+    "on: [*a]\n", "on: [schedule, *a]\n", "on: &a [x]\n", "on: !!seq [x]\n", "on: >-\n  schedule\n", "on: |\n  schedule\n",
+    "on: [schedule,\n  schedule]\n", "on: {schedule: {}}\n", "on:\n  <<: *a\n  schedule:\n", "on: schedule\non: schedule\n",
+    "on: [schedule, don't, *a, can't]\n", "on: [schedule, don 't, *a, x']\n", "on: {schedule: don 't, <<: *a, x: y'}\n",
+    "on: [schedule, a:'b, *a, c']\n", 'on: [schedule, a "b, *a, c"]\n', "on: [schedule, ' #', x]\nenv: {A: ']'}\n",
+    'on:\n  "schedule":\n', "{on: schedule}\n", "<<: *base\non: schedule\n", "on:\n\tschedule:\n", "on: schedule\n---\nname: x\n",
+    "on: schedule\n...\n", "---\n---\non: schedule\n", "  x: y\n---\non: schedule\n", "  name: x\non: schedule\n", "---\n  name: x\non: schedule\n",
+    '  name: "a\non:\n  schedule:\nx: y"\n  "o\\x6e": [x]\n',  # indented root: a column-0 `on:` inside a quoted scalar
+    "%YAML 1.2\n---\non: schedule\n",
+    "name: x\n", "", "on:\n", "on: schedule\ntrue: schedule\n", "on: schedule\nON: schedule\n", "on: schedule\nyes: schedule\n",
+    'on: schedule\n"o\\x6e": [x]\n', "on: schedule\n? x\n", "on: schedule\n&a x: y\n", "on: schedule\n!!str y: z\n", "on: schedule\n*a : y\n",
+    "on: schedule\n[a, b]: y\n", "on:\n  - schedule\n", "on: schedule\n  schedule:\n", "on:\n  schedule: &a x\n", "on:\n  schedule: *a\n",
+    "on:\n  schedule:\n    branches: ['a' ,*x]\n", "on:\n  schedule:\n    branches: [ma*in]\n", "on:\n  x: 'a' # c\n",
+    "on:\n  x: 'a\\b'\n", "on:\n  x: \"a\\x41\"\n", "on:\n  x: 'a\n  b'\n", "on:\n  x: \"a\n", "on:\n  - cron: '0 6 * * *' # c\n",
+    "on:\n  schedule:\n    paths:\n      - '!x'\n", "on:\n  schedule: !!map {}\n", "on:\n  schedule:#x\n", "on: schedule#x\n",
+    "\ufeffon: schedule\n", "on: schedule\rname: x\n", "on: schedule\u2028name: x\n", "on: schedule\x85x: y\n", " on: schedule\n",
+    "on : schedule\n", "on: [schedule]x\n", "on: [schedule,]\n", "on: []\n",
+    # an opaque dispatch body ends at its event's indent; that line and later events stay strict
+    "on:\n  workflow_dispatch:\n    inputs: {a: [\n  push: x]}\n", "on:\n  workflow_dispatch:\n    inputs:\n      a: 'x\n  y'\n",
+    "on:\n  workflow_dispatch:\n    inputs:\n      a: b\n  schedule: *a\n", "on:\n  workflow_dispatch: &a\n    inputs:\n",
+    "on:\n  schedule:\n    inputs:\n      a: 'all * hosts'\n",
+    # a scalar or flow collection opened in the body would reach past a column-0 line
+    "on:\n  workflow_dispatch:\n    inputs:\n      a:\n        description: 'x\nname: y'\n  push:\njobs:\n  b:\n    runs-on: x\n",
+    "on:\n  workflow_dispatch:\n    inputs: [a,\nname: y]\n  push:\njobs:\n  b:\n    runs-on: x\n",
+    'on:\n  workflow_call:\n    inputs:\n      a:\n        description: "x\nname: y"\n  "pull\\x5frequest":\njobs: {}\n',
+    "on:\n  workflow_dispatch:\n    inputs:\n      a: |\n        x\n", "on:\n  workflow_dispatch:\n    inputs: &x\n      a: b\n",
+    "on:\n  workflow_dispatch:\n    <<: *x\n", "on:\n  workflow_dispatch:\n    inputs: {a: b}\n", "on:\n  workflow_dispatch:\n    inputs:\n      a: [x, 'y]\n",
+    "on:\n  workflow_dispatch:\n    inputs:\n      a: 'x' y\n", "on:\n  workflow_dispatch:\n    inputs:\n      a: \"x\\\n",
+    "on:\n  workflow_dispatch:\n    ? a\n", "on:\n  workflow_dispatch:\n    'a': b\n",
+]
+REFUSE_FORMS = ["on: pull_request\n", "on: [push, PULL_REQUEST_TARGET]\n", "on: push\n# pull_request is not used\n",
+                'on:\n  "pull_request":\n', "name: Pull_Request\non: push\n", "on:\n  pull_request_target:\n"]
+
+
+def test_check_triggers_accepts_the_simple_forms():
+    m = _slug_module()
+    for text, want in ACCEPT.items():
+        got = m.check_triggers(text, "main")
+        assert got == want and got != m.PR_TRIGGER, (text, got)
+
+
+def test_check_triggers_fails_closed_on_every_other_form():
+    m = _slug_module()
+    for text in NONE_FORMS + PUSH_NONE:
+        assert m.check_triggers(text, "main") is None, text
+
+
+def test_check_triggers_push_must_name_exactly_the_base_branch():
+    m = _slug_module()
+    wf = "on:\n  push:\n    branches: [develop]\n"
+    assert m.check_triggers(wf, "develop") == {"push"}
+    for base in ("main", "", None, "develop2"):
+        assert m.check_triggers(wf, base) is None, base
+
+
+def test_check_triggers_refuses_any_pull_request_mention():
+    m = _slug_module()
+    for text in REFUSE_FORMS:
+        assert m.check_triggers(text, "main") == m.PR_TRIGGER, text
+
+
+def test_no_pr_ci_push_on_other_branch_than_base_exits_7(tmp_path):
+    r, log, _ = nopr(tmp_path, NO_PR, "--max-min", "0.05", base_seq=["develop"])
+    assert r.returncode == 7 and not merged(log) and "cannot verify" in r.stdout and "ci.yml" in r.stdout
+
+
+def test_no_pr_ci_odd_workflow_entries(tmp_path):
+    cases = [([{"type": "symlink", "name": "ci.yml"}], "cannot verify"), ([{"type": "dir", "name": "x.YAML"}], "cannot verify"),
+             ([{"type": "submodule", "name": "a.yaml"}], "cannot verify"), ([{"type": "file", "name": "CI.YML"}], "pull_request")]
+    for i, (entries, why) in enumerate(cases):
+        d = tmp_path / f"e{i}"
+        d.mkdir()
+        wfs = {**NO_PR, "CI.YML": "on: pull_request\n"}
+        r, log, _ = nopr(d, wfs, "--max-min", "0.05", extra_state={"workflow_dir": entries})
+        assert r.returncode == 7 and not merged(log) and why in r.stdout, (entries, r.stdout)
+    d = tmp_path / "ok"
+    d.mkdir()
+    r, log, _ = nopr(d, NO_PR, extra_state={"workflow_dir": [{"type": "file", "name": "README.md"},
+                                                           {"type": "dir", "name": "scripts"}, {"type": "file", "name": "ci.yml"}]})
+    assert r.returncode == 0 and merged(log), r.stdout
+
+
+def test_no_pr_ci_restarts_when_base_sha_moves_before_merge(tmp_path):
+    r, log, _ = nopr(tmp_path, NO_PR, extra_state={"base_sha_seq": ["b" * 40, "c" * 40]})
+    assert r.returncode == 0 and merged(log), r.stdout
+    assert f"?ref={'c' * 40}" in log
+
+
+def test_no_pr_ci_also_reads_workflows_at_the_base_sha(tmp_path):
+    bad = {"base_workflows": {**NO_PR, "evil.yml": "on: pull_request_target\n"}}
+    r, log, _ = nopr(tmp_path, NO_PR, "--max-min", "0.05", extra_state=bad)
+    assert r.returncode == 7 and not merged(log) and "evil.yml" in r.stdout and "base" in r.stdout
+    assert f"?ref={'b' * 40}" in log
+
+
+def test_no_pr_ci_base_without_workflows_or_clean_merges(tmp_path):
+    for i, base in enumerate((None, NO_PR)):
+        d = tmp_path / f"b{i}"
+        d.mkdir()
+        r, log, _ = nopr(d, NO_PR, extra_state={"base_workflows": base})
+        assert r.returncode == 0 and merged(log), r.stdout
+        assert f"?ref={'b' * 40}" in log
+
+
+def test_no_pr_ci_unreadable_base_workflow_exits_7(tmp_path):
+    r, log, _ = nopr(tmp_path, NO_PR, "--max-min", "0.05", extra_state={"base_workflows": {**NO_PR, "broken.yml": None}})
+    assert r.returncode == 7 and not merged(log) and "broken.yml" in r.stdout
+
+
+def test_no_pr_ci_pull_request_only_in_nested_key_still_refuses(tmp_path):
+    wf = {"a.yml": "on:\n  push:\n    branches: [pull_request]\n"}
+    r, log, _ = nopr(tmp_path, wf, "--max-min", "0.05")
+    assert r.returncode == 7 and not merged(log) and "pull_request" in r.stdout
+
+
+def test_no_pr_ci_unreadable_workflow_file_exits_7(tmp_path):
+    r, log, _ = nopr(tmp_path, {**NO_PR, "broken.yml": None})
+    assert r.returncode == 7 and not merged(log) and "broken.yml" in r.stdout
+
+
+def test_no_pr_ci_unparseable_workflow_exits_7(tmp_path):
+    r, log, _ = nopr(tmp_path, {"x.yml": "jobs: {}\n"})
+    assert r.returncode == 7 and not merged(log) and "cannot verify" in r.stdout
+
+
+def test_no_pr_ci_existing_red_run_stays_red(tmp_path):
+    r, log, _ = nopr(tmp_path, NO_PR, checks=("FAILURE",))
+    assert r.returncode == 4 and not merged(log)
+
+
+def test_no_pr_ci_existing_pending_run_stays_pending(tmp_path):
+    r, log, _ = nopr(tmp_path, NO_PR, "--max-min", "0.05", checks=("PENDING",))
+    assert r.returncode == 5 and not merged(log)
+
+
+def test_no_pr_ci_existing_green_run_merges_without_reading_workflows(tmp_path):
+    r, log, sha = nopr(tmp_path, {"pr.yml": "on: pull_request\n"}, checks=("SUCCESS",))
+    # the PR-trigger check reads the PR head; only the capacity rule's trigger check reads the base
+    assert r.returncode == 0 and merged(log) and f"contents/.github/workflows?ref={sha}" not in log
+
+
+def test_no_pr_ci_nonzero_suite_or_legacy_status_blocks(tmp_path):
+    r, log, _ = nopr(tmp_path, NO_PR, "--max-min", "0.05", extra_state={"workflows": NO_PR, "suites": ["queued"]})
+    assert r.returncode == 5 and not merged(log)
+    d = tmp_path / "s"
+    d.mkdir()
+    st = {"state": "pending", "total_count": 1, "statuses": [{"state": "pending"}]}
+    r, log, _ = run(d, "--no-pr-ci", "--max-min", "0.05", checks=("NONE",), extra_state={"workflows": NO_PR, "status": st})
+    assert r.returncode == 5 and not merged(log)
+
+
+def test_without_flag_no_runs_stays_pending(tmp_path):
+    r, log, _ = run(tmp_path, "--max-min", "0.05", checks=("NONE",), extra_state={"workflows": NO_PR})
+    assert r.returncode == 5 and not merged(log) and "contents/.github" not in log
+
+
+def test_merge_that_triggers_no_workflow_skips_the_capacity_check(tmp_path):
+    # a merge into a repo whose workflows are all workflow_dispatch waited ~40 min on the 75 % gate; the
+    # capacity rule only covers merges that trigger CI or a deploy.
+    r, log, sha = run(tmp_path, busy=(16, 16), extra_state={"workflows": {
+        "deploy.yml": "on:\n  workflow_dispatch:\n", "check.yml": "on:\n  workflow_dispatch:\n  schedule:\n    - cron: '0 6 * * *'\n"}})
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert merged(log) and log.count("actions/runners") == 0
+    assert "triggers no workflow" in r.stdout
+
+
+def test_push_or_unreadable_trigger_keeps_the_capacity_check(tmp_path):
+    for wf in ({"ci.yml": "on:\n  push:\n    branches: [main]\n"}, {"x.yml": "on: [push, pull_request]\n"},
+               {"e2e.yml": "on:\n  workflow_run:\n    workflows: [deploy]\n"}):
+        d = tmp_path / str(len(list(tmp_path.iterdir())))
+        d.mkdir()
+        r, log, _ = run(d, busy=(12, 12), extra_state={"workflows": wf})
+        assert r.returncode == 0, r.stdout + r.stderr
+        assert log.count("actions/runners") == 2, wf
+
+
+def test_pr_head_adding_a_push_workflow_keeps_the_capacity_check(tmp_path):
+    # security review 22.11.: the PR head may add a push workflow that runs on the merge; and an allowlist,
+    # not a denylist, decides (an unknown event like `release` keeps the gate).
+    base_only = {"deploy.yml": "on:\n  workflow_dispatch:\n"}
+    r, log, _ = run(tmp_path, busy=(12, 12), extra_state={
+        "base_workflows": base_only, "workflows": {**base_only, "ci.yml": "on:\n  push:\n    branches: [main]\n"}})
+    assert r.returncode == 0 and log.count("actions/runners") == 2, r.stdout
+    d = tmp_path / "rel"
+    d.mkdir()
+    r, log, _ = run(d, busy=(12, 12), extra_state={"workflows": {"rel.yml": "on:\n  release:\n"}})
+    assert r.returncode == 0 and log.count("actions/runners") == 2, r.stdout
+
+
+# --- finished phases: the gate evidence is bound to the head (the phase file is gone by then) ---
+
+FAKE_EV = """import os, sys
+cwd = os.getcwd()
+if 'mwg-' not in cwd:
+    sys.exit(3)
+if sys.argv[1] == 'id':
+    print(open(os.path.join(cwd, 'src', 'code')).read().strip()); sys.exit(0)
+code = open(os.path.join(cwd, 'src', 'code')).read().strip()
+text = open(sys.argv[2]).read()
+sys.exit(1 if 'bad' in text or '@' + code not in text else 0)
+"""
+
+
+def history_repo(tmp_path, commits, prefix="", main_after=None, merge_main_at=None):
+    """origin main = src/code 'v0'; the PR branch applies `commits` [(message, {path: content|None})]
+    in order, paths relative to `prefix`. main_after: files main gets after the branch-off;
+    merge_main_at: index after which the PR merges main in."""
+    repo, bare = tmp_path / "repo", tmp_path / "origin.git"
+    g = lambda *a: subprocess.run([*GIT, *a], cwd=repo, check=True, capture_output=True)
+    subprocess.run(["git", "init", "-q", "--bare", str(bare)], check=True)
+    repo.mkdir()
+    g("init", "-q")
+    g("remote", "add", "origin", str(bare))
+
+    def put(files):
+        for name, content in files.items():
+            p = repo / prefix / name
+            if content is None:
+                p.unlink()
+                continue
+            p.parent.mkdir(parents=True, exist_ok=True)
+            p.write_text(content)
+        g("add", "-A")
+
+    put({"src/code": "v0", "lib/other": "o0"})
+    g("commit", "-q", "-m", "base")
+    g("push", "-q", "origin", "HEAD:refs/heads/main")
+    base = subprocess.run(["git", "rev-parse", "HEAD"], cwd=repo, capture_output=True, text=True).stdout.strip()
+    if main_after:
+        g("checkout", "-q", "-b", "adv")
+        put(main_after)
+        g("commit", "-q", "-m", "main advances")
+        g("push", "-q", "origin", "HEAD:refs/heads/main")
+    g("checkout", "-q", "-B", "prbranch", base)
+    for i, (msg, files) in enumerate(commits):
+        put(files)
+        g("commit", "-q", "--allow-empty", "-m", msg)
+        if merge_main_at == i:
+            g("merge", "-q", "--no-edit", "adv")
+    g("push", "-q", "origin", "HEAD:refs/pull/7/head")
+    g("checkout", "-q", "main")
+    return repo
+
+
+def run_hist(tmp_path, commits, **kw):
+    history_repo(tmp_path, commits, **kw)
+    ev = tmp_path / "ev.py"
+    ev.write_text(FAKE_EV)
+    return run(tmp_path, ev_arg=str(ev))
+
+
+GATE = ("feat: phase 1", {"src/code": "v1", ".dev/phase-1.md": "- [x] Tests — 3 passed @v1"})
+DONE = ("roadmap: complete Phase 1", {".dev/phase-1.md": None, "ROADMAP.md": "- [x] 1",
+                                      "docs/gates/phase-1.md": "gate summary"})
+
+
+def test_finished_phase_with_current_evidence_merges(tmp_path):
+    r, log, _ = run_hist(tmp_path, [GATE, DONE])
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert merged(log) and "evidence ok" in r.stdout
+
+
+def test_finished_phase_with_bad_gate_checklist_exits_6(tmp_path):
+    bad = ("feat: phase 1", {"src/code": "v1", ".dev/phase-1.md": "- [ ] Tests — bad @v1"})
+    r, log, _ = run_hist(tmp_path, [bad, DONE])
+    assert r.returncode == 6 and not merged(log), r.stdout + r.stderr
+
+
+def test_code_changed_after_finished_gate_exits_6(tmp_path):
+    fix = ("fix: review finding", {"src/code": "v2"})
+    r, log, _ = run_hist(tmp_path, [GATE, DONE, fix])
+    assert r.returncode == 6 and not merged(log), r.stdout + r.stderr
+    assert "src/code" in r.stdout
+
+
+def test_change_after_gate_covered_by_dev_check_merges(tmp_path):
+    fix = ("fix: review finding", {"src/code": "v2"})
+    chk = ("chore: dev check [gate-pass]", {"docs/gates/check-2026-11-26-prbranch.md": "- Diff review: pass @v2"})
+    r, log, _ = run_hist(tmp_path, [GATE, DONE, fix, chk])
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert merged(log)
+
+
+def test_stale_dev_check_exits_6(tmp_path):
+    fix = ("fix: review finding", {"src/code": "v2"})
+    chk = ("chore: dev check [gate-pass]", {"docs/gates/check-2026-11-26-prbranch.md": "- Diff review: pass @v1"})
+    r, log, _ = run_hist(tmp_path, [GATE, DONE, fix, chk])
+    assert r.returncode == 6 and not merged(log), r.stdout + r.stderr
+
+
+def test_main_merged_in_after_finished_gate_is_not_a_change(tmp_path):
+    r, log, _ = run_hist(tmp_path, [GATE, DONE], main_after={"lib/other": "o1"}, merge_main_at=1)
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert merged(log)
+
+
+def test_milestone_end_line_in_state_md_is_bookkeeping(tmp_path):
+    done = (DONE[0], {**DONE[1], "STATE.md": "Milestone End pending: M1\n"})
+    r, log, _ = run_hist(tmp_path, [GATE, done])
+    assert r.returncode == 0, r.stdout + r.stderr
+
+
+def test_finished_phase_under_roadmap_prefix_is_checked(tmp_path):
+    fix = ("fix: review finding", {"src/code": "v2"})
+    r, log, _ = run_hist(tmp_path, [GATE, DONE, fix], prefix="apps/web")
+    assert r.returncode == 6 and not merged(log), r.stdout + r.stderr
+
+
+def test_change_after_gate_covered_by_ci_repair_checklist_merges(tmp_path):
+    rep = ("fix: ci repair", {"src/code": "v2", "docs/gates/phase-1.md":
+                              "gate summary\n## Quality Gate — Phase 1: X (CI repair)\n- [x] Fix review — ok @v2"})
+    r, log, _ = run_hist(tmp_path, [GATE, DONE, rep])
+    assert r.returncode == 0, r.stdout + r.stderr
+
+
+def test_bad_ci_repair_checklist_exits_6(tmp_path):
+    rep = ("fix: ci repair", {"src/code": "v2", "docs/gates/phase-1.md":
+                              "gate summary\n## Quality Gate — Phase 1: X (CI repair)\n- [x] Fix review — ok @v1"})
+    r, log, _ = run_hist(tmp_path, [GATE, DONE, rep])
+    assert r.returncode == 6 and not merged(log), r.stdout + r.stderr
+
+
+# Findings from a downstream project: renamed phase files, rules newer than the gate, all failures shown.
+def test_renamed_phase_stub_is_not_a_gate_point(tmp_path):
+    stub = ("roadmap: claim phase 1", {".dev/phase-1.md": "Position: phase 1, step 4a\n"})
+    split = ("roadmap: split phase 1", {".dev/phase-1.md": None, ".dev/phase-1.1.md": "Position: phase 1.1, step 4a\n"})
+    gate = ("feat: phase 1.1", {"src/code": "v1", ".dev/phase-1.1.md": "- [x] Tests — 3 passed @v1"})
+    done = ("roadmap: complete Phase 1.1", {".dev/phase-1.1.md": None, "docs/gates/phase-1.1.md": "gate summary"})
+    r, log, _ = run_hist(tmp_path, [stub, split, gate, done])
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert "without a gate checklist" in r.stdout and merged(log)
+
+
+AS_OF_EV = FAKE_EV.replace("sys.exit(1 if 'bad' in text", "import re\nok = '--as-of' in sys.argv and re.fullmatch(r'\\d{4}-\\d{2}-\\d{2}', sys.argv[sys.argv.index('--as-of') + 1])\nsys.exit(1 if not ok or 'bad' in text")
+
+
+def test_gate_point_is_checked_with_the_rules_of_its_date(tmp_path):
+    history_repo(tmp_path, [GATE, DONE])
+    ev = tmp_path / "ev.py"
+    ev.write_text(AS_OF_EV)
+    r, log, _ = run(tmp_path, ev_arg=str(ev))
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert merged(log)
+
+
+def test_every_failing_evidence_point_is_reported(tmp_path):
+    bad1 = ("feat: phase 1", {"src/code": "v1", ".dev/phase-1.md": "- [ ] Tests — bad @v1"})
+    done1 = ("roadmap: complete Phase 1", {".dev/phase-1.md": None, "docs/gates/phase-1.md": "s"})
+    bad2 = ("feat: phase 2", {".dev/phase-2.md": "- [ ] Tests — bad @v1"})
+    done2 = ("roadmap: complete Phase 2", {".dev/phase-2.md": None, "docs/gates/phase-2.md": "s"})
+    r, log, _ = run_hist(tmp_path, [bad1, done1, bad2, done2])
+    assert r.returncode == 6 and not merged(log), r.stdout + r.stderr
+    assert "phase-1.md" in r.stdout and "phase-2.md" in r.stdout and "2 of 2 evidence points failed" in r.stdout
+
+
+def test_no_capacity_config_skips_the_capacity_check(tmp_path):
+    repo_cfg = tmp_path / "none.json"
+    r, log, _ = run(tmp_path, "--ci-config", str(repo_cfg), busy=(16,), extra_state={"queue": "5"})
+    assert r.returncode == 0 and merged(log), r.stdout
+    assert "no capacity config" in r.stdout and "actions/runners" not in log and "CI_QUEUE" not in log
+
+
+def test_incomplete_capacity_config_refuses(tmp_path):
+    bad = tmp_path / "bad.json"
+    bad.write_text('{"queueVar": "CI_QUEUE"}')
+    r, log, _ = run(tmp_path, "--ci-config", str(bad))
+    assert r.returncode == 2 and not merged(log)
+
+
+GREEN_RUN = {"name": "deploy-dev", "event": "push", "status": "completed", "conclusion": "success"}
+
+
+def test_follow_deploy_green(tmp_path):
+    runs = [[], [{**GREEN_RUN, "status": "in_progress", "conclusion": None}], [GREEN_RUN]]
+    r, log, sha = run(tmp_path, "--follow-deploy", "--deploy-settle", "0.1", extra_state={"runs_seq": runs})
+    assert r.returncode == 0 and merged(log), r.stdout
+    assert f"actions/runs?head_sha={sha}" in log and "deploy green" in r.stdout
+
+
+def test_follow_deploy_red_exits_8(tmp_path):
+    red = [GREEN_RUN, {"name": "e2e-dev", "event": "workflow_run", "status": "completed", "conclusion": "failure"}]
+    r, log, _ = run(tmp_path, "--follow-deploy", "--deploy-settle", "0.1", extra_state={"runs_seq": [red]})
+    assert r.returncode == 8 and merged(log) and "e2e-dev" in r.stdout
+
+
+def test_follow_deploy_ignores_manual_runs_and_reports_no_deploy(tmp_path):
+    manual = [{"name": "dry-run", "event": "workflow_dispatch", "status": "completed", "conclusion": "failure"}]
+    r, log, _ = run(tmp_path, "--follow-deploy", "--deploy-settle", "0.05", extra_state={"runs_seq": [manual]})
+    assert r.returncode == 0 and "no deploy run" in r.stdout
+
+
+def test_follow_deploy_timeout_exits_9(tmp_path):
+    open_run = [{**GREEN_RUN, "status": "in_progress", "conclusion": None}]
+    r, log, _ = run(tmp_path, "--follow-deploy", "--deploy-max-min", "0.005", extra_state={"runs_seq": [open_run]})
+    assert r.returncode == 9 and merged(log)
+
+
+def test_follow_deploy_waits_for_a_chained_run(tmp_path):
+    chained = {"name": "e2e-dev", "event": "workflow_run", "status": "completed", "conclusion": "failure"}
+    r, log, _ = run(tmp_path, "--follow-deploy", "--deploy-settle", "0.3",
+                    extra_state={"runs_seq": [[GREEN_RUN], [GREEN_RUN], [GREEN_RUN, chained]]})
+    assert r.returncode == 8, r.stdout

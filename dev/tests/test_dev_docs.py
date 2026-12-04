@@ -520,7 +520,7 @@ class DevDocsTests(unittest.TestCase):
             self.assertIn(needle, pick)
         par = " ".join(text("runtime.md").split("**Parallel phase**", 1)[1].split("### Asking for the user", 1)[0].split())
         for needle in ("`/dev parallel [<N> …]`", "multiSelect", "Not in OpenBot mode, or inside a task → say so, start nothing",
-                       "its developer hand-off", "`git fetch -q && git worktree add <path> -b phase-<N>-<slug> --no-track origin/<main>`",
+                       "`git fetch -q && git worktree add <path> -b phase-<N>-<slug> --no-track origin/<main>`",
                        "then `openbot.start_task` with title `phase-<N>-<slug>`", "never ask the user", "\"Work only in the worktree `<path>`: `/dev next <N>`\"",
                        "counts the handed-off phases as claimed", "never runs `/dev parallel`"):
             self.assertIn(needle, par)
@@ -793,7 +793,7 @@ class DevDocsTests(unittest.TestCase):
         # at most 2 fix rounds, out-of-spec findings as `followup` issues.
         slim = " ".join(text("gate-slim.md").split())
         # Owner 23.11.2026: the one reviewer is Claude Code's built-in /code-review at level high.
-        for s in ("`defaults.gate: slim`", "`Gate: slim`", "<!-- gate: slim", "--slim", "exactly one",
+        for s in ("`defaults.gate: slim`", "<!-- gate: slim", "--slim", "exactly one",
                   "`/code-review`", "args `high <phase base>...HEAD", "acceptance criteria", "correctness gaps only",
                   "`+ <trigger>: <why> → <item>`", "Similar-bugs scan", "**At most 2 fix rounds.**",
                   "no third round", "round <k>:", "Every round counts", "scripts/followup-issue.py\" --severity",
@@ -811,6 +811,24 @@ class DevDocsTests(unittest.TestCase):
         # The PR URL is named right where the PR is created.
         pr = next(l for l in text("ci.md").splitlines() if "(`gh pr create`)" in l)
         self.assertIn("Name its URL in your answer", pr + text("ci.md").split("(`gh pr create`)", 1)[1].split("\n", 2)[1])
+
+    def test_no_team_skill_and_shared_machine_scripts(self):
+        # v4.30.0: the orchestrator skill merged into /dev; no "team skill" branches remain. Ports and heavy runs,
+        # merge with deploy follow-up and the morning report are scripts of /dev itself.
+        for p in DEV.rglob("*.md"):
+            if "tests" in p.relative_to(DEV).parts or any(x.startswith(".") for x in p.relative_to(DEV).parts):
+                continue
+            body = p.read_text()
+            for gone in ("team skill", "docs/team.md", "orchestrator's registry"):
+                self.assertNotIn(gone, body, str(p.relative_to(DEV)))
+        rt = " ".join(text("runtime.md").split())
+        for needle in ("scripts/machine.py\" port take", "heavy lock <repo>", "heavy unlock",
+                       "scripts/merge-when-green.py\" --repo <path> --pr <n> --follow-deploy", "in the background",
+                       "exit 8: deploy red", "scripts/morning-report.py\"",
+                       "an approval counts only as the owner's verbatim words with their date"):
+            self.assertIn(needle, rt)
+        for script in ("machine.py", "merge-when-green.py", "morning-report.py"):
+            self.assertTrue((DEV / "scripts" / script).is_file(), script)
 
     def test_word_budget(self):
         # Keep /dev lean: hot path read on every phase (models.md included since v4), whole skill not above v2.

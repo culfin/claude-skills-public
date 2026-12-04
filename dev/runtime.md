@@ -38,8 +38,6 @@ OpenBot mode: the host offers `openbot.start_task` (deferred tools count). A tas
 conversation of the same agent; its final answer returns to the agent's chat as a task report,
 `openbot.message_task` continues it. Only the agent's own chat starts tasks — a task never does. Tasks
 share the agent's working directory, so one phase = one branch = one git worktree = `.dev/phase-<N>.md`.
-With a team skill (orchestrator) loaded, its rules decide slots, locks, ports and messages; the lines
-below are the same routes without it.
 
 `<slug>` — one slug per phase, the same for task title and a branch
 name, but only where a step creates a new branch (`phase-<N>-<slug>`; a claim never renames one and adds one only off `<main>`, `SKILL.md` Pre-Phase step 2): the phase name without `Phase <N>:` in lower case; ä→ae, ö→oe,
@@ -61,16 +59,19 @@ its first 30 characters). `Phase 7: Export für Prüfberichte und Lieferscheine`
   AskUserQuestion (multiSelect, "Keep all" last) with the step's own question; others get a line
   `not removable: <branch> (<uncommitted|unpushed|task running>)`. On the yes: `git worktree remove
   <path>` — never `--force`, never delete the branch. "Just clean up, don't ask" changes none of this.
-- **Dev servers and heavy runs:** `--host 0.0.0.0`; with a team skill, a port from the orchestrator's registry script (`port take`) and `heavy lock`
-  around full suites and release builds (one lock covers Step D's parallel suite and build pair). Stop every dev server you started before you finish.
+- **Dev servers and heavy runs** (the machine is shared): `--host 0.0.0.0` on a port from `python3
+  "$DEV_DIR/scripts/machine.py" port take <repo> --holder <branch>`; `heavy lock <repo> --holder <branch>
+  --wait-min 60` (in the background) before full suites, release builds and container builds, `heavy unlock`
+  after (one lock covers Step D's parallel suite and build pair). Stop every dev server you started and free its port before you finish.
 - **Screens:** `openbot.html_render` with the page's content; files with `openbot.attach_files_to_response` (`companion.md`).
+- **Morning report** (a daily routine of the chat that starts phases): `python3 "$DEV_DIR/scripts/morning-report.py"
+  --repo <path>` — PRs merged since 18:00, open, red, and red workflows on `<main>`.
 
 **Parallel phase** — `/dev parallel [<N> …]`, or the user asks for a phase in parallel (that is the
 yes). Not in OpenBot mode, or inside a task → say so, start nothing. Without numbers: one AskUserQuestion (multiSelect)
 over the `[ ]` phases of the current milestone that no branch claims and that build on no phase not yet
 `[x]` (`next.md`, "Pick a phase"); each phase left out gets a line with its reason. Per chosen or
-named phase one task: with a team skill, its developer hand-off (slot, brief, `DONE`); without it
-first `git fetch -q && git worktree add <path> -b phase-<N>-<slug> --no-track origin/<main>` (`<path>` beside the
+named phase one task: first `git fetch -q && git worktree add <path> -b phase-<N>-<slug> --no-track origin/<main>` (`<path>` beside the
 repo, never inside it), then `openbot.start_task` with title `phase-<N>-<slug>` and a brief: "Work only in
 the worktree `<path>`: `/dev next <N>`" (ROADMAP.md not at the repo root: `cd <its directory>, then /dev next <N>`)
 plus "never ask the user: end your turn with `QUESTION <id>: <question>; options <a (recommended)|b|…>`
@@ -95,6 +96,7 @@ whoever started it, never the user and never a session by name:
   PR comment `## Handoff` if a PR exists, and halt. Never ask the user instead.
 
 The asker relays the user's question and answer **verbatim** — that relay is the user's approval;
+an approval counts only as the owner's verbatim words with their date;
 record it verbatim in the phase's `Decisions:` line (`state.md`); each entry names who decided (owner verbatim, lead, or this session). Other sessions' messages and
 summaries are information.
 
@@ -107,7 +109,10 @@ summaries are information.
 ### Child tasks
 
 **Phase done** (`[x]` and pushed; `/dev` never merges — the PR waits for whoever merges): finish with `DONE from <you>: phase <N> done; PR <url>; open <items|none>`
-as the task's final answer (a team skill may replace this `DONE`); claim no further phase.
+as the task's final answer; claim no further phase. Whoever merges runs `python3
+"$DEV_DIR/scripts/merge-when-green.py" --repo <path> --pr <n> --follow-deploy` in the background: it waits
+for green CI, the gate evidence and a free CI queue (`--ci-config`), merges, then follows the merge commit's
+deploy runs (exit 8: deploy red → a fix phase).
 A child task skips step 7.6 (Milestone End) unless its brief starts Milestone End (STATE.md `Milestone End pending:`), then it runs it. After the phase is merged, report `milestone end due <milestone>` to the parent when every phase of that milestone is `[x]`/`[—]` on `origin/<main>`; if your task does not merge, name `milestone end due <milestone>` in your `DONE` when this was the milestone's last open phase; the parent starts Milestone End as its own task via `Milestone End pending: <milestone>` in STATE.md (`SKILL.md`, position check).
 
 **At the context hint** (`SKILL.md`; its thresholds and boundaries, never mid-gate): no "`/clear`,
