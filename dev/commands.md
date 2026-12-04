@@ -1,8 +1,5 @@
 # /dev — commands besides the phase loop
 
-Read when the router in `SKILL.md` points here. The phase loop itself (Session Start, Phase
-Execution) stays in `SKILL.md`; the gate is in `gate.md`, CI in `ci.md`.
-
 ## Status Display
 
 **Triggered by:** `/dev status` or "Show full status"
@@ -15,12 +12,6 @@ Execution) stays in `SKILL.md`; the gate is in `gate.md`, CI in `ci.md`.
 3. **OpenBot mode:** worktree overview and removal offer (`runtime.md`, "Overview and clean-up").
 
 After display: AskUserQuestion with Start/Add/Skip/Done options.
-
----
-
-## Pick a phase, State findings
-
-In `next.md`.
 
 ---
 

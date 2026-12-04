@@ -87,7 +87,7 @@ class DevDocsTests(unittest.TestCase):
         self.assertIn("as parallel foreground Agent subagents", g)
         self.assertIn("go to one foreground fix dispatch", g)
         # Owner 29.11.2026: replays built planned tasks in the main session without a trace; the ledger names the path.
-        x = " ".join(text("execution.md").split())
+        x = " ".join((text("execution.md") + text("execution-waves.md")).split())
         self.assertIn("Task 5: built inline — <reason> (main session; limits: `gate.md` Path)", x)
         # Owner 30.11.2026: large or security phases build inline only for the listed reasons (check-evidence.py).
         g2 = " ".join(text("gate.md").split())
@@ -127,7 +127,7 @@ class DevDocsTests(unittest.TestCase):
             self.assertNotIn(old, s, old)
 
     def test_execution_uses_scripts_and_limits(self):
-        e = text("execution.md")
+        e = (text("execution.md") + text("execution-waves.md"))
         for s in ("waves.py", "load-ok.sh", "isolation", "at most 5", "task-reviewer-prompt.md",
                   "Ruling: <decision> — <why> — <cost if\nwrong>", "every way forward would be a guess"):
             self.assertIn(s, e)
@@ -142,7 +142,7 @@ class DevDocsTests(unittest.TestCase):
         d = text("analyzers/diff-review.md")
         for s in ("stdlib:", "yagni:"):
             self.assertIn(s, d)
-        self.assertIn("standard library", text("execution.md"))
+        self.assertIn("standard library", (text("execution.md") + text("execution-waves.md")))
         self.assertNotIn("ponytail", d.lower())
 
     def test_agent_skills_ideas_present(self):
@@ -218,7 +218,7 @@ class DevDocsTests(unittest.TestCase):
 
     def test_red_evidence_and_review_reception(self):
         # Implementers skipped the RED run; fixers must verify findings, not just agree.
-        e = text("execution.md")
+        e = (text("execution.md") + text("execution-waves.md"))
         self.assertIn("No RED evidence", e)
         self.assertIn("run them on its BASE in a temporary worktree", e)
         self.assertIn("Fixers follow\n`receiving-code-review`", e)
@@ -238,7 +238,7 @@ class DevDocsTests(unittest.TestCase):
     def test_ux_ui_design_named_for_ui_phases(self):
         # Probe: the optional skill did not load in /dev UI phases, and implementers never load it unnamed.
         t = " ".join(text("tech-stack-triggers.md").split())
-        e = " ".join(text("execution.md").split())
+        e = " ".join((text("execution.md") + text("execution-waves.md")).split())
         self.assertIn("`ux-ui-design` is among the available skills → invoke it before designing", t)
         self.assertIn("whoever writes the UI code invokes `ux-ui-design` first; the dispatch says so", e)
 
@@ -247,7 +247,7 @@ class DevDocsTests(unittest.TestCase):
         # review ("large tier", "`ui`/`landing`"), and a `backend` phase with a new dialog neither clarified
         # nor built it with ux-ui-design. Owner decision: the diff decides, every tier, vibepolish by default.
         g = " ".join(text("gate.md").split())
-        e = " ".join(text("execution.md").split())
+        e = " ".join((text("execution.md") + text("execution-waves.md")).split())
         s = " ".join(text("SKILL.md").split())
         self.assertIn("| Accessibility review | `analyzers/accessibility.md` | UI files changed, **either tier** |", g)
         self.assertIn("| UI files changed, **either tier, any `@type:`** |", g)
@@ -315,7 +315,7 @@ class DevDocsTests(unittest.TestCase):
         self.assertIn("the migrating session uses the new one from its `migrate` commit on", " ".join(text("state-old-format.md").split()))
         sk = text("SKILL.md")
         # v4.17.0: the handling of each state-check finding lives in next.md, "State findings".
-        cm = text("next.md")
+        cm = " ".join((text("next.md") + text("state-old-format.md")).split())
         self.assertIn('"State findings" — `behind:` first, `migrate:` next', sk)
         self.assertIn("`git cat-file -e origin/<main>:<prefix>.dev/.gitkeep`", cm)
         self.assertIn("Present (the project agreed) → run `migrate` for the own claim's parts without asking", cm)
@@ -358,9 +358,8 @@ class DevDocsTests(unittest.TestCase):
         self.assertNotIn("unexplained build/test failure", text("commands.md") + text("SKILL.md"))
 
     def test_openbot_flow(self):
-        # v4.29.0 (owner 04.12.2026, "T3 ersetzen"): OpenBot replaces T3 as the parallel host. RED before:
-        # "/dev parallel" on OpenBot started nothing ("not in T3 mode"), a child task asked the user or looked
-        # for `t3_background_wait`, `/dev status` skipped the worktree overview.
+        # OpenBot is the parallel host: /dev parallel starts tasks, a child task never asks the user,
+        # background runs wake it, /dev status shows the worktree overview.
         r = " ".join(text("runtime.md").split())
         self.assertNotIn("orca", r.lower())
         self.assertIn("## OpenBot", r)
@@ -381,7 +380,7 @@ class DevDocsTests(unittest.TestCase):
         for f in DEV.glob("*.md"):
             self.assertNotIn("orca", f.read_text().lower(), f.name)
 
-    def test_t3_followups(self):
+    def test_child_task_followups(self):
         # v4.12.2 RED (16.11.2026): a session with an unreachable lead asked the absent user (2/2); a
         # context-full follow-up child started from main without the old branch's 9 commits;
         # `/dev parallel 3` on <main> also handed off Phase 4; Orca words survived outside runtime.md.
@@ -389,7 +388,7 @@ class DevDocsTests(unittest.TestCase):
         self.assertIn("no route to it → write the question into `## Handoff`", r)
         self.assertIn("context full on <branch>; PR <url|none>; open next <step>, CI <sha|none>", r)
         self.assertIn("`/dev next <N> on <branch>`", r)
-        # v4.29.0 (owner 04.12.2026): a context-full child's successor reuses its worktree, no remove-and-re-add.
+        # A context-full child's successor reuses its worktree, no remove-and-re-add.
         self.assertIn("The parent starts a new task in the same worktree with `/dev next <N> on <branch>`", r)
         self.assertNotIn("adds a fresh one", r)
         self.assertIn("On `<main>` the run then ends", r)
@@ -398,7 +397,7 @@ class DevDocsTests(unittest.TestCase):
         self.assertIn("ROADMAP.md not at the repo root: `cd <its directory>, then /dev next <N>`", r)
         self.assertNotIn("workspace card", r)
         self.assertNotIn("(Status, Session Start)", r)
-        cm = " ".join(text("next.md").split())
+        cm = " ".join((text("next.md") + text("state-old-format.md")).split())
         self.assertIn("`/dev next <N> on <branch>`", cm)
         self.assertNotIn("workspace", cm)
         step2 = " ".join(text("SKILL.md").split("2. **On `<main>`**", 1)[1].split("\n   Mark phase", 1)[0].split())
@@ -446,7 +445,7 @@ class DevDocsTests(unittest.TestCase):
         # the full override range and the companion check after a superpowers update.
         j = lambda rel: " ".join(text(rel).split())
         marker = "`<prefix>.dev/.gitkeep`"
-        for rel in ("SKILL.md", "state.md", "next.md"):
+        for rel in ("SKILL.md", "state.md", "state-old-format.md"):
             self.assertIn(marker, j(rel), rel)
             self.assertNotIn("No `.dev/` on", j(rel), rel)
             self.assertNotIn("ls-tree -d", j(rel), rel)
@@ -457,7 +456,7 @@ class DevDocsTests(unittest.TestCase):
         self.assertNotIn("git rebase", completion)
         self.assertNotIn("origin/main", text("SKILL.md"))
         self.assertIn("git show origin/<main>:<prefix>ROADMAP.md", completion)
-        c = j("next.md")
+        c = j("state-old-format.md")
         self.assertIn("not pushed → `git rebase origin/<main>`, pushed → `git merge origin/<main>`; never a force-push", c)
         # first migration reaches <main> without the working branch's claim or phase file
         self.assertIn("run `state-check.py migrate` on a fresh branch from `origin/<main>`", c)
@@ -514,7 +513,7 @@ class DevDocsTests(unittest.TestCase):
     def test_pick_and_parallel_phase(self):
         # /dev next <N> and /dev parallel: RED 2 of 2 without them (no rule; handoff without --branch,
         # ambiguous "/dev next — Phase N" prompt, race for the first free phase).
-        pick = text("next.md").split("## Pick a phase", 1)[1].split("\n---", 1)[0]
+        pick = (text("next.md") + text("state-old-format.md")).split("## Pick a phase", 1)[1].split("\n---", 1)[0]
         for needle in ("`/dev next <N>`", "Claimed by another branch", "Builds on a phase not yet `[x]`",
                        "The run ends after Phase N"):
             self.assertIn(needle, pick)
@@ -646,7 +645,7 @@ class DevDocsTests(unittest.TestCase):
         self.assertIn('detect-stack.py" --triggers --step <step> --type <@type>', row)
         self.assertIn("fails → read `tech-stack-triggers.md`, say so", row)
         self.assertIn("`--triggers --step 4a`", text("SKILL.md"))
-        self.assertIn("`--triggers --step 4c`", text("execution.md"))
+        self.assertIn("`--triggers --step 4c`", (text("execution.md") + text("execution-waves.md")))
         self.assertIn("`--triggers --step gate`", text("gate.md"))
 
     def test_core_rule_phase_gets_a_domain_model_check(self):
@@ -663,7 +662,7 @@ class DevDocsTests(unittest.TestCase):
         # v4.14.0 (owner 19.11.2026), RED before: a worker reported a task review + fix loop in a small
         # phase, runtime.md and befragung.md read unconditionally, Codex similar, 8-12 Position writes,
         # an unsettled second push, an upstream to <main>, and context hand-offs at 250k mid-phase.
-        s, e = " ".join(text("SKILL.md").split()), " ".join(text("execution.md").split())
+        s, e = " ".join(text("SKILL.md").split()), " ".join((text("execution.md") + text("execution-waves.md")).split())
         small = e.split("## Small phase (no plan)", 1)[1].split("## Planned phase", 1)[0]
         self.assertIn("no task review and no fix loop here — gate Step A is the review", small)
         self.assertNotIn("runtime.md", small)
@@ -706,14 +705,14 @@ class DevDocsTests(unittest.TestCase):
         # fired in reviewer/design tasks; the load brake woke the developer up to 10 times.
         sk = text("SKILL.md")
         self.assertIn("| `/dev next <N>`; `/dev parallel [<N> …]` | `next.md`;", sk)
-        nx = text("next.md")
+        nx = (text("next.md") + text("state-old-format.md"))
         for sec in ("## Pick a phase", "## State findings"):
             self.assertIn(sec, nx)
             self.assertNotIn(sec + "\n\n**", text("commands.md"))
             self.assertNotIn(sec + "\n\nSession", text("commands.md"))
-        self.assertIn("In `next.md`.", text("commands.md"))
+        self.assertIn("`next.md`", sk)
         self.assertIn("not in a task whose brief is not `/dev …`", sk.split("---", 2)[1])
-        ex = " ".join(text("execution.md").split())
+        ex = " ".join((text("execution.md") + text("execution-waves.md")).split())
         self.assertIn('one background `bash "$DEV_DIR/scripts/load-ok.sh" --wait`', ex)
         self.assertIn("(polls ≤ 10 min; its end wakes you; no foreground `sleep`)", ex)
         self.assertNotIn("wait 60 s in the background", ex)
@@ -844,9 +843,11 @@ class DevDocsTests(unittest.TestCase):
         # Total raised 2026-11-23 by owner decision for the opt-in slim gate (38189 → 38404, +215).
         # Total raised 2026-11-30 by owner decision for the interview packages P1–P4 only: interview flow, domain
         # probe library, interview checkpoint, decision coverage (38404 → 39404, +1000). The hot path stays.
-        msg = f"hot path {hot}/7650, total {total}/39404; largest: {sizes[:5]}"
-        self.assertLessEqual(hot, 7650, msg)
-        self.assertLessEqual(total, 39404, msg)
+        # Lowered 2026-12-04 (owner: optimize for quality and speed): execution waves, CI repair and the
+        # migration details load only when needed (hot path 7609 → <=7300, total 39404 → 39330).
+        msg = f"hot path {hot}/7300, total {total}/39330; largest: {sizes[:5]}"
+        self.assertLessEqual(hot, 7300, msg)
+        self.assertLessEqual(total, 39330, msg)
 
 
 if __name__ == "__main__":

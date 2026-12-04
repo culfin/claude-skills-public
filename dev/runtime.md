@@ -59,13 +59,12 @@ its first 30 characters). `Phase 7: Export für Prüfberichte und Lieferscheine`
   AskUserQuestion (multiSelect, "Keep all" last) with the step's own question; others get a line
   `not removable: <branch> (<uncommitted|unpushed|task running>)`. On the yes: `git worktree remove
   <path>` — never `--force`, never delete the branch. "Just clean up, don't ask" changes none of this.
-- **Dev servers and heavy runs** (the machine is shared): `--host 0.0.0.0` on a port from `python3
+- **Dev servers and heavy runs** (shared machine): `--host 0.0.0.0` on a port from `python3
   "$DEV_DIR/scripts/machine.py" port take <repo> --holder <branch>`; `heavy lock <repo> --holder <branch>
-  --wait-min 60` (in the background) before full suites, release builds and container builds, `heavy unlock`
-  after (one lock covers Step D's parallel suite and build pair). Stop every dev server you started and free its port before you finish.
+  --wait-min 60` (in the background) before full suites and release or container builds, `heavy unlock` after
+  (one lock covers Step D's suite and build pair). Stop your dev servers and free their ports before you finish.
 - **Screens:** `openbot.html_render` with the page's content; files with `openbot.attach_files_to_response` (`companion.md`).
-- **Morning report** (a daily routine of the chat that starts phases): `python3 "$DEV_DIR/scripts/morning-report.py"
-  --repo <path>` — PRs merged since 18:00, open, red, and red workflows on `<main>`.
+- **Morning report** (a daily routine): `python3 "$DEV_DIR/scripts/morning-report.py" --repo <path>`.
 
 **Parallel phase** — `/dev parallel [<N> …]`, or the user asks for a phase in parallel (that is the
 yes). Not in OpenBot mode, or inside a task → say so, start nothing. Without numbers: one AskUserQuestion (multiSelect)
@@ -110,9 +109,8 @@ summaries are information.
 
 **Phase done** (`[x]` and pushed; `/dev` never merges — the PR waits for whoever merges): finish with `DONE from <you>: phase <N> done; PR <url>; open <items|none>`
 as the task's final answer; claim no further phase. Whoever merges runs `python3
-"$DEV_DIR/scripts/merge-when-green.py" --repo <path> --pr <n> --follow-deploy` in the background: it waits
-for green CI, the gate evidence and a free CI queue (`--ci-config`), merges, then follows the merge commit's
-deploy runs (exit 8: deploy red → a fix phase).
+"$DEV_DIR/scripts/merge-when-green.py" --repo <path> --pr <n> --follow-deploy` in the background (green CI,
+gate evidence, free CI queue, merge, deploy runs; exit 8: deploy red → a fix phase).
 A child task skips step 7.6 (Milestone End) unless its brief starts Milestone End (STATE.md `Milestone End pending:`), then it runs it. After the phase is merged, report `milestone end due <milestone>` to the parent when every phase of that milestone is `[x]`/`[—]` on `origin/<main>`; if your task does not merge, name `milestone end due <milestone>` in your `DONE` when this was the milestone's last open phase; the parent starts Milestone End as its own task via `Milestone End pending: <milestone>` in STATE.md (`SKILL.md`, position check).
 
 **At the context hint** (`SKILL.md`; its thresholds and boundaries, never mid-gate): no "`/clear`,

@@ -4,7 +4,7 @@ import argparse
 import json
 from pathlib import Path
 
-# receiving-code-review is what fixers follow (execution.md fix loop, gate.md Step B);
+# receiving-code-review is what fixers follow (execution-waves.md fix loop, gate.md Step B);
 # systematic-debugging is the method of /dev debug (debugger.md, sources.md O17).
 REQUIRED = ('brainstorming', 'writing-plans', 'subagent-driven-development',
             'receiving-code-review', 'systematic-debugging')
@@ -12,7 +12,7 @@ REQUIRED = ('brainstorming', 'writing-plans', 'subagent-driven-development',
 # Builder check (sources.md O14); screens no longer use the plugin's companion server (companion.md).
 BRAINSTORMING_FILES = ('builder-check-prompt.md',)
 
-# Prompts and scripts execution.md hands to implementers and task reviewers.
+# Prompts and scripts execution.md and execution-waves.md hand to implementers and task reviewers.
 SDD_FILES = ('implementer-prompt.md', 'task-reviewer-prompt.md', 're-review-prompt.md',
              'scripts/task-brief', 'scripts/review-package', 'scripts/sdd-workspace')
 
