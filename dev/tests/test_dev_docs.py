@@ -829,6 +829,17 @@ class DevDocsTests(unittest.TestCase):
         for script in ("machine.py", "merge-when-green.py", "morning-report.py"):
             self.assertTrue((DEV / "scripts" / script).is_file(), script)
 
+    def test_builder_per_phase(self):
+        # Owner 2026-12-04: normal phase → defaults.builder; sensitive → Claude on the capable tier plus Codex's
+        # second opinion; UI → Claude plus a Before/After screen for the owner's acceptance.
+        lean = " ".join(text("lean.md").split())
+        for needle in ("`defaults.builder: codex|claude` builds a normal phase in 4c", "sensitive wins over UI",
+                       "`@type:` `auth`, `security`, `migration` or `data`", "Claude implementer, capable tier",
+                       "as with `defaults.second-opinion: codex`", "`@type:` `ui` or `landing`",
+                       "building block \"Before/After\"", "adds `Screen: <page path>` to its `DONE`",
+                       "| Normal: all others | `defaults.builder` |", "When Codex builds (table above)"):
+            self.assertIn(needle, lean)
+
     def test_word_budget(self):
         # Keep /dev lean: hot path read on every phase (models.md included since v4), whole skill not above v2.
         def words(f):
@@ -843,11 +854,12 @@ class DevDocsTests(unittest.TestCase):
         # Total raised 2026-11-23 by owner decision for the opt-in slim gate (38189 → 38404, +215).
         # Total raised 2026-11-30 by owner decision for the interview packages P1–P4 only: interview flow, domain
         # probe library, interview checkpoint, decision coverage (38404 → 39404, +1000). The hot path stays.
-        # Lowered 2026-12-04 (owner: optimize for quality and speed): execution waves, CI repair and the
-        # migration details load only when needed (hot path 7609 → <=7300, total 39404 → 39330).
-        msg = f"hot path {hot}/7300, total {total}/39330; largest: {sizes[:5]}"
+        # Lowered 2026-12-04 (owner: optimize for quality and speed): execution waves and the migration
+        # details load only when needed (hot path 7609 → <=7300, total 39404 → 39330); then back to the owner's
+        # 39404 for the per-phase builder in lean.md (owner decision 2026-12-04).
+        msg = f"hot path {hot}/7300, total {total}/39404; largest: {sizes[:5]}"
         self.assertLessEqual(hot, 7300, msg)
-        self.assertLessEqual(total, 39330, msg)
+        self.assertLessEqual(total, 39404, msg)
 
 
 if __name__ == "__main__":
