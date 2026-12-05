@@ -1,6 +1,6 @@
 # Slim gate — opt-in
 
-Only with ROADMAP.md frontmatter `defaults.gate: slim`. Replaces `gate.md`'s checklist and Steps A–C (also the register triage); the rest stays.
+Only with ROADMAP.md frontmatter `defaults.gate: slim`. Replaces `gate.md`'s checklist and Steps A–C except Step B's triage (5); the rest stays.
 
 1. **Deterministic checks first:** Step D; red → fix (not a round). **Green rule:** every test or guard
    script the project defines (`package.json` `test:*`/`check:*`/`guard*`, the jobs CI runs) that the diff
@@ -31,15 +31,14 @@ Only with ROADMAP.md frontmatter `defaults.gate: slim`. Replaces `gate.md`'s che
 5. **A critical in a file the phase diff changes, or one that bypasses an acceptance criterion, is an
    in-spec gap** — also when pre-existing or on unchanged lines: it goes into the next fix round, never
    a follow-up (a migration it needs is written; running it beyond dev stays a halt). Any other finding
-   outside the spec, pre-existing one or unfixed note is **never a ROADMAP.md milestone or phase**: `python3 "$DEV_DIR/scripts/followup-issue.py" --severity <low|medium|high> --title
-   "<file>: <defect>" --body-file <file>` (high: critical; medium: wrong result) dedupes against open
-   `followup` issues; its output line goes under `Follow-ups:`.
+   outside the spec, pre-existing one or unfixed note is **never a ROADMAP.md milestone or phase**: triage
+   it and record it in the register as `gate.md` Step B's first bullets say (`quality-register.py add`; FP →
+   `Not findings:`, Q → `Questions:`; `cause rule:` → the cause phase).
 
 The gate summary adds:
 
 ```markdown
 - Gate: slim — triggers: <… | none>; rounds: <0|1|2>
 - Criticals: <finder — file:line — fixed (round <k>) | open: <reason>; … | none>
-- Follow-ups: <#12 severity:medium — <title>; not filed: <reason>; … | none>
 - Open: <gap — file:line; … | none>
 ```

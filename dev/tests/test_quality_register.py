@@ -132,7 +132,60 @@ class RegisterTests(unittest.TestCase):
         self.add(cls="W", key="dup-rounding", at=("src/x.ts:1",))
         _, out, _ = self.run_cli("list", "--group", "key")
         self.assertEqual(out.strip().splitlines(),
-                         ["shell-pipe-status: 3 (P1 3) — 1-1, 2-1, 3-1", "dup-rounding: 1 (P3 1) — 14-1"])
+                         ["shell-pipe-status: 3 (P1 3) — 1-1, 2-1, 3-1 [cause rule]", "dup-rounding: 1 (P3 1) — 14-1"])
+
+    def test_cause_rule_fires_once_a_key_is_reported_three_times(self):
+        # Owner 05.12.2026 (D2): a milestone of ~60 phases each patched a few spellings of one hand-written reader.
+        _, out, _ = self.add(cls="W", key="guard-shell-reader", at=("ci/read-env.sh:9",), by="phase 41")
+        self.assertNotIn("cause rule", out)
+        _, out, _ = self.add(cls="W", key="guard-shell-reader", at=("ci/read-yaml.sh:31",), by="phase 44")
+        self.assertNotIn("cause rule", out)
+        # Third open entry of the key.
+        _, out, _ = self.add(cls="F", key="guard-shell-reader", at=("ci/read-toml.sh:22",), by="phase 47")
+        first, rule = out.strip().splitlines()
+        self.assertEqual(first, "new: 47-1 P1 F guard-shell-reader — ci/read-toml.sh:22")
+        self.assertTrue(rule.startswith("cause rule: guard-shell-reader reported 3x (41-1, 44-1, 47-1)"), rule)
+        self.assertIn("one cause phase", rule)
+        self.assertIn("[cause rule]", self.run_cli("list", "--group", "key")[1])
+        # Planned entries no longer count: the cause phase has them.
+        for i in ("41-1", "44-1", "47-1"):
+            self.run_cli("set", i, "--status", "planned: phase 48")
+        _, out, _ = self.add(cls="W", key="guard-shell-reader", at=("ci/read-ini.sh:3",), by="phase 48")
+        self.assertNotIn("cause rule", out)
+        # One entry reported a third time, and a repeat in the same file as a second entry's report.
+        self.add(key="form-a11y-wiring", by="phase 14")
+        self.add(key="form-a11y-wiring", by="phase 15")
+        _, out, _ = self.add(key="form-a11y-wiring", by="phase 16")
+        self.assertIn("cause rule: form-a11y-wiring reported 3x (14-1)", out)
+        self.add(key="env-reader", at=("ci/a.sh:9",), by="phase 41")
+        self.add(key="env-reader", at=("ci/b.sh:31",), by="phase 44")
+        _, out, _ = self.add(key="env-reader", at=("ci/a.sh:22",), by="phase 47")
+        self.assertTrue(out.startswith("repeat: 41-2 (seen 2x)"), out)
+        self.assertIn("cause rule: env-reader reported 3x (41-2, 44-2)", out)
+
+    def test_verify_drops_entries_whose_code_is_gone_and_flags_fixed_patterns(self):
+        src = self.root / "src"
+        src.mkdir()
+        (src / "totals.ts").write_text("export const t = (x) => x.toFixed(2)\n" * 3)
+        (src / "form.tsx").write_text("<input aria-describedby={id} />\n")
+        self.add(cls="W", key="legacy-import", at=("src/legacy/import.ts:5",), text="importer swallows errors")
+        self.add(cls="F", key="ui-rounding", at=("src/totals.ts:2",), text="rounds with `toFixed(2)` in the UI")
+        self.add(cls="F", key="form-a11y-wiring", at=("src/form.tsx:1",), text="`aria-invalid` missing on the input")
+        self.add(cls="S", key="naming", at=("src/totals.ts:40",), text="mixed naming")
+        self.add(cls="W", key="dead-code", at=("src/old.ts:1",), text="unused", by="phase 15")
+        self.run_cli("set", "15-1", "--status", "fixed: 3f9c2a1")
+        code, out, _ = self.run_cli("verify")
+        self.assertEqual(code, 0)
+        lines = out.strip().splitlines()
+        self.assertIn("gone: 14-1 legacy-import — src/legacy/import.ts no longer exist (--apply sets dropped: code removed)", lines)
+        self.assertIn("check: 14-3 form-a11y-wiring — quoted `aria-invalid` no longer in src/form.tsx", lines)
+        self.assertIn("check: 14-4 naming — src/totals.ts has 3 lines, not 40", lines)
+        self.assertEqual(lines[-1], "verify: 4 checked — 1 gone, 2 to check, 1 still in the code")
+        self.assertEqual(self.entries()[0]["status"], "open")  # without --apply nothing changes
+        self.run_cli("verify", "--apply")
+        self.assertEqual([e["status"] for e in self.entries()],
+                         ["dropped: code removed", "open", "open", "open", "fixed: 3f9c2a1"])
+        self.assertEqual(self.run_cli("check")[0], 0)
 
     def test_check_reports_bad_entries_and_merges_union_duplicates(self):
         self.assertEqual(self.run_cli("check")[1].strip(), "register ok: no entries")

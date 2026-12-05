@@ -181,7 +181,8 @@ same analyzer file, or an equivalent tool), never the implementer on its own cha
   FP → `Not findings:` with reason and reference; Q → `Questions:`, asked at the next halt or in `DONE`.
   The rest, one entry per cause however small: `python3 "$DEV_DIR/scripts/quality-register.py" add --class
   <c> --key <area-mechanism> --at <file:line>… --by "phase <N>" --source <analyzer> --text "<finding>"`
-  (S: `--guard <check>` if one could enforce it); it counts repeats. Hand-overs → `## Traps`.
+  (S: `--guard <check>` if one could enforce it); it counts repeats; `cause rule:` → the cause phase
+  (`commands.md`, "Quality and cause phases"). Hand-overs → `## Traps`.
 - **Critical findings, all of them, go to one foreground fix dispatch** (model per `models.md`) with the Spec
   checker's test patches — one agent sees how fixes interact; it follows `receiving-code-review`.
   Lowering the floor (skipping a test, loosening a check) is not a fix. When the cause of a finding
