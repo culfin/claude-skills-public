@@ -46,7 +46,8 @@ Load only the `design/INDEX.md` rows that match the scope — never the whole in
 | visible copy | "4a ui/landing: copy in drafts" | density subagent |
 | web UI files | "ui: web UI changed" (design detector, `run`) | design-detector subagent |
 | animation (unsure → run `motion.md`'s sweep probes to decide) | "ui: motion changed" | motion subagent |
-| kind `landing` | "4a landing" (taste, `subagent`) | taste subagent |
+| any view | "design pass" (impeccable, Emil, taste; on `landing` note "4a landing") | design subagent |
+| web views loading data, images or fonts | "ui/pre-release: content that jumps" | design subagent |
 | `ux-ui-design` available | none — the forms, states and copy rows are then not loaded | ux subagent |
 
 Dispatch per `gate.md`, "Analyzer dispatch" (`analyzers/CONTRACT.md` by path, unread), **mode `full` limited to `$UI_SCOPE`** (no diff, not the
@@ -57,7 +58,7 @@ whole codebase), requirement "the view serves its primary task for its primary u
 - **design-detector** — `analyzers/design-detector.md` (web only; native: `skipped: not web`).
 - **motion** — `analyzers/motion.md`; no sweep hit → `skipped: no animation in scope`.
 - **density** — `design/density-critique.md` applied to each screenshot, plus the rows above.
-- **taste** (kind `landing` only) — reads the taste files per `design/INDEX.md` (note "4a landing") and returns findings as notes.
+- **design** — the design pass (`design/INDEX.md`) on the screenshots and `$UI_SCOPE`; findings as notes.
 - **ux** — `ux-ui-design` in Review mode on the screenshots and `$UI_SCOPE`; severity 4/3/1–2 → critical/major/minor.
 
 Wait for all (15 minutes, retry once, as in the gate's review wave). Missing source under `$DEV_DESIGN_DIR`,

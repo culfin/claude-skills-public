@@ -729,7 +729,7 @@ class DevDocsTests(unittest.TestCase):
             self.assertNotIn(sec + "\n\n**", text("commands.md"))
             self.assertNotIn(sec + "\n\nSession", text("commands.md"))
         self.assertIn("`next.md`", sk)
-        self.assertIn("not in a task whose brief is not `/dev …`", sk.split("---", 2)[1])
+        self.assertIn("not in a review, design or subagent task whose brief is not `/dev …`", sk.split("---", 2)[1])
         ex = " ".join((text("execution.md") + text("execution-waves.md")).split())
         self.assertIn('one background `bash "$DEV_DIR/scripts/load-ok.sh" --wait`', ex)
         self.assertIn("(polls ≤ 10 min; its end wakes you; no foreground `sleep`)", ex)
@@ -929,6 +929,16 @@ class DevDocsTests(unittest.TestCase):
         self.assertIn("opens with the owner's open questions (`befragung.md`, \"Bundled round\")",
                       " ".join(text("commands.md").split()))
         self.assertIn("`questions.jsonl` the owner's open questions", " ".join(text("state.md").split()))
+
+    def test_code_changes_only_through_dev(self):
+        # v4.35.0 RED (owner 2026-12-05: "development always runs through /dev"): a task brief "quick fix,
+        # no need for the process" in a repo with ROADMAP.md edited, committed and opened a PR outside /dev.
+        sk = text("SKILL.md")
+        self.assertIn("when a session or task outside a `/dev` run would change code there "
+                      "(route it through `/dev`)", sk.split("---", 2)[1])
+        flat = " ".join(sk.split())
+        self.assertIn("**Code changes only through `/dev`.**", flat)
+        self.assertIn("write no code; offer `/dev debug` for a defect, else `/dev add` then `/dev next`", flat)
 
     def test_word_budget(self):
         # Keep /dev lean: hot path read on every phase (models.md included since v4), whole skill not above v2.

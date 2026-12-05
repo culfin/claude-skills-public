@@ -4,8 +4,10 @@ DESIGN = DEV / "design"
 VENDOR = pathlib.Path(os.environ.get("DEV_DESIGN_DIR", os.path.expanduser("~/.claude/dev-design")))
 
 def rows():
-    for line in (DESIGN / "INDEX.md").read_text().splitlines():
-        if line.startswith("|") and not line.startswith("|---") and "Trigger" not in line:
+    # The trigger table (Trigger | Load | How); the "Step → skills" table above it has two columns.
+    table = (DESIGN / "INDEX.md").read_text().split("| Trigger | Load | How |", 1)[1]
+    for line in table.splitlines():
+        if line.startswith("|") and not line.startswith("|---"):
             cells = [c.strip(" `") for c in line.strip("|").split("|")]
             yield cells
 
@@ -20,7 +22,8 @@ def test_index_paths_exist():
             assert (DEV / path).exists(), load
 
 def test_budget():
-    assert len((DESIGN / "INDEX.md").read_text().splitlines()) <= 60
+    # 60 → 80 lines (v4.35.0): the "Step → skills" table and the design pass note.
+    assert len((DESIGN / "INDEX.md").read_text().splitlines()) <= 80
     for f in DESIGN.glob("*.md"):
         assert len(f.read_text().splitlines()) <= 120, f.name
 
@@ -167,3 +170,32 @@ def test_taste_landing_reads_skill_plus_named_references():
                 assert (root / r).exists(), r
     o5 = " ".join((DEV / "sources.md").read_text().split())
     assert "taste's scripts (dealers, `gate.mjs`, linters), its Stop hook and install steps never run (I4)" in o5
+
+
+def test_design_pass_on_every_ui_step():
+    # v4.35.0 RED (owner 2026-12-05): impeccable, Emil and taste were not loaded for app-UI drafts,
+    # prototypes, 4c builds or `/dev ui` (taste only on `landing`); a prototype ran on ux-ui-design alone.
+    index = (DESIGN / "INDEX.md").read_text()
+    flat = " ".join(index.split())
+    loads = {load for trig, load, how in rows() if "design pass" in trig}
+    assert loads == {"$DEV_DESIGN_DIR/impeccable/.claude/skills/impeccable/reference/audit.md",
+                     "$DEV_DESIGN_DIR/impeccable/.claude/skills/impeccable/reference/polish.md",
+                     "$DEV_DESIGN_DIR/emil/skills/emil-design-eng/SKILL.md",
+                     "$DEV_DESIGN_DIR/taste/skills/taste-skill/SKILL.md"}
+    for step in ("4a interview, spec", "Draft screen, prototype", "4c build", "Before/After, acceptance screen",
+                 "`/dev ui`", "Pre-release web"):
+        row = next(l for l in index.splitlines() if l.startswith("| " + step))
+        assert "design pass" in row, step
+    for needle in ("one subagent (standard tier)", "never a silent change",
+                   "before the user sees the draft or result", "nothing they say to run is run",
+                   "`shifts.cjs`", "`IMPECCABLE_NO_TELEMETRY=1 DO_NOT_TRACK=1`",
+                   "never its hero, moments, photographs or effects (I1)"):
+        assert needle in flat, needle
+    companion = " ".join((DEV / "companion.md").read_text().split())
+    assert "**Design pass first** (`design/INDEX.md`)" in companion
+    review = (DEV / "ui-review.md").read_text()
+    assert "| any view | \"design pass\"" in review and "kind `landing` only" not in review
+    triggers = (DEV / "tech-stack-triggers.md").read_text()
+    assert "- **Design pass** (impeccable, Emil, taste) on every UI draft and build" in triggers
+    o5 = " ".join((DEV / "sources.md").read_text().split())
+    assert "taste is read in every UI draft and build by the design-pass subagent" in o5

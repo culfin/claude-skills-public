@@ -1,6 +1,6 @@
 ---
 name: dev
-description: "Use when user says /dev, /dev next [<N>], /dev parallel, /dev init, /dev status, /dev skip, /dev add, /dev reorder, /dev review, /dev pause, /dev debug, /dev check, /dev ui, or /dev updates. Also use when the user asks to use dev for one of these, and at session start when ROADMAP.md exists in project root (then only a one-line status); not in a task whose brief is not `/dev …`."
+description: "Use when user says /dev, /dev next [<N>], /dev parallel, /dev init, /dev status, /dev skip, /dev add, /dev reorder, /dev review, /dev pause, /dev debug, /dev check, /dev ui, or /dev updates. Also use when the user asks to use dev for one of these, at session start when ROADMAP.md exists in project root (then only a one-line status), and when a session or task outside a `/dev` run would change code there (route it through `/dev`); not in a review, design or subagent task whose brief is not `/dev …`."
 ---
 
 ## Language
@@ -13,6 +13,10 @@ Technical terms, skill names, paths, YAML keys and commit prefixes (`roadmap:`, 
 
 Runs a project's ROADMAP.md phases back to back: clarify, specify, implement, gate. Subagents
 implement and review; the main session only steers.
+
+**Code changes only through `/dev`.** Asked to change code in a repo with ROADMAP.md outside a `/dev` run ("quick fix") →
+write no code; offer `/dev debug` for a defect, else `/dev add` then `/dev next` (a task: `QUESTION`
+to its starter). Subagents a `/dev` run dispatches are inside it.
 
 ## Router — what to read when
 

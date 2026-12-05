@@ -4,7 +4,9 @@ Read before the first screen of a session. What screens look like is in `compani
 
 Screens are self-contained HTML pages shown with the host's own tools — no server, no port, no URL —
 used **without asking**, a fixed part of the workflow ("Visual Companion" in older texts means this).
-A **large draft** is a clickable prototype instead (below).
+A **large draft** is a clickable prototype instead (below). **Design pass first** (`design/INDEX.md`): a draft
+screen, a prototype link or a screen of built views reaches the user only after it ran and its findings
+are fixed or part of the question.
 
 ### Ground Rule: Screens Show the User Interface — Nothing Else
 

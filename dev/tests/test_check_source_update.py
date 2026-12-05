@@ -785,6 +785,14 @@ class RealContractTests(unittest.TestCase):
         self.assertIn('skills/review-animations/STANDARDS.md', reads)
         self.assertIn('skills/prototype/SKILL.md', reads)
         self.assertIn('skills/taste-skill/SKILL.md', m.read_paths('taste', DEV / 'sources.md'))
+        # v4.35.0: the design pass and the new Emil rows are guarded by the update watcher too.
+        for path in ('skills/emil-design-eng/SKILL.md', 'skills/gestures/SKILL.md', 'skills/choreograph/SKILL.md',
+                     'skills/pick-ui-library/SKILL.md', 'skills/break-ui/CATALOG.md',
+                     'skills/fix-layout-shift/CATALOG.md'):
+            self.assertIn(path, reads)
+        imp = m.read_paths('impeccable', DEV / 'sources.md')
+        for path in ('.claude/skills/impeccable/reference/audit.md', '.claude/skills/impeccable/reference/polish.md'):
+            self.assertIn(path, imp)
 
     def test_stack_reads_come_from_index(self):
         contract = DEV / 'sources.md'
