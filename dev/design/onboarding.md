@@ -68,18 +68,3 @@ before the person has any context for them.
 Instrument these when the flow ships, not afterwards. Every larger product
 change is also an onboarding change: walk through the first run again,
 because nobody else on the team still sees it.
-
-## Checklist
-
-- [ ] The first useful moment is named and the flow leads straight to it
-- [ ] The first run asks only for data needed to reach that moment
-- [ ] Non-essential steps are skippable and resurface later in the product
-- [ ] Tours or hints are dismissable at any point and stay dismissed
-- [ ] Setup steps show progress and their total number
-- [ ] Sample content, if used, is labelled and removable in one action
-- [ ] Permissions are requested in context with a one-line reason
-- [ ] Sensible defaults let the product work without visiting settings
-- [ ] Mobile intro screens are absent or at most three and skippable
-- [ ] Empty states on first run follow `states.md#empty`
-- [ ] A way back into onboarding exists for returning users
-- [ ] Activation and per-step drop-off are instrumented

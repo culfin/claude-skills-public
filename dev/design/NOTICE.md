@@ -40,8 +40,7 @@ The wording in this repo's files is rephrased in our own words; see
 The following are read at runtime from `$DEV_DESIGN_DIR` and are **not**
 vendored into this repository:
 
-- Emil Kowalski's skills (`prototype`, `animate`, `animate-expo`,
-  `mobile-native`, `apple-design`, `review-animations`) — MIT License.
+- Emil Kowalski's skills (the ones `INDEX.md` names) — MIT License.
 - `taste-skill` — MIT License.
 - `impeccable` — Apache-2.0 License.
 
