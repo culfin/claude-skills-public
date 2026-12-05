@@ -38,9 +38,7 @@ The interview replaces only the conversation of `superpowers:brainstorming`; siz
      its decisions (delegated ones marked) and the open frontier.
    - A new capability raised in the interview is not discussed: it goes to the spec's "Later" list
      and is offered as a ROADMAP.md backlog entry.
-   A question with a UI/UX side (`companion.md`) shows its screen **before the `AskUserQuestion`
-   call** ("Show screen", blocks in `companion-screens.md`), options named alike on screen and in the dialog. A child
-   task's `QUESTION` names `Screen: <page path>` (the starter shows it to the user).
+   A question with a UI/UX side shows its screen or prototype **before the `AskUserQuestion` call** (`companion.md`).
    **Core-rule phase** (`SKILL.md` 4a): the first question shows the `Domain model:` — Current and
    Intended side by side — and asks whether Intended is what the user means: "matches" or "differs"
    with the difference in their words, neither marked "(Recommended)": Intended is your draft, a

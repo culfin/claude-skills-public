@@ -4,16 +4,12 @@ The procedure ("Show screen") is in `companion.md`. This file covers what a scre
 building block is a **content fragment** (no `<html>`/`<head>`; `scripts/screen-page.py` wraps it in a page
 with the styles below). Write it with the `Write` tool, never via `cat`/heredoc; a new screen is a new file.
 
-**The example content comes from one project** (a practice-management software, PDF export): it only shows the form.
-Every real screen contains the actual names, values and texts of the current project.
+The examples (one project's PDF export) only show the form.
 
 ## Style rules
 
-- **Only the user interface** (rule and table in `companion.md`): mockups, wireframes, real
-  screenshots. No roadmaps, plans, specs, strategy, architecture diagrams, findings or decision lists —
-  those go to the terminal.
-- **Visual first.** A screen that is mostly text is wrong — write that text in the chat instead.
-  Text on a screen: headings, labels, captions of at most one or two sentences per block.
+The ground rule (user interface only, visual first) is in `companion.md`.
+
 - **One statement per screen**; the heading states it.
 - **Colors only via these variables** (they follow the host theme): `var(--success)` done/good,
   `var(--warning)` notice/in progress, `var(--error)` critical/blocker, `var(--accent)`
@@ -22,9 +18,6 @@ Every real screen contains the actual names, values and texts of the current pro
   `AskUserQuestion` — the answer is given in the question dialog; the screen only displays.
 - **Real content** instead of placeholders wherever it changes the decision: real field names, real
   values, real texts from the project.
-- **UI/UX questions** show the states of the view for each option (building block "State grid") and — if
-  the project supports mobile and/or dark mode — building block "Responsive/Dark".
-- **No UI/UX side** (data model, library choice, naming): no screen; ask the question in the terminal only.
 
 ### Building block: UI decision
 
@@ -70,11 +63,9 @@ Only if the project supports mobile and/or dark mode. Dark is rendered in the mo
 colors — independent of the page's system theme.
 
 ```html
-<h2>Result header on desktop and mobile, light and dark</h2>
+<h2>Result header: desktop light, mobile dark (show every combination the project has)</h2>
 <div style="display:grid;grid-template-columns:2fr 1fr;gap:16px;align-items:start">
   <div class="mockup" style="background:#ffffff;color:#1a1a1a"><div class="mockup-header" style="background:#f0f0f0;color:#1a1a1a">Desktop · light</div><div class="mockup-body"><div style="display:flex;justify-content:space-between"><strong>Soft lens OD/OS</strong><span style="border:1px solid #1a1a1a;padding:2px 10px;border-radius:4px">PDF</span></div></div></div>
-  <div class="mockup" style="background:#ffffff;color:#1a1a1a;max-width:220px"><div class="mockup-header" style="background:#f0f0f0;color:#1a1a1a">Mobile · light</div><div class="mockup-body"><strong>Soft lens OD/OS</strong><div style="margin-top:8px;border:1px solid #1a1a1a;padding:6px;text-align:center;border-radius:4px">Export PDF</div></div></div>
-  <div class="mockup" style="background:#1b1d22;color:#e8e8e8"><div class="mockup-header" style="background:#2a2d34;color:#e8e8e8">Desktop · dark</div><div class="mockup-body"><div style="display:flex;justify-content:space-between"><strong>Soft lens OD/OS</strong><span style="border:1px solid #e8e8e8;padding:2px 10px;border-radius:4px">PDF</span></div></div></div>
   <div class="mockup" style="background:#1b1d22;color:#e8e8e8;max-width:220px"><div class="mockup-header" style="background:#2a2d34;color:#e8e8e8">Mobile · dark</div><div class="mockup-body"><strong>Soft lens OD/OS</strong><div style="margin-top:8px;border:1px solid #e8e8e8;padding:6px;text-align:center;border-radius:4px">Export PDF</div></div></div>
 </div>
 ```
