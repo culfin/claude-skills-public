@@ -891,10 +891,11 @@ class DevDocsTests(unittest.TestCase):
         # probe library, interview checkpoint, decision coverage (38404 → 39404, +1000). The hot path stays.
         # Lowered 2026-12-04 (owner: optimize for quality and speed): execution waves and the migration
         # details load only when needed (hot path 7609 → <=7300, total 39404 → 39330); then back to the owner's
-        # 39404 for the per-phase builder in lean.md (owner decision 2026-12-04).
-        msg = f"hot path {hot}/7300, total {total}/39404; largest: {sizes[:5]}"
+        # 39404 for the per-phase builder in lean.md (owner decision 2026-12-04); 40500 for the
+        # findings-register rebuild, packages 1 and 2 (owner decision 2026-12-05).
+        msg = f"hot path {hot}/7300, total {total}/40500; largest: {sizes[:5]}"
         self.assertLessEqual(hot, 7300, msg)
-        self.assertLessEqual(total, 39404, msg)
+        self.assertLessEqual(total, 40500, msg)
 
 
 if __name__ == "__main__":
