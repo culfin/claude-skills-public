@@ -145,7 +145,7 @@ First phase of a new milestone → `defaults.skills.milestone-start` as parallel
 
 ### 2–3. Pre-Phase and pre-skill handoff
 
-1. **CI status first:** every SHA under `## CI` in `.dev/phase-*.md` and in `docs/gates/phase-*.md` of this milestone's phases; any SHA there → read `ci.md` for status and repairer: own `red`/`timeout` SHAs → repair before this phase starts. Of their `## Minor (deferred)`, read only the items whose files this phase touches, as traps for this phase.
+1. **CI status first:** every SHA under `## CI` in `.dev/phase-*.md` and in `docs/gates/phase-*.md` of this milestone's phases; any SHA there → read `ci.md` for status and repairer: own `red`/`timeout` SHAs → repair before this phase starts. Of their `## Traps` (older: `## Minor (deferred)`), read only the items whose files this phase touches, as traps for this phase.
 2. **On `<main>`** (`git branch --show-current`) claim nothing there. OpenBot mode: hand Phase N off as
    `/dev parallel <N>` does (`runtime.md`, "Parallel phase"), report the child task and end the run
    as coordinator. Otherwise `git fetch -q && git switch -c phase-<N>-<slug> --no-track
@@ -206,7 +206,7 @@ A check already on the Gate Checklist is not run again, even if a post-skill lis
 
 1. **Verify Gate Checklist:** `python3 "$DEV_DIR/scripts/check-evidence.py" check` must exit 0. Any unchecked → STOP, return to it in step 5.
 2. Mark `[x]` in ROADMAP.md (replacing `[!]`, dropping `@claim:`); `@spec:` and `@plan:` present (small phases have neither)
-3. **Gate record:** append the phase file's `## CI` and `## Minor (deferred)` to `docs/gates/phase-<N>.md` (it holds the Gate summary); STATE.md stays untouched.
+3. **Gate record:** append the phase file's `## CI` and `## Traps` (older files: `## Minor (deferred)`) to `docs/gates/phase-<N>.md` (it holds the Gate summary); STATE.md stays untouched.
 4. Delete `.dev/phase-<N>.md` and the SDD workspace (`execution.md`) after the last fix round and its reviews, Codex's too (`ci.md`).
 5. One commit, `roadmap: complete Phase N — <name>`; push gate and completion commit together (except: `ci.md`)
 6. `git fetch`, then read `git show origin/<main>:<prefix>ROADMAP.md`: every phase of the milestone `[x]`/`[—]` there, this one counted as done → append `Milestone End pending: <milestone name>` below any such lines in STATE.md (a merge keeps all), then Milestone End (`commands.md`)

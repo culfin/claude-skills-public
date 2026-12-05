@@ -28,8 +28,8 @@ Criteria complete.
 Stopped YYYY-MM-DD: gate Step D, build red in src/filter.ts (cause found, no fix dispatched yet)
 Next: Step B fix dispatch with the build error, then Step D again
 
-## Minor (deferred)
-- Task 2: date parser accepts `2026-13-01` without an error
+## Traps
+- Phase 7 reuses `parseRange()` in src/filter.ts:12; no second date parser
 ```
 
 - **Branch:** line 1, the only line a takeover replaces.
@@ -43,7 +43,7 @@ Next: Step B fix dispatch with the build error, then Step D again
   `$(git rev-parse --git-common-dir)/dev-ci/<sha>` (`ci.md`).
 - **Handoff:** written at pause and interruption, at most 8 lines — where it stopped, Next, Open,
   Traps. Approvals are only those recorded in the phase file or ROADMAP.md.
-- **Minor (deferred):** minor and non-critical findings, parked twins, traps later phases need.
+- **Traps:** what a later phase must know (findings: the register, below). An older `## Minor (deferred)` stays valid, carried like `## Traps`.
 - **`## UI review — approved findings`:** `/dev ui` during the phase appends the approved IDs
   (`- UI-1`, details in `UI-REVIEW.md`). Each ID is fixed to its criterion
   in 4c, or before the gate goes on if the phase is `[!]` (a code change: touched gate checks
@@ -55,7 +55,9 @@ Next: Step B fix dispatch with the build error, then Step D again
 Permanent, one path per record (Milestone End and Pre-Release Review read them):
 
 - `docs/gates/phase-<N>.md` — `## Gate summary — Phase N: <Name>` (`gate.md`); from completion on
-  also its `## CI` SHAs (a later CI repair opens its checklist here) and `## Minor (deferred)`, which Milestone End gathers into Blockers & Risks.
+  also its `## CI` SHAs (a later CI repair opens its checklist here) and `## Traps` (older records: `## Minor (deferred)`).
+- `docs/quality/register.jsonl` — the project's quality register, only via `scripts/quality-register.py`
+  (format: its `--help`).
 - `docs/gates/check-<YYYY-MM-DD>-<branch slug>.md` — the Check summary of `/dev check` (`dev-check.md`).
 
 ## STATE.md — shared

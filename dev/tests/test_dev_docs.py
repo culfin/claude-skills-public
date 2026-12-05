@@ -272,7 +272,7 @@ class DevDocsTests(unittest.TestCase):
         block = st.split("## Phase file", 1)[1].split("```markdown", 1)[1].split("```", 1)[0]
         self.assertTrue(block.lstrip().startswith("Branch: "), block[:40])
         for s in ("## Position", "Phase base:", "Acceptance criteria:",
-                  "## Quality Gate — Phase", "## CI", "## Handoff", "## Minor (deferred)"):
+                  "## Quality Gate — Phase", "## CI", "## Handoff", "## Traps"):
             self.assertIn(s, block, s)
         shared = st.split("## STATE.md — shared", 1)[1]
         for s in ("## Core Value", "## Constraints", "## Requirements", "## Blockers & Risks",
@@ -559,8 +559,10 @@ class DevDocsTests(unittest.TestCase):
 
     def test_codex_host_gets_a_claude_second_opinion(self):
         gate = text("gate.md")
-        self.assertIn("On a Codex host or exit 3, a fresh Claude subagent gives it (same prompt, input, Codex's rule; "
-                      "evidence `substitute: <reason | fallback line>`, `@…`); none could run → `skipped: <reason>`.", " ".join(gate.split()))
+        # v4.31.0: a failed Codex run (exit 3) is a visible skip, never replaced by a Claude substitute.
+        self.assertIn("On a Codex host a fresh Claude subagent gives it (same prompt, input, Codex's rule; "
+                      "evidence `substitute: <reason>`, `@…`); none could run → `skipped: <reason>`. "
+                      "Exit 3 → `skipped: codex failed — <fallback line>`, never a substitute.", " ".join(gate.split()))
         self.assertNotIn("Exit 3 → `skipped: <fallback reason>`", gate)
         self.assertIn("Fix review (not a test-patches-only one) gets its Second opinion item", " ".join(gate.split()))
 
@@ -573,7 +575,7 @@ class DevDocsTests(unittest.TestCase):
         self.assertIn("A trigger that does not fire → the item is not listed.", gate)
         commands = text("commands.md")
         self.assertNotIn("/brag", commands)
-        self.assertIn("one line per phase", commands)
+        self.assertIn("gets `- Quality register: P1 <n>, P2 <n>, P3 <n> open`", " ".join(commands.split()))  # v4.31.0
         self.assertNotIn("Gather the `## Minor (deferred)` lines", commands)
         check = text("dev-check.md")
         self.assertIn("claimed by the current branch", check)
@@ -839,6 +841,39 @@ class DevDocsTests(unittest.TestCase):
                        "building block \"Before/After\"", "adds `Screen: <page path>` to its `DONE`",
                        "| Normal: all others | `defaults.builder` |", "When Codex builds (table above)"):
             self.assertIn(needle, lean)
+
+    def test_findings_are_triaged_into_the_quality_register(self):
+        # Two projects' deferred lists: 1095 and 572 items under `## Minor (deferred)`, user-facing defects parked
+        # as notes, twins parked one by one, false positives against settled decisions, a failed Codex run replaced
+        # without a trace. Step B now triages each finding into a class and a project-wide register.
+        gate = " ".join(text("gate.md").split())
+        step_b = gate.split("## Step B", 1)[1].split("## Step C", 1)[0]
+        for needle in ("First triage every non-critical finding", "`F` a defect users meet", "`R-reachable`",
+                       "`R-latent`", "`W-test` a test gap", "`FP` a misreading or against a decision, ADR or the threat model",
+                       "`Q` for the owner", "**`F` in a changed file or against a criterion is critical.**",
+                       "FP → `Not findings:` with reason and reference", "Q → `Questions:`",
+                       "one entry per cause however small", 'scripts/quality-register.py" add --class',
+                       "it counts repeats", "Hand-overs → `## Traps`"):
+            self.assertIn(needle, step_b)
+        self.assertNotIn("Minor (deferred)", gate)
+        self.assertIn("complex ones: one register entry per pattern", gate.split("## Step C", 1)[1])
+        for needle in ("- Register: <n new, m repeats — ids | none>; Not findings:", "- Questions:",
+                       "`docs/quality/` included", "the settled decisions (the phase's `Decisions:`",
+                       "a finding against one is FP", "Exit 3 → `skipped: codex failed — <fallback line>`, never a substitute."):
+            self.assertIn(needle, gate)
+        contract = " ".join(text("analyzers/CONTRACT.md").split())
+        for needle in ("One finding per row", "one row listing every location",
+                       "At most 3 style notes"):
+            self.assertIn(needle, contract)
+        self.assertIn("**one row per pattern**", text("analyzers/similar-bugs.md"))
+        st = " ".join(text("state.md").split())
+        self.assertIn("`docs/quality/register.jsonl`", st)
+        self.assertIn("`## Minor (deferred)` stays valid", st)
+        skill = " ".join(text("SKILL.md").split())
+        self.assertIn("`## CI` and `## Traps` (older files: `## Minor (deferred)`)", skill)
+        self.assertIn("`## Traps` (older: `## Minor (deferred)`)", skill)
+        self.assertIn("`- Quality register: P1 <n>, P2 <n>, P3 <n> open`", " ".join(text("commands.md").split()))
+        self.assertTrue((DEV / "scripts" / "quality-register.py").exists())
 
     def test_word_budget(self):
         # Keep /dev lean: hot path read on every phase (models.md included since v4), whole skill not above v2.

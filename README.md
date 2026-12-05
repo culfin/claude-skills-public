@@ -190,6 +190,10 @@ Principles:
 - **New acceptance criteria get a test that failed first.** Where the spec checker finds a criterion
   without a test, the new test is seen failing against a deliberately broken implementation before
   it counts.
+- **No finding is parked without a class.** Every finding the gate does not fix is triaged (user-facing
+  defect, reachable or latent risk, maintainability, style, false positive, owner question) into the
+  project's quality register `docs/quality/register.jsonl` via `dev/scripts/quality-register.py`: one
+  entry per cause with every location, priority from the class, repeats counted instead of added.
 - **A pre-existing failure needs proof** — the same failure reproduced on the unchanged base — and
   is reported as such, never as "all green".
 - **Stop before the irreversible.** Migrations, deploys, releases, force pushes and messages to real

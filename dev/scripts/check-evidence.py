@@ -7,7 +7,8 @@ Every checked item must name its evidence and the state of the code it was check
 
 `@<state>` is the git tree id of the working tree (tracked + untracked, .gitignore respected,
 without the bookkeeping the gate itself writes: ROADMAP.md, .dev/phase-*.md, the marker
-.dev/.gitkeep and docs/gates/**; anything else under .dev/ is code), printed by `check-evidence.py id`.
+.dev/.gitkeep, docs/gates/** and the quality register docs/quality/**; anything else under .dev/ is code), printed
+by `check-evidence.py id`.
 STATE.md next to the marker (migrated) is code except its `Milestone End pending:` lines, so a phase
 that changes its content goes through the gate like any file; without the marker (old format, the
 checklist lives there) all of STATE.md is bookkeeping. "Migrated" here means the marker in this working
@@ -52,6 +53,9 @@ Without that, a full re-run of every analysis would be forced after every fix. W
 is listed but not current, those review items are reported in one `covered:` line: rerun the Fix
 review on the new fix diff, not the analyses.
 
+A quality register next to ROADMAP.md (docs/quality/register.jsonl, quality-register.py) must pass its
+`check`; its problems are reported as `register: …`.
+
 A slim gate (gate-slim.md, `defaults.gate: slim`) marks its section with `<!-- gate: slim … -->`. Its
 untriggered specialists are absent, as any untriggered item. Each Fix review evidence starts with
 `round <k>:`; k > 2 is refused (`mark`) and reported (`check`): at most 2 fix rounds, then the lead decides.
@@ -68,6 +72,7 @@ Exit 0 = consistent. Exit 1 = problems, one per line. What it cannot know: wheth
 text is true, or whether the checklist lists every required check — that stays the gate's job.
 """
 import argparse
+import importlib.util
 import os
 import re
 import subprocess
@@ -82,7 +87,7 @@ BOOKKEEPING = ("ROADMAP.md",)
 STATE_FILE = "STATE.md"
 STATUS_LINE = re.compile(r"^\s*Milestone End pending:")
 # Phase files, the migration marker and gate records, likewise wherever the app lives.
-BOOKKEEPING_GLOBS = (".dev/phase-*.md", ".dev/.gitkeep", "docs/gates/**")
+BOOKKEEPING_GLOBS = (".dev/phase-*.md", ".dev/.gitkeep", "docs/gates/**", "docs/quality/**")
 # Same syntax as scripts/state-check.py.
 # Bullet `-` or `*`; the title may be bold or italic (`**Phase 3: Login**`, `*…*`, `__…__`, `_…_`);
 # ids are only [0-9A-Za-z.].
@@ -381,7 +386,20 @@ def check(root, state_file, before_commit=False, repair=False):
     if covered:
         problems.append(f"covered: {', '.join(covered)} — stale, but a current Fix review keeps them valid: "
                         f"rerun only the Fix review on the fix diff to @{current}, not these analyses")
-    return problems + summary_problems(state_file)
+    return problems + summary_problems(state_file) + register_problems(state_file)
+
+
+def register_problems(state_file):
+    """The quality register next to ROADMAP.md (quality-register.py), if the project has one, must be valid."""
+    state_file = Path(state_file)
+    base = state_file.parent.parent if state_file.parent.name == ".dev" else state_file.parent
+    if not (base / "docs" / "quality" / "register.jsonl").is_file():
+        return []
+    spec = importlib.util.spec_from_file_location("quality_register", Path(__file__).with_name("quality-register.py"))
+    qr = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(qr)
+    entries, broken = qr.load(base)
+    return [f"register: {p} (quality-register.py check)" for p in broken + qr.problems_of(entries)]
 
 
 def mark(root, state_file, item, evidence, repair=False):

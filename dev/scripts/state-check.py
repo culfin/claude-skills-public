@@ -33,7 +33,7 @@
 - `phase file invalid:` a `.dev/phase-<N>.md` whose first line is not `Branch: <branch>`.
 - `orphan phase file:` a phase file whose branch exists neither locally nor on origin, or whose
   phase is `[x]`/`[—]` in ROADMAP.md on the main branch (after a squash merge the branch is no
-  ancestor of main, so only the ROADMAP tells): save its Handoff and Minor sections to
+  ancestor of main, so only the ROADMAP tells): save its Handoff and Traps (older: Minor) sections to
   docs/gates/phase-<N>.md, then delete it (an abandoned phase: ask the user first).
 - `phase file missing:` a `[~]`/`[!]` phase claimed by the current branch has no phase file
   (only once the project is migrated; before that `migrate:` applies). Migrated means the marker
@@ -408,7 +408,7 @@ def check(root, main=None, branch=None, today=None):
             continue
         if not branch_exists(root, b) or theirs.get(pid, (" ",))[0] in DONE:
             out.append(f"orphan phase file: {f['path']} — branch {b} is gone or Phase {pid} is done on "
-                       f"{ref or 'main'}; save its Handoff and Minor sections to docs/gates/phase-{pid}.md, "
+                       f"{ref or 'main'}; save its Handoff and Traps (older: Minor) sections to docs/gates/phase-{pid}.md, "
                        "then delete it (an abandoned phase: ask the user first)")
             continue
         who = own.get(pid, (None, None))[1]

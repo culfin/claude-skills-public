@@ -22,7 +22,8 @@ either there is nothing to do — return "no findings".
 
 ## Output
 
-Use the contract format. In the `Evidence` column, name the pattern the finding belongs to. Under
+Use the contract format, **one row per pattern**: `Where` lists every confirmed location
+(`file:line, file:line, …`), `Evidence` names the pattern and the trace for one of them. Under
 `Checked:`, list each pattern with the probes used and the number of hits reviewed — so that "no
 findings" shows how hard it was looked for.
 

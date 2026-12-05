@@ -1,6 +1,6 @@
 # Slim gate — opt-in
 
-Only with ROADMAP.md frontmatter `defaults.gate: slim`. Replaces `gate.md`'s checklist, Steps A–C and `## Minor (deferred)`; the rest stays.
+Only with ROADMAP.md frontmatter `defaults.gate: slim`. Replaces `gate.md`'s checklist and Steps A–C (also the register triage); the rest stays.
 
 1. **Deterministic checks first:** Step D; red → fix (not a round). **Green rule:** every test or guard
    script the project defines (`package.json` `test:*`/`check:*`/`guard*`, the jobs CI runs) that the diff

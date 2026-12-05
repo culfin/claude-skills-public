@@ -3,6 +3,7 @@
     cd dev/tests && python3 -m unittest test_check_evidence
 """
 import importlib.util
+import json
 import os
 import subprocess
 import tempfile
@@ -75,6 +76,25 @@ class EvidenceTests(unittest.TestCase):
         self.assertEqual(ce.summary_problems(none), [])
         step_d = self.summary("2 critical (Step D too) + 0 notes", "Diff review — race; Step D — e2e red on login")
         self.assertEqual(ce.summary_problems(step_d), [])
+
+    def test_quality_register_is_bookkeeping_and_checked_when_present(self):
+        # Step B writes the register after Step A ticked its items: that must not make them stale.
+        phase = self.summary("0 critical + 1 notes", "none")
+        before = self.sid()
+        reg = self.root / "docs" / "quality" / "register.jsonl"
+        reg.parent.mkdir(parents=True)
+        entry = {"id": "31-1", "key": "form-a11y-wiring", "class": "F", "priority": "P1", "at": ["src/a.tsx:3"],
+                 "text": "error not announced", "seen": [{"by": "phase 31", "date": "2026-12-05"}], "status": "open"}
+        reg.write_text(json.dumps(entry) + "\n")
+        self.assertEqual(self.sid(), before)
+        self.assertEqual(ce.register_problems(phase), [])
+        self.assertEqual(ce.check(self.root, phase), [])
+        reg.write_text(json.dumps(dict(entry, priority="P3")) + "\n")
+        self.assertEqual(ce.register_problems(phase),
+                         ["register: 31-1: priority P3 but class F is P1 (quality-register.py check)"])
+        # No register (every project before it): nothing to check.
+        reg.unlink()
+        self.assertEqual(ce.register_problems(phase), [])
 
     def test_legacy_design_and_motion_items_still_close(self):
         # v4.18.0 removed both from the gate; checklists written before keep them and must still pass.
