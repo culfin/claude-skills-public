@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
-"""Wait until a PR is green and CI capacity is free, then squash-merge it (engineering decides
-the merge; this script only waits, so nobody polls by hand).
+"""Wait until a PR is green and CI capacity is free, then merge it (engineering decides the merge;
+this script only waits, so nobody polls by hand).
 
   python3 merge-when-green.py --repo DIR --pr N [--poll 60] [--max-min 120] [--gap 30] [--ci-config FILE]
       [--no-pr-ci] [--phase-file REL_PATH] [--evidence-script PATH] [--dry-run] [--rl-backoff 60]
@@ -9,7 +9,12 @@ the merge; this script only waits, so nobody polls by hand).
 --repo is a local checkout path (a directory), not `owner/name`; owner/name comes from its `origin` URL.
 All GitHub traffic is REST (`gh api`, never GraphQL: its 5000/h quota is shared by every session on the
 machine): PR head/base/mergeable_state from pulls/N, CI from commits/SHA/check-runs (paginated) plus
-commits/SHA/status, merge via `PUT pulls/N/merge`. A rate limit (403/429 "rate limit", RATE_LIMITED, secondary)
+commits/SHA/status, merge via `PUT pulls/N/merge` with the first method the repo allows (repos/O/R:
+squash, else merge commit, else rebase; settings unreadable: squash, then the next method on a 405 "<method>
+are not allowed"); exit 0 only when the answer says merged and pulls/N then reports merged.
+A PR whose mergeable_state is `behind` (protection "require branches to be up to date") is brought up to
+date once CI is green (`PUT pulls/N/update-branch` with expected_head_sha; --dry-run only says so), then the
+new head's CI is awaited again; a merge refused as out of date does the same. A rate limit (403/429 "rate limit", RATE_LIMITED, secondary)
 is waited out (at least 60 s with jitter, longer per retry-after / x-ratelimit-reset or exponential backoff)
 and the same call retried; a wait that exceeds the remaining --max-min exits 5 at once; a wait after the capacity
 check sends the script back to re-check capacity, head, base and CI before the merge; it is never CI red nor unreadable capacity.
@@ -567,6 +572,39 @@ def pr_info(slug, pr):
         return None
 
 
+def pr_merged(slug, pr):
+    """True when GitHub reports the PR merged, False when not, None when unreadable."""
+    r = api(f"repos/{slug}/pulls/{pr}")
+    try:
+        return bool(json.loads(r.body)["merged"]) if not r.rc else None
+    except (ValueError, KeyError, TypeError):
+        return None
+
+
+METHODS = (("squash", "allow_squash_merge"), ("merge", "allow_merge_commit"), ("rebase", "allow_rebase_merge"))
+REFUSED_METHOD = re.compile(r"(squash merges|merge commits|rebase merges) are not allowed", re.I)
+
+
+def merge_methods(slug):
+    """The repo's allowed merge methods, squash first; all three when the settings are unreadable."""
+    r = api(f"repos/{slug}")
+    try:
+        d = json.loads(r.body) if not r.rc else {}
+    except ValueError:
+        d = {}
+    allowed = [m for m, flag in METHODS if d.get(flag) is not False] if isinstance(d, dict) else []
+    return allowed or [m for m, _ in METHODS]
+
+
+def update_branch(slug, pr, sha):
+    """Bring a `behind` PR up to date with its base. True when GitHub accepted it (or the head moved)."""
+    r = api("-X", "PUT", f"repos/{slug}/pulls/{pr}/update-branch", "-f", f"expected_head_sha={sha}")
+    if not r.rc or r.status == 422:  # 422: the head moved meanwhile; start over either way
+        return True
+    say(f"cannot update the branch (HTTP {r.status}): {(r.err or r.body).strip()}")
+    return False
+
+
 def inside(path, root):
     path, root = os.path.realpath(path), os.path.realpath(root)
     return path == root or path.startswith(root.rstrip(os.sep) + os.sep)
@@ -831,6 +869,7 @@ def run(a, slug):
             return True
         return False
 
+    methods = merge_methods(slug)
     while True:  # one pass per observed PR head; a moved head starts over
         info = pr_info(slug, a.pr)
         if not info:
@@ -856,6 +895,17 @@ def run(a, slug):
             time.sleep(a.poll)
             continue
         say(f"CI green for {sha} (mergeable_state={mstate})")
+        if mstate == "behind":  # "require branches to be up to date": waiting never makes it clean
+            if a.dry_run:
+                say("dry run: the branch is behind its base -> would update the branch, then wait for CI again")
+                return 0
+            say("branch behind its base -> updating the branch, then waiting for CI again")
+            if not update_branch(slug, a.pr, sha):
+                return 1
+            if expired("branch kept falling behind"):
+                return 5
+            time.sleep(a.poll)
+            continue
 
         base = None if a.phase_file else base
         ev = evidence(a.repo, a.pr, sha, a.phase_file, a.evidence_script, base)
@@ -910,12 +960,32 @@ def run(a, slug):
         if a.dry_run:
             say("dry run: would merge")
             return 0
-        r = api("-X", "PUT", f"repos/{slug}/pulls/{a.pr}/merge", "-f", "merge_method=squash", "-f", f"sha={sha}", once=True)
+        r = api("-X", "PUT", f"repos/{slug}/pulls/{a.pr}/merge", "-f", f"merge_method={methods[0]}", "-f", f"sha={sha}", once=True)
         if r.limited:  # waited: capacity, head, base and CI are re-checked before the next attempt
             say("merge rate limited -> checking again before retrying")
             continue
+        if r.status == 405 and REFUSED_METHOD.search(r.body) and len(methods) > 1:
+            say(f"merge method {methods[0]} not allowed here -> {methods[1]}")
+            methods = methods[1:]
+            continue
+        if r.status == 405 and re.search(r"out of date|not up to date", r.body, re.I):
+            say("merge refused: branch out of date -> updating the branch, then waiting for CI again")
+            if not update_branch(slug, a.pr, sha):
+                return 1
+            if expired("branch kept falling behind"):
+                return 5
+            time.sleep(a.poll)
+            continue
         if not r.rc:
-            say(f"merged {sha}")
+            try:
+                answered = json.loads(r.body).get("merged") is True
+            except (ValueError, AttributeError):
+                answered = False
+            done = answered and pr_merged(slug, a.pr)
+            if not done:
+                say(f"merge answered (HTTP {r.status}) but the PR is not merged: {r.body.strip()[:200]} -> no success")
+                return 1
+            say(f"merged {sha} ({methods[0]})")
             if not a.follow_deploy:
                 return 0
             try:

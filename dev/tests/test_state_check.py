@@ -265,6 +265,23 @@ class StateCheckTests(unittest.TestCase):
         self.assertIn("behind: main is 2 commits behind origin/main — pull before trusting ROADMAP/STATE here",
                       found)
 
+    def test_branch_tracking_another_branch_is_reported(self):
+        # A worktree branch created from origin/main tracks it; with push.default=upstream a bare
+        # `git push` then pushed a phase commit straight onto main.
+        remote = self.root.parent / (self.root.name + "-remote.git")
+        git(self.root, "init", "-q", "--bare", str(remote))
+        self.addCleanup(lambda: subprocess.run(["rm", "-rf", str(remote)]))
+        git(self.root, "remote", "add", "origin", str(remote))
+        git(self.root, "push", "-q", "-u", "origin", "main")
+        self.assertFalse(any(f.startswith("upstream:") for f in self.check(main="origin/main")))
+        git(self.root, "switch", "-q", "-c", "phase-4-export", "--track", "origin/main")
+        found = [f for f in self.check(main="origin/main", branch="phase-4-export") if f.startswith("upstream:")]
+        self.assertEqual(found, ["upstream: phase-4-export tracks origin/main — a bare `git push` can land there: "
+                                 "`git branch --unset-upstream`, then push only as "
+                                 "`git push -u origin HEAD:refs/heads/phase-4-export`"])
+        git(self.root, "push", "-q", "-u", "origin", "HEAD:refs/heads/phase-4-export")
+        self.assertFalse(any(f.startswith("upstream:") for f in self.check(main="origin/main")))
+
     def test_no_upstream_is_silent(self):
         self.assertFalse(any(f.startswith("behind:") for f in self.check()))
 

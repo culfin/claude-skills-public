@@ -56,8 +56,8 @@ Permanent, one path per record (Milestone End and Pre-Release Review read them):
 
 - `docs/gates/phase-<N>.md` — `## Gate summary — Phase N: <Name>` (`gate.md`); from completion on
   also its `## CI` SHAs (a later CI repair opens its checklist here) and `## Traps` (older records: `## Minor (deferred)`).
-- `docs/quality/register.jsonl` — the project's quality register, only via `scripts/quality-register.py`
-  (format: its `--help`).
+- `docs/quality/register.jsonl` — the project's quality register, and `questions.jsonl` the owner's
+  open questions; only via `scripts/quality-register.py` (format: its `--help`).
 - `docs/gates/check-<YYYY-MM-DD>-<branch slug>.md` — the Check summary of `/dev check` (`dev-check.md`).
 
 ## STATE.md — shared

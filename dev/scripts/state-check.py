@@ -42,6 +42,8 @@
 - `migrate:` STATE.md still holds phase sections (Quality Gate, `### Phase N` under `## Phases`,
   Gate summary, CI lines `- <sha> — Phase N …`) — see `migrate`. Until the project is migrated
   this counts parts of every phase; after that only those `migrate` would move for this branch.
+- `upstream:` the current branch tracks another branch (a worktree made from origin/main tracks it): with
+  `push.default=upstream` a bare `git push` lands there. Unset it, push only with an explicit refspec.
 - `behind:` the current branch is behind its upstream — ROADMAP.md and STATE.md here are outdated;
   pull first (counts against the last fetch, `check` fetches nothing).
 
@@ -425,6 +427,11 @@ def check(root, main=None, branch=None, today=None):
     if k:
         out.append(f"migrate: STATE.md holds {k} phase sections — run state-check.py migrate --dry-run")
     upstream = git(root, "rev-parse", "--abbrev-ref", "@{u}")
+    current = git(root, "branch", "--show-current")
+    remote = git(root, "config", f"branch.{current}.remote") if current else None
+    if upstream and current and remote and upstream != f"{remote}/{current}":
+        out.append(f"upstream: {current} tracks {upstream} — a bare `git push` can land there: "
+                   f"`git branch --unset-upstream`, then push only as `git push -u origin HEAD:refs/heads/{current}`")
     if upstream:
         n = int(git(root, "rev-list", "--count", "HEAD..@{u}") or 0)
         if n:

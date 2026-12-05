@@ -42,7 +42,7 @@ All phases `[x]` or `[—]`; it starts on its own after the last phase (`SKILL.m
    milestone from ROADMAP.md and old gate summaries from STATE.md to `docs/roadmap-archive/`;
    `docs/gates/` stays), commit `roadmap: archive <milestone>`.
    `check` still reports `size:` → offer to move the STATE.md sections it names there too.
-6. **Show summary** — in the terminal: milestone name + goal at the top, completed phases with highlights of their `docs/gates/` summaries (critical findings/fixes), then the **retrospective**: goal reached? — each `Done when:` item (else the `Goal:`) met or not, with its evidence, open `Questions:` included; finding patterns — the largest keys of `list --group key` and what this milestone added; next goal — one sentence for the next milestone. If the milestone changed the user interface, additionally **Show screen** with real screenshots of the changed views (building block "Real screen" or "Before/After"). Before proposing a deploy, add its rollback plan.
+6. **Show summary** — in the terminal: milestone name + goal at the top, completed phases with highlights of their `docs/gates/` summaries (critical findings/fixes), then the **retrospective**: goal reached? — each `Done when:` item (else the `Goal:`) met or not, with its evidence, open questions (`list --questions`) included; finding patterns — the largest keys of `list --group key` and what this milestone added; next goal — one sentence for the next milestone. If the milestone changed the user interface, additionally **Show screen** with real screenshots of the changed views (building block "Real screen" or "Before/After"). Before proposing a deploy, add its rollback plan.
 7. Remove this milestone's `Milestone End pending:` line from STATE.md (the others stay), then AskUserQuestion: Next milestone (Recommended), Pre-release review (if configured), Pause.
 
 ---
@@ -124,8 +124,8 @@ Register work is planned only as these two phases, never one phase per entry or 
 - **Quality** `- [ ] Phase <N>: Quality: <keys> @type:refactor` — one per milestone: Milestone End plans it as
   the next milestone's first phase (none yet: the next one added); `SKILL.md` step 1 adds one when P1 entries
   are open. Scope: every open P1 entry, then the largest cause groups (`list --group key`) as far as one phase
-  holds (~500 changed lines); a key marked `[cause rule]` gets its cause phase right after it. Features
-  follow, no halt.
+  holds (~500 changed lines); a key marked `[cause rule]` gets its cause phase right after it. Its 4a
+  opens with the owner's open questions (`befragung.md`, "Bundled round"). Features follow, no halt.
 - **Cause** `- [ ] Phase <N>: Cause: <key> @type:refactor` — when `add` prints `cause rule:` (a key's open
   entries reported 3 times: 3 entries, or fewer reported more often), as the milestone's next `[ ]` phase. Architectural: the interview
   settles the cause, its fix and the guard (lint, test, check) that keeps it out. Criteria: the guard red on

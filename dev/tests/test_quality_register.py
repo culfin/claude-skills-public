@@ -37,7 +37,7 @@ class RegisterTests(unittest.TestCase):
     def entries(self):
         return [json.loads(l) for l in self.file.read_text().splitlines() if l.strip()]
 
-    def add(self, *extra, cls="F", key="form-a11y-wiring", at=("src/forms/rate-form.tsx:88",), by="phase 14",
+    def add(self, *extra, cls="F", key="form-error-wiring", at=("src/forms/rate-form.tsx:88",), by="phase 14",
             date="2026-12-01", text="error text not linked to its input"):
         args = ["add", "--class", cls, "--key", key, "--by", by, "--text", text, "--date", date, *extra]
         for a in at:
@@ -47,9 +47,9 @@ class RegisterTests(unittest.TestCase):
     def test_add_creates_register_with_union_merge_and_derived_priority(self):
         code, out, _ = self.add("--source", "diff review")
         self.assertEqual(code, 0)
-        self.assertEqual(out.strip(), "new: 14-1 P1 F form-a11y-wiring — src/forms/rate-form.tsx:88")
+        self.assertEqual(out.strip(), "new: 14-1 P1 F form-error-wiring — src/forms/rate-form.tsx:88")
         [e] = self.entries()
-        self.assertEqual(e, {"id": "14-1", "key": "form-a11y-wiring", "class": "F", "priority": "P1",
+        self.assertEqual(e, {"id": "14-1", "key": "form-error-wiring", "class": "F", "priority": "P1",
                              "at": ["src/forms/rate-form.tsx:88"], "text": "error text not linked to its input",
                              "seen": [{"by": "phase 14", "date": "2026-12-01"}], "status": "open",
                              "source": "diff review"})
@@ -63,7 +63,7 @@ class RegisterTests(unittest.TestCase):
         self.add()
         code, out, _ = self.add(at=("src/forms/rate-form.tsx:91",), by="phase 17", date="2026-12-05")
         self.assertEqual(code, 0)
-        self.assertTrue(out.startswith("repeat: 14-1 (seen 2x) P1 F form-a11y-wiring"), out)
+        self.assertTrue(out.startswith("repeat: 14-1 (seen 2x) P1 F form-error-wiring"), out)
         [e] = self.entries()
         self.assertEqual(e["at"], ["src/forms/rate-form.tsx:88", "src/forms/rate-form.tsx:91"])
         self.assertEqual([s["by"] for s in e["seen"]], ["phase 14", "phase 17"])
@@ -79,7 +79,7 @@ class RegisterTests(unittest.TestCase):
         self.add()
         self.assertEqual(self.run_cli("set", "14-1", "--status", "fixed: 3f9c2a1")[0], 0)
         _, out, _ = self.add(by="phase 20")
-        self.assertEqual(out.strip(), "new: 20-1 P1 F form-a11y-wiring — src/forms/rate-form.tsx:88 (closed before: 14-1)")
+        self.assertEqual(out.strip(), "new: 20-1 P1 F form-error-wiring — src/forms/rate-form.tsx:88 (closed before: 14-1)")
 
     def test_twins_are_one_entry_with_every_location(self):
         code, out, _ = self.add(key="hand-made-announcement", by="phase 22",
@@ -94,7 +94,7 @@ class RegisterTests(unittest.TestCase):
         self.assertEqual(len(e["at"]), 4)
 
     def test_refuses_fp_q_unknown_class_bad_key_and_missing_location(self):
-        for kwargs, needle in ((dict(cls="FP"), "gate summary"), (dict(cls="Q"), "owner"),
+        for kwargs, needle in ((dict(cls="FP"), "gate summary"),
                                (dict(cls="X"), "unknown class"), (dict(key="Form A11y"), "kebab-case"),
                                (dict(at=("src/forms/rate-form.tsx",)), "path:line")):
             code, _, err = self.add(**kwargs)
@@ -106,7 +106,10 @@ class RegisterTests(unittest.TestCase):
         self.add(by="check 2026-12-05")
         self.add(by="milestone 3", key="other-key")
         self.add(by="phase 6a", key="third-key")
-        self.assertEqual([e["id"] for e in self.entries()], ["check-2026-12-05-1", "milestone-3-1", "6a-1"])
+        ids = [e["id"] for e in self.entries()]
+        self.assertRegex(ids[0], r"^check-2026-12-05-[0-9a-f]{4}$")
+        self.assertRegex(ids[1], r"^milestone-3-[0-9a-f]{4}$")
+        self.assertEqual(ids[2], "6a-1")
 
     def test_set_status_and_list_filters(self):
         self.add()
@@ -153,10 +156,10 @@ class RegisterTests(unittest.TestCase):
         _, out, _ = self.add(cls="W", key="guard-shell-reader", at=("ci/read-ini.sh:3",), by="phase 48")
         self.assertNotIn("cause rule", out)
         # One entry reported a third time, and a repeat in the same file as a second entry's report.
-        self.add(key="form-a11y-wiring", by="phase 14")
-        self.add(key="form-a11y-wiring", by="phase 15")
-        _, out, _ = self.add(key="form-a11y-wiring", by="phase 16")
-        self.assertIn("cause rule: form-a11y-wiring reported 3x (14-1)", out)
+        self.add(key="form-error-wiring", by="phase 14")
+        self.add(key="form-error-wiring", by="phase 15")
+        _, out, _ = self.add(key="form-error-wiring", by="phase 16")
+        self.assertIn("cause rule: form-error-wiring reported 3x (14-1)", out)
         self.add(key="env-reader", at=("ci/a.sh:9",), by="phase 41")
         self.add(key="env-reader", at=("ci/b.sh:31",), by="phase 44")
         _, out, _ = self.add(key="env-reader", at=("ci/a.sh:22",), by="phase 47")
@@ -170,7 +173,7 @@ class RegisterTests(unittest.TestCase):
         (src / "form.tsx").write_text("<input aria-describedby={id} />\n")
         self.add(cls="W", key="legacy-import", at=("src/legacy/import.ts:5",), text="importer swallows errors")
         self.add(cls="F", key="ui-rounding", at=("src/totals.ts:2",), text="rounds with `toFixed(2)` in the UI")
-        self.add(cls="F", key="form-a11y-wiring", at=("src/form.tsx:1",), text="`aria-invalid` missing on the input")
+        self.add(cls="F", key="form-error-wiring", at=("src/form.tsx:1",), text="`aria-invalid` missing on the input")
         self.add(cls="S", key="naming", at=("src/totals.ts:40",), text="mixed naming")
         self.add(cls="W", key="dead-code", at=("src/old.ts:1",), text="unused", by="phase 15")
         self.run_cli("set", "15-1", "--status", "fixed: 3f9c2a1")
@@ -178,9 +181,9 @@ class RegisterTests(unittest.TestCase):
         self.assertEqual(code, 0)
         lines = out.strip().splitlines()
         self.assertIn("gone: 14-1 legacy-import — src/legacy/import.ts no longer exist (--apply sets dropped: code removed)", lines)
-        self.assertIn("check: 14-3 form-a11y-wiring — quoted `aria-invalid` no longer in src/form.tsx", lines)
+        self.assertIn("check: 14-3 form-error-wiring — quoted `aria-invalid` no longer in src/form.tsx", lines)
         self.assertIn("check: 14-4 naming — src/totals.ts has 3 lines, not 40", lines)
-        self.assertEqual(lines[-1], "verify: 4 checked — 1 gone, 2 to check, 1 still in the code")
+        self.assertEqual(lines[-1], "verify: 4 checked — 1 gone, 0 moved, 0 elsewhere, 2 to check, 1 still in the code")
         self.assertEqual(self.entries()[0]["status"], "open")  # without --apply nothing changes
         self.run_cli("verify", "--apply")
         self.assertEqual([e["status"] for e in self.entries()],
@@ -224,7 +227,9 @@ class RegisterTests(unittest.TestCase):
         git("init", "-q", "-b", "main")
         git("config", "user.email", "t@example.invalid")
         git("config", "user.name", "t")
-        self.add()
+        self.add()  # reported on main, not on phase 14's branch: a hash id
+        first = self.entries()[0]["id"]
+        self.assertRegex(first, r"^14-[0-9a-f]{4}$")
         git("add", "-A")
         git("commit", "-qm", "phase 14")
         git("switch", "-qc", "phase-15")
@@ -241,13 +246,147 @@ class RegisterTests(unittest.TestCase):
         # No conflict; 14-1, changed on phase-16 next to phase-15's new line, now exists in both versions.
         code, out, _ = self.run_cli("check")
         self.assertEqual(code, 0, out)
-        self.assertIn("note: 14-1: id used 2 times", out)
+        self.assertIn(f"note: {first}: id used 2 times", out)
         self.assertEqual(self.run_cli("list", "--count")[1].strip(), "3")
         self.run_cli("check", "--fix")
-        self.assertEqual(sorted(e["id"] for e in self.entries()), ["14-1", "15-1", "16-1"])
-        e = next(e for e in self.entries() if e["id"] == "14-1")
+        self.assertEqual(sorted(e["id"] for e in self.entries()), [first, "15-1", "16-1"])
+        e = next(e for e in self.entries() if e["id"] == first)
         self.assertEqual(len(e["seen"]), 2)
         self.assertEqual(e["at"], ["src/forms/rate-form.tsx:88", "src/forms/rate-form.tsx:90"])
+
+    def git(self, *a):
+        return subprocess.run(["git", "-C", str(self.root), *a], check=True, capture_output=True, text=True).stdout
+
+    def init_git(self, branch="main"):
+        self.git("init", "-q", "-b", branch)
+        self.git("config", "user.email", "t@example.invalid")
+        self.git("config", "user.name", "t")
+
+    def test_new_keys_take_no_digits_but_existing_ones_still_count(self):
+        # gitleaks' generic-api-key rule reads `"key": "a11y-…"` as a token: a value with a digit and enough entropy.
+        code, _, err = self.add(key="a11y-dialog-focus")
+        self.assertEqual(code, 1)
+        self.assertIn("letters only", err)
+        self.assertFalse(self.file.exists())
+        old = {"id": "3-1", "key": "a11y-contrast", "class": "F", "priority": "P1", "at": ["src/a.tsx:1"],
+               "text": "low contrast", "seen": [{"by": "phase 3", "date": "2026-11-01"}], "status": "open"}
+        self.file.parent.mkdir(parents=True)
+        self.file.write_text(json.dumps(old) + "\n")
+        code, out, err = self.add(key="a11y-contrast", at=("src/a.tsx:9",))
+        self.assertEqual(code, 0, err)
+        self.assertTrue(out.startswith("repeat: 3-1 (seen 2x)"), out)
+        self.assertEqual(self.run_cli("check")[0], 0)
+
+    def test_ids_of_other_origins_carry_a_content_hash(self):
+        # Two branches with the same origin ("check 2026-12-05", an import) must not invent one id for two findings.
+        self.add(by="check 2026-12-05")
+        self.add(by="check 2026-12-05", key="other-key")
+        ids = [e["id"] for e in self.entries()]
+        self.assertRegex(ids[0], r"^check-2026-12-05-[0-9a-f]{4}$")
+        self.assertNotEqual(ids[0], ids[1])
+        # The same finding gets the same id anywhere, so a union merge of two branches merges it.
+        other = RegisterTests("run")
+        other.root = Path(tempfile.mkdtemp())
+        other.file = other.root / "docs" / "quality" / "register.jsonl"
+        other.add(by="check 2026-12-05")
+        self.assertEqual(other.entries()[0]["id"], ids[0])
+
+    def test_a_phase_report_from_a_foreign_branch_gets_a_hash_id(self):
+        # The migration had to import findings of old phases as "migration-…": "30-1" collides with a running phase 30.
+        self.init_git("chore/register-import")
+        self.add(by="phase 30")
+        [e] = self.entries()
+        self.assertRegex(e["id"], r"^30-[0-9a-f]{4}$")
+        self.assertEqual(e["seen"][0]["by"], "phase 30")
+        # On the phase's own branch (its phase file names it, or the branch is phase-<N>-…) the counter stays.
+        self.git("switch", "-qc", "dev/phase-31-reports")
+        (self.root / ".dev").mkdir()
+        (self.root / ".dev" / "phase-31.md").write_text("Branch: dev/phase-31-reports\n")
+        self.add(by="phase 31", key="other-key")
+        self.git("switch", "-qc", "phase-32-export")
+        self.add(by="phase 32", key="third-key")
+        self.assertEqual([e["id"] for e in self.entries()][1:], ["31-1", "32-1"])
+
+    def test_add_reports_a_register_git_ignores(self):
+        self.init_git("phase-14-x")
+        (self.root / ".gitignore").write_text("node_modules/\ndocs/*\n")
+        code, out, err = self.add()
+        self.assertEqual(code, 1)
+        self.assertIn("new: 14-1", out)
+        self.assertIn("ignored by git", err)
+        self.assertIn(".gitignore:2:docs/*", err)
+        code, out, _ = self.run_cli("check")
+        self.assertEqual(code, 1)
+        self.assertIn("ignored by git", out)
+        (self.root / ".gitignore").write_text("node_modules/\ndocs/*\n!docs/quality/\n")
+        self.assertEqual(self.add(by="phase 15", key="other-key")[0], 0)
+        self.assertEqual(self.run_cli("check")[0], 0)
+
+    def test_owner_questions_go_to_their_own_file(self):
+        code, out, err = self.add("--priority", "P1", cls="Q", key="ci-token-rights", at=(), by="phase 27",
+                                  text="Restrict the default GITHUB_TOKEN rights to read?")
+        self.assertEqual(code, 0, err)
+        self.assertEqual(out.strip(), "question: q27-1 P1 — Restrict the default GITHUB_TOKEN rights to read?")
+        self.add(cls="Q", at=("src/maintenance/page.tsx:30",), by="phase 27", key="maintenance-page",
+                 text="Show an expected end time on the maintenance page?")
+        self.add("--priority", "P3", cls="Q", at=("src/export/csv.ts",), by="phase 28", key="csv-codes",
+                 text="Translate the CSV export's error codes?")
+        _, out, _ = self.add("--priority", "P1", cls="Q", key="ci-token-rights", at=(), by="phase 29",
+                             text="Restrict the default GITHUB_TOKEN rights to read?")
+        self.assertEqual(out.strip(), "repeat: q27-1 (asked for 2x) P1 — Restrict the default GITHUB_TOKEN rights to read?")
+        self.assertFalse(self.file.exists())  # the register itself stays without questions
+        qfile = self.file.parent / "questions.jsonl"
+        self.assertEqual(len(qfile.read_text().splitlines()), 3)
+        self.assertIn("questions.jsonl merge=union", (self.file.parent / ".gitattributes").read_text())
+        _, out, _ = self.run_cli("list", "--questions")
+        self.assertEqual([l.split()[:2] for l in out.strip().splitlines()],
+                         [["P1", "q27-1"], ["P2", "q27-2"], ["P3", "q28-1"]])
+        self.assertEqual(self.run_cli("list", "--count")[1].strip(), "0")  # P1 counts stay findings only
+        self.assertEqual(self.run_cli("set", "q27-1", "--status", "answered: phase 31")[0], 0)
+        self.assertEqual(self.run_cli("set", "q27-2", "--status", "fixed: 3f9c2a1")[0], 1)
+        self.assertEqual(self.run_cli("list", "--questions", "--count")[1].strip(), "2")
+        code, out, _ = self.run_cli("check")
+        self.assertEqual(code, 0, out)
+        self.assertIn("questions ok: 3", out)
+        for kwargs in (dict(cls="Q", at=(), text=" "), dict(cls="W", at=())):
+            self.assertEqual(self.add(**kwargs)[0], 1, kwargs)
+        self.assertEqual(self.add("--priority", "P3", cls="F")[0], 1)  # a finding's priority comes from its class
+
+    def test_verify_knows_renames_and_other_branches(self):
+        self.init_git("phase-14-x")
+        (self.root / "src").mkdir()
+        (self.root / "src" / "old_name.ts").write_text("let x = `a`\n" * 5)
+        (self.root / "src" / "dropped.ts").write_text("x\n")
+        self.git("add", "-A")
+        self.git("commit", "-qm", "base")
+        self.git("switch", "-qc", "desktop")
+        (self.root / "src" / "desktop.ts").write_text("window.open()\n" * 4)
+        self.git("add", "-A")
+        self.git("commit", "-qm", "desktop only")
+        self.git("switch", "-q", "phase-14-x")
+        self.git("mv", "src/old_name.ts", "src/new_name.ts")
+        self.git("rm", "-q", "src/dropped.ts")
+        self.git("commit", "-qm", "rename and drop")
+        self.add(cls="W", key="renamed-file", at=("src/old_name.ts:3",), text="x")
+        self.add(cls="W", key="dropped-file", at=("src/dropped.ts:1",), text="y")
+        self.add(cls="W", key="desktop-only", at=("src/desktop.ts:2",), text="z")
+        self.add("--branch", "desktop", cls="W", key="desktop-pinned", at=("src/desktop.ts:9",), text="w")
+        _, out, _ = self.run_cli("verify")
+        lines = out.strip().splitlines()
+        self.assertIn("moved: 14-1 renamed-file — src/old_name.ts → src/new_name.ts (--apply updates the location)", lines)
+        self.assertIn("gone: 14-2 dropped-file — src/dropped.ts no longer exist (--apply sets dropped: code removed)", lines)
+        self.assertIn("elsewhere: 14-3 desktop-only — src/desktop.ts only on desktop "
+                      "(set 14-3 --branch <branch> to check it there)", lines)
+        self.assertIn("check: 14-4 desktop-pinned — src/desktop.ts has 4 lines, not 9 (on desktop)", lines)
+        self.assertEqual(lines[-1], "verify: 4 checked — 1 gone, 1 moved, 1 elsewhere, 1 to check, 0 still in the code")
+        self.run_cli("verify", "--apply")
+        self.assertEqual([(e["status"], e["at"]) for e in self.entries()],
+                         [("open", ["src/new_name.ts:3"]), ("dropped: code removed", ["src/dropped.ts:1"]),
+                          ("open", ["src/desktop.ts:2"]), ("open", ["src/desktop.ts:9"])])
+        self.assertEqual(self.run_cli("set", "14-3", "--branch", "desktop")[0], 0)
+        _, out, _ = self.run_cli("verify")
+        self.assertIn("verify: 3 checked — 0 gone, 0 moved, 0 elsewhere, 1 to check, 2 still in the code", out)
+        self.assertEqual(self.run_cli("check")[0], 0)
 
     def test_cli_runs_as_a_script(self):
         r = subprocess.run([sys.executable, str(SCRIPT), "--root", str(self.root), "check"],

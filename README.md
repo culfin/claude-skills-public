@@ -194,6 +194,7 @@ Principles:
   defect, reachable or latent risk, maintainability, style, false positive, owner question) into the
   project's quality register `docs/quality/register.jsonl` via `dev/scripts/quality-register.py`: one
   entry per cause with every location, priority from the class, repeats counted instead of added.
+  Owner questions go to `docs/quality/questions.jsonl`; the next quality phase asks them in one round.
 - **A pre-existing failure needs proof** — the same failure reproduced on the unchanged base — and
   is reported as such, never as "all green".
 - **Stop before the irreversible.** Migrations, deploys, releases, force pushes and messages to real

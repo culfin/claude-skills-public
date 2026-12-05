@@ -178,7 +178,8 @@ same analyzer file, or an equivalent tool), never the implementer on its own cha
   calculation or noticeable performance risk on a real path, `R-latent` only in theory or behind another
   guard; `W` maintainability (`W-test` a test gap); `S` style; `FP` a misreading or against a decision,
   ADR or the threat model; `Q` for the owner. **`F` in a changed file or against a criterion is critical.**
-  FP → `Not findings:` with reason and reference; Q → `Questions:`, asked at the next halt or in `DONE`.
+  FP → `Not findings:` with reason and reference; Q → `add --class Q --priority <P1–P3>` as
+  below (the next Quality phase asks it, no halt now) and `Questions:`.
   The rest, one entry per cause however small: `python3 "$DEV_DIR/scripts/quality-register.py" add --class
   <c> --key <area-mechanism> --at <file:line>… --by "phase <N>" --source <analyzer> --text "<finding>"`
   (S: `--guard <check>` if one could enforce it); it counts repeats; `cause rule:` → the cause phase
@@ -233,7 +234,7 @@ Permanent, in `docs/gates/phase-<N>.md` before the gate commit:
 - Criticals: <finder — what; finder — what (Codex alone, Step D too) | none>
 - Skipped checks: <none | check — reason, one per skipped item>
 - Register: <n new, m repeats — ids | none>; Not findings: <finder — what — reason, reference | none>
-- Questions: <none | question for the owner>
+- Questions: <ids | none>
 - Known pre-existing failures: <none | test, evidence it fails on the base, follow-up>
 ```
 

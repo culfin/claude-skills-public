@@ -868,7 +868,7 @@ class DevDocsTests(unittest.TestCase):
         for needle in ("First triage every non-critical finding", "`F` a defect users meet", "`R-reachable`",
                        "`R-latent`", "`W-test` a test gap", "`FP` a misreading or against a decision, ADR or the threat model",
                        "`Q` for the owner", "**`F` in a changed file or against a criterion is critical.**",
-                       "FP → `Not findings:` with reason and reference", "Q → `Questions:`",
+                       "FP → `Not findings:` with reason and reference", "Q → `add --class Q --priority <P1–P3>",
                        "one entry per cause however small", 'scripts/quality-register.py" add --class',
                        "it counts repeats", "Hand-overs → `## Traps`"):
             self.assertIn(needle, step_b)
@@ -914,6 +914,21 @@ class DevDocsTests(unittest.TestCase):
             self.assertIn(needle, cmd)
         self.assertIn("`Done when:` (checkable", text("roadmap-creation.md"))
         self.assertIn("a `Cause:` phase's entries (`quality-register.py list --key <key>`)", " ".join(text("befragung.md").split()))
+
+    def test_owner_questions_wait_for_the_quality_phase(self):
+        # Owner 2026-12-05: questions come "in the quality phase". Before, a Q lived only in one gate summary's
+        # `Questions:` line; a migration found 124 never asked, kept only in PR texts.
+        gate = " ".join(text("gate.md").split())
+        self.assertIn("the next Quality phase asks it, no halt now", gate)
+        self.assertIn("Q → `add --class Q`", " ".join(text("gate-slim.md").split()))
+        bef = " ".join(text("befragung.md").split())
+        for needle in ("**A `Quality:` phase** (also via `/dev next <N>`) starts 4a with one such round of every open owner question",
+                       "(`quality-register.py list --questions`, P1 first)",
+                       '`set <id> --status "answered: phase <N>"`'):
+            self.assertIn(needle, bef)
+        self.assertIn("opens with the owner's open questions (`befragung.md`, \"Bundled round\")",
+                      " ".join(text("commands.md").split()))
+        self.assertIn("`questions.jsonl` the owner's open questions", " ".join(text("state.md").split()))
 
     def test_word_budget(self):
         # Keep /dev lean: hot path read on every phase (models.md included since v4), whole skill not above v2.

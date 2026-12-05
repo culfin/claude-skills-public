@@ -562,6 +562,54 @@ def test_rest_merge_409_starts_over_and_pins_checked_head(tmp_path):
     assert all(f"sha={sha}" in l for l in log.splitlines() if "pulls/7/merge" in l)
 
 
+def test_merge_method_follows_the_repository_settings(tmp_path):
+    # A repo that allows only merge commits: the squash merge was refused, and the helper must not report success.
+    r, log, sha = run(tmp_path, extra_state={"repo": {"allow_squash_merge": False, "allow_merge_commit": True,
+                                                      "allow_rebase_merge": False}})
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert f"MERGED {sha}" in log and "merge_method=squash" not in log and f"merge_method=merge -f sha={sha}" in log
+    r, log, sha = run(tmp_path / "rebase", extra_state={"repo": {"allow_squash_merge": False,
+                                                                 "allow_merge_commit": False, "allow_rebase_merge": True}})
+    assert r.returncode == 0 and f"MERGED {sha}" in log and "merge_method=rebase" in log
+
+
+def test_unreadable_settings_fall_back_through_the_methods(tmp_path):
+    # Settings unreadable (or the fields missing): try squash, then the next method GitHub does not refuse.
+    r, log, sha = run(tmp_path, extra_state={"repo": None})
+    assert r.returncode == 0 and f"MERGED {sha}" in log and "merge_method=squash" in log
+    r, log, sha = run(tmp_path / "b", extra_state={"repo": {"allow_squash_merge": False}, "repo_hidden": True})
+    assert r.returncode == 0, r.stdout
+    assert f"MERGED {sha}" in log and log.index("merge_method=squash") < log.index("merge_method=merge")
+    assert "not allowed here -> merge" in r.stdout
+
+
+def test_merge_answered_without_merging_is_a_failure(tmp_path):
+    r, log, _ = run(tmp_path, extra_state={"merge_noop": True})
+    assert r.returncode == 1 and not merged(log)
+    assert "not merged" in r.stdout
+
+
+def test_behind_branch_is_updated_then_merged(tmp_path):
+    # Branch protection "require branches to be up to date": mergeable_state behind never turns clean by waiting.
+    r, log, sha = run(tmp_path, extra_state={"mergeable_seq": ["behind", "clean"]})
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert log.count(f"UPDATED {sha}") == 1 and merged(log)
+    assert log.index("UPDATED") < log.index("MERGED")
+    assert "updating the branch" in r.stdout
+
+
+def test_behind_in_dry_run_does_not_update(tmp_path):
+    r, log, _ = run(tmp_path, "--dry-run", extra_state={"mergeable_seq": ["behind"]})
+    assert r.returncode == 0 and "UPDATED" not in log and not merged(log)
+    assert "would update the branch" in r.stdout
+
+
+def test_failed_branch_update_exits_1(tmp_path):
+    r, log, _ = run(tmp_path, extra_state={"mergeable_seq": ["behind"], "update_status": 403,
+                                           "update_msg": "Resource not accessible by integration"})
+    assert r.returncode == 1 and not merged(log)
+
+
 def test_rest_merge_other_failure_exits_1(tmp_path):
     r, log, _ = run(tmp_path, extra_state={"merge_status": 405})
     assert r.returncode == 1 and not merged(log)
