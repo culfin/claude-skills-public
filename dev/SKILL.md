@@ -35,7 +35,7 @@ step needs.
 | Implementation; with a plan also; quality gate | `execution.md`; `execution-waves.md`; `gate.md` | Step 4c and its resume; gate entry, resuming `[!]` |
 | CI in background, CI repair | `ci.md` | Gate commit; Pre-Phase step 1; Milestone End, Pre-Release Review, `/dev check` |
 | Subagent models, footer; state formats; unmigrated project, `migrate:`, `Phase head:` | `models.md`, `dispatch-footer.md`; `state.md`; `state-old-format.md` | Before dispatching subagents; before writing a phase file, gate record or STATE.md; old format (Session Start 2) |
-| Screens ("Show screen", without asking; user interface only) | `companion.md`; `companion-screens.md` | Before the first screen; when writing one |
+| Screens and prototypes ("Show screen", without asking; user interface only) | `companion.md`; `companion-screens.md` | Before the first screen or prototype; when writing one |
 | Host other than Claude Code; OpenBot hand-off, PR, asking, child tasks | `runtime.md` | When that step comes |
 | Bundled round, interview, ADRs; E2E | `befragung.md`; `e2e-testing.md` | Run start over several phases, architectural 4a; gate Step D |
 | Tech, design, security triggers and sources | `python3 "$DEV_DIR/scripts/detect-stack.py" --triggers --step <step> --type <@type> [--ui]` (fails → read `tech-stack-triggers.md`, say so) → `stack/docs.md`, `design/INDEX.md` | Steps `4a`, `4c`, `gate` (Step A) |

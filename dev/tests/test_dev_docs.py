@@ -380,6 +380,22 @@ class DevDocsTests(unittest.TestCase):
         for f in DEV.glob("*.md"):
             self.assertNotIn("orca", f.read_text().lower(), f.name)
 
+    def test_large_draft_is_a_prototype(self):
+        # Owner 2026-12-05: a large UI draft is a clickable prototype in the real project, a small one stays a
+        # screen in the chat; never for plans or lists. The dev machine's hostname stays in the project's AGENTS.md.
+        c = " ".join(text("companion.md").split())
+        for needle in ("**Large** = the user must click to judge it: a whole page, two or more tabs or views, or a flow of two or more steps",
+                       "Smaller (a component, a card, variants side by side, one state): a screen as above",
+                       "**Never on a screen or prototype — always in the chat:**",
+                       "reachable only in dev/local builds, from the project's real UI components, theme and fonts",
+                       "no writes (save, send, upload do nothing), no real personal data",
+                       "`--host 0.0.0.0`, port from `machine.py port take`", "hostname from the project's `AGENTS.md`",
+                       "a short list of what to click", "wire it into the real implementation", "never rebuild",
+                       "`machine.py port free <port> --holder <branch>`, remove the prototype route or flag"):
+            self.assertIn(needle, c)
+        self.assertIn("screen or prototype **before the `AskUserQuestion` call** (`companion.md`)",
+                      " ".join(text("befragung.md").split()))
+
     def test_child_task_followups(self):
         # v4.12.2 RED (16.11.2026): a session with an unreachable lead asked the absent user (2/2); a
         # context-full follow-up child started from main without the old branch's 9 commits;

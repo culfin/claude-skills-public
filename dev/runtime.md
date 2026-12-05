@@ -25,8 +25,6 @@ what the host actually offers.
   missing, the steps that need it are blocked, not skipped. Unchecked freshness is "version X,
   freshness unknown", never "up to date". A newer install counts from the next phase boundary (O3);
   updates only when the user asks (`/dev updates`).
-- **Screens:** no server. OpenBot shows the page with `openbot.html_render`; any other host names the
-  page's path to open (`companion.md`).
 - **Stop hook** (`hooks/gate-check.py`): Claude Code only, a reminder, not enforcement. On Codex the
   gate runs the same without it.
 - **Slash commands:** `/dev check` names a workflow. Where the host has no slash commands, the user
