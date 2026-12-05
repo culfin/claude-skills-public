@@ -2,10 +2,13 @@
 """The project's quality register: every finding the gate does not fix at once, one JSON line each.
 
     quality-register.py add --class C --key K --at FILE:LINE [--at …] --by "phase N" --text T
-                            [--source ANALYZER] [--guard CHECK] [--date YYYY-MM-DD] [--root DIR]
-    quality-register.py set ID --status "open | planned: phase N | fixed: <sha> | dropped: <reason>"
+                            [--source ANALYZER] [--guard CHECK] [--branch B] [--date YYYY-MM-DD] [--root DIR]
+    quality-register.py add --class Q --priority P1|P2|P3 --by "phase N" --text QUESTION [--at …] [--key K]
+    quality-register.py set ID [--status "open | planned: phase N | fixed: <sha> | dropped: <reason>"] [--branch B]
+    quality-register.py set QID --status "answered: phase N | dropped: <reason>"
     quality-register.py list [--all] [--priority P1] [--class C] [--key K] [--file PATH]
                              [--group key] [--count] [--json]
+    quality-register.py list --questions [--all] [--count] [--json]
     quality-register.py check [--fix]
     quality-register.py verify [--apply]
 
@@ -22,9 +25,15 @@ every reader merges those, `check` notes them and `check --fix` (and every `add`
 united, the furthest status kept (fixed > dropped > planned > open). People read it through `list`.
 
 Entry fields:
-    id        "<phase>-<n>" — the phase that first reported it, n counts per phase (other origins:
-              the slug of --by, e.g. "check-2026-12-05-1"); unique across parallel phases
-    key       cause key, area and mechanism in kebab-case: "form-a11y-wiring", "shell-pipe-status"
+    id        "<phase>-<n>" — the phase that first reported it, on its own branch (its phase file names
+              the branch, or the branch is phase-<N>-…): n counts per phase, one branch per phase. Any other
+              origin (another branch, an import, --by "check 2026-12-05"): the slug of --by plus 4+ hex
+              of the finding, e.g. "check-2026-12-05-3fa2" — two branches never give two findings one id,
+              and one finding added on two branches gets one id (merged). Older ids stay valid.
+    key       cause key, area and mechanism in kebab-case: "form-label-wiring", "shell-pipe-status". A new
+              key takes letters only ("accessibility", not "a11y"): a secret scanner's generic rule (gitleaks
+              generic-api-key) reads `"key": "a11y-…"` as a token once the value has a digit; letters-only
+              values never match it. Keys already in the register stay usable.
     class     F           defect with user impact (wrong result, broken page or URL, wrong display,
                           crash, barrier)
               R-reachable security, data integrity, calculation or noticeable performance risk on a
@@ -43,6 +52,16 @@ Entry fields:
     seen      [{"by": "phase 14", "date": "2026-12-01"}, …] — first report first; its length is the
               number of reports (one per phase or run)
     status    open | planned: phase N | fixed: <sha> | dropped: <reason>
+    branch    the code exists only on this branch (a side line, e.g. desktop): verify reads it there
+
+Text, key and guard are committed: never write a name the project's guards forbid outside their files
+(a `git grep` check in CI or AGENTS.md) — describe it ("the 3-D Secure skip switch in
+src/config/switches.ts"); a project may also exclude docs/quality/ from such a guard.
+
+Owner questions (class Q) are no findings: `add --class Q` writes them to docs/quality/questions.jsonl
+(union merge too) with --priority P1 (answer changes a decision soon), P2 (default) or P3, location
+(path or path:line) and key optional; the same open question asked again counts a repeat. The next Quality phase asks every open
+one (`list --questions`, P1 first) and sets each `answered: phase <N>` (commands.md).
 
 `add` dedupes: an open or planned entry with the same key and a location in the same file is the same
 finding — new locations join its `at`, the reporting phase joins `seen` (once per phase), no new entry.
@@ -53,14 +72,19 @@ first; `--group key` counts them per cause key, most first, and marks the keys t
 
 `verify` (Milestone End, before the quality phase is planned) checks every open and planned entry
 against the code: no file of its `at` exists any more → `gone:` (`--apply` sets `dropped: code
-removed`); a line past the file's end, or none of the `code` the text quotes still in its files →
-`check:` — read the code, then `set` it `fixed: <sha>` or leave it. Paths are relative to --root or,
-failing that, to the git top level.
+removed`); a file HEAD's history renamed → `moved:` (`--apply` moves the locations); files HEAD's
+history never had but another branch's tip has → `elsewhere:` (never dropped; `set ID --branch B`);
+an entry with `branch` is read on that branch (or origin/<branch>); a line past the file's end, or
+none of the `code` the text quotes still in its files → `check:` — read the code, then `set` it
+`fixed: <sha>` or leave it. Paths are relative to --root or, failing that, to the git top level.
 
-Exit codes: 0 ok, 1 problems found (check) or a rejected entry, 2 usage error.
+`add`, `set` and `check` report a register or questions file git ignores (e.g. `docs/*` in .gitignore):
+it would never be committed. Exit codes: 0 ok, 1 problems found (check), a rejected entry or an
+ignored file (the entry is written), 2 usage error.
 """
 import argparse
 import datetime
+import hashlib
 import json
 import re
 import subprocess
@@ -68,26 +92,31 @@ import sys
 from pathlib import Path
 
 REGISTER = Path("docs") / "quality" / "register.jsonl"
-ATTRIBUTES = "register.jsonl merge=union\n"
+QUESTIONS = REGISTER.with_name("questions.jsonl")
+ATTRIBUTES = ("register.jsonl merge=union", "questions.jsonl merge=union")
 PRIORITY = {"F": "P1", "R-reachable": "P1", "R-latent": "P2", "W": "P3", "W-test": "P3", "S": "P3"}
 NOT_ENTRIES = {"FP": "a false positive is no entry: write its reason and reference (decision, ADR) in the gate summary",
                "Q": "an open question is no entry: ask the owner (gate summary 'Questions:')"}
 KEY = re.compile(r"^[a-z0-9]+(?:-[a-z0-9]+)*$")
+NEW_KEY = re.compile(r"^[a-z]+(?:-[a-z]+)*$")  # new keys: no digits (secret scanners read "key": "a11y-…" as a token)
 AT = re.compile(r"^(?P<path>[^\s:][^:]*):(?P<line>\d+)(?:-\d+)?$")
 STATUS = re.compile(r"^(open|planned: phase \S+|fixed: [0-9a-f]{7,40}|dropped: \S.*)$")
+Q_STATUS = re.compile(r"^(open|answered: \S.*|dropped: \S.*)$")
+Q_FIELDS = ("id", "priority", "text", "seen", "status")
 DATE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
+Q_AT = re.compile(r"^[^\s:][^:]*(?::\d+(?:-\d+)?)?$")  # a question may name a whole file
 RANK = {"fixed": 3, "dropped": 2, "planned": 1, "open": 0}
 CAUSE_RULE = 3
 FIELDS = ("id", "key", "class", "priority", "at", "text", "seen", "status")
 
 
-def path_of(root):
-    return Path(root) / REGISTER
+def path_of(root, questions=False):
+    return Path(root) / (QUESTIONS if questions else REGISTER)
 
 
-def load(root):
+def load(root, questions=False):
     """(entries, problems) — entries in file order; a line that is no JSON object is a problem, not an entry."""
-    f = path_of(root)
+    f = path_of(root, questions)
     if not f.is_file():
         return [], []
     entries, problems = [], []
@@ -166,6 +195,28 @@ def problems_of(entries):
     return out
 
 
+def question_problems(qs):
+    out = []
+    for q in qs:
+        i = q.get("id", "?")
+        missing = [k for k in Q_FIELDS if k not in q]
+        if missing:
+            out.append(f"{i}: missing {', '.join(missing)}")
+            continue
+        if q["priority"] not in ("P1", "P2", "P3"):
+            out.append(f"{i}: priority {q['priority']!r} is not P1, P2 or P3")
+        if not isinstance(q["text"], str) or not q["text"].strip():
+            out.append(f"{i}: empty question")
+        if not isinstance(q.get("at", []), list) or not all(isinstance(a, str) and Q_AT.match(a) for a in q.get("at", [])):
+            out.append(f"{i}: 'at' must be path or path:line")
+        if not isinstance(q["seen"], list) or not q["seen"] or not all(
+                isinstance(s, dict) and s.get("by") and DATE.match(str(s.get("date", ""))) for s in q["seen"]):
+            out.append(f"{i}: 'seen' needs [{{\"by\": \"phase N\", \"date\": \"YYYY-MM-DD\"}}, …]")
+        if not isinstance(q["status"], str) or not Q_STATUS.match(q["status"]):
+            out.append(f"{i}: status {q['status']!r} is not open | answered: <where> | dropped: <reason>")
+    return out
+
+
 def dupes(entries):
     """Notes, not problems: every reader merges an id's versions; `check --fix` and every write store the merge."""
     ids = {}
@@ -175,14 +226,34 @@ def dupes(entries):
             for i, n in ids.items() if n > 1]
 
 
-def save(root, entries):
-    f = path_of(root)
+def save(root, entries, questions=False):
+    f = path_of(root, questions)
     f.parent.mkdir(parents=True, exist_ok=True)
     attrs = f.parent / ".gitattributes"
-    if not attrs.is_file() or ATTRIBUTES.strip() not in attrs.read_text(encoding="utf-8"):
+    have = attrs.read_text(encoding="utf-8").splitlines() if attrs.is_file() else []
+    missing = [a for a in ATTRIBUTES if a not in have]
+    if missing:
         with attrs.open("a", encoding="utf-8") as fh:
-            fh.write(ATTRIBUTES)
+            fh.write("".join(a + "\n" for a in missing))
     f.write_text("".join(json.dumps(e, ensure_ascii=False) + "\n" for e in entries), encoding="utf-8")
+
+
+def ignored(root):
+    """'<source>:<line>:<pattern>' when git ignores an untracked register or questions file, else None."""
+    for rel in (REGISTER, QUESTIONS):
+        if not (Path(root) / rel).is_file():
+            continue
+        r = git(root, "check-ignore", "-v", str(rel))
+        if r is not None and r.returncode == 0 and r.stdout.strip():
+            return r.stdout.split("\t", 1)[0].strip()
+    return None
+
+
+def ignored_message(root):
+    rule = ignored(root)
+    return None if not rule else (
+        f"warning: {REGISTER.parent} is ignored by git ({rule}): the register is not versioned and lost with the "
+        f"worktree — un-ignore it (e.g. a line `!{REGISTER.parent}/` after that rule) and commit it")
 
 
 def origin_of(by):
@@ -190,10 +261,32 @@ def origin_of(by):
     return m.group(1) if m else re.sub(r"[^0-9A-Za-z.]+", "-", by.strip().lower()).strip("-") or "x"
 
 
-def next_id(entries, origin):
-    used = [int(m.group(1)) for e in entries
-            for m in [re.fullmatch(re.escape(origin) + r"-(\d+)", str(e.get("id", "")))] if m]
-    return f"{origin}-{max(used, default=0) + 1}"
+def own_phase_branch(root, phase):
+    """False when git shows that this branch is not phase <phase>'s: its phase file names another branch, or
+    without a phase file the branch name is not phase-<N>[-…]. Outside git: True (nothing to collide with)."""
+    r = git(root, "branch", "--show-current")
+    if r is None or r.returncode or not r.stdout.strip():
+        return r is None or r.returncode != 0
+    branch = r.stdout.strip()
+    pf = Path(root) / ".dev" / f"phase-{phase}.md"
+    if pf.is_file():
+        first = pf.read_text(encoding="utf-8", errors="replace").split("\n", 1)[0]
+        return first.strip() == f"Branch: {branch}"
+    return re.search(rf"(?:^|/)phase-{re.escape(phase)}(?:-|$)", branch) is not None
+
+
+def next_id(entries, origin, root=".", by="", content=""):
+    """'<phase>-<n>' for a phase reporting on its own branch (one branch per phase: n never collides); every
+    other origin '<origin>-<4+ hex of the finding>', so two branches never give two findings one id."""
+    if re.fullmatch(r"\s*phase\s+\S+\s*", by, re.I) and own_phase_branch(root, origin):
+        used = [int(m.group(1)) for e in entries
+                for m in [re.fullmatch(re.escape(origin) + r"-(\d+)", str(e.get("id", "")))] if m]
+        return f"{origin}-{max(used, default=0) + 1}"
+    digest, ids = hashlib.sha1(content.encode("utf-8")).hexdigest(), {str(e.get("id")) for e in entries}
+    for n in range(4, 41, 2):
+        if f"{origin}-{digest[:n]}" not in ids:
+            return f"{origin}-{digest[:n]}"
+    raise ValueError("no free id")
 
 
 def file_of(loc):
@@ -201,13 +294,17 @@ def file_of(loc):
     return m.group("path") if m else loc
 
 
-def add(root, cls, key, at, by, text, source=None, guard=None, date=None):
+def add(root, cls, key, at, by, text, source=None, guard=None, date=None, priority=None, branch=None):
     """Returns the output line; raises ValueError for an entry the register refuses."""
+    if cls == "Q":
+        return ask(root, key, at, by, text, source, date, priority)
     if cls in NOT_ENTRIES:
         raise ValueError(f"class {cls}: {NOT_ENTRIES[cls]}")
     if cls not in PRIORITY:
-        raise ValueError(f"unknown class {cls!r} (one of {', '.join(PRIORITY)}, or FP/Q outside the register)")
-    if not KEY.match(key):
+        raise ValueError(f"unknown class {cls!r} (one of {', '.join(PRIORITY)}, Q for an owner question, FP outside the register)")
+    if priority and priority != PRIORITY[cls]:
+        raise ValueError(f"--priority: a finding's priority comes from its class ({cls} is {PRIORITY[cls]})")
+    if not KEY.match(key or ""):
         raise ValueError(f"key {key!r}: kebab-case area-mechanism, e.g. form-a11y-wiring")
     bad = [a for a in at if not AT.match(a)]
     if not at or bad:
@@ -221,6 +318,9 @@ def add(root, cls, key, at, by, text, source=None, guard=None, date=None):
     if broken:
         raise ValueError("register unreadable: " + "; ".join(broken))
     entries = merge_dupes(entries)
+    if not NEW_KEY.match(key) and key not in {e.get("key") for e in entries}:
+        raise ValueError(f"key {key!r}: a new key takes letters only (accessibility, not a11y): secret scanners "
+                         f"read a key with digits as a token")
     files = {file_of(a) for a in at}
     for e in entries:
         if (e.get("key") == key and status_kind(e.get("status")) in ("open", "planned")
@@ -232,16 +332,62 @@ def add(root, cls, key, at, by, text, source=None, guard=None, date=None):
             return (f"repeat: {e['id']} (seen {len(e['seen'])}x) {e['priority']} {e['class']} {key} — "
                     f"{', '.join(e['at'])} [{e['status']}]") + cause_rule(entries, key)
     closed = [e["id"] for e in entries if e.get("key") == key and files & {file_of(a) for a in e.get("at", [])}]
-    e = {"id": next_id(entries, origin_of(by)), "key": key, "class": cls, "priority": PRIORITY[cls], "at": list(at),
+    e = {"id": next_id(entries, origin_of(by), root, by, "\n".join([key, *sorted(at), text.strip()])),
+         "key": key, "class": cls, "priority": PRIORITY[cls], "at": list(at),
          "text": text.strip(), "seen": [{"by": by, "date": date}], "status": "open"}
     if source:
         e["source"] = source
     if guard:
         e["guard"] = guard
+    if branch:
+        e["branch"] = branch
     entries.append(e)
     save(root, entries)
     hint = f" (closed before: {', '.join(closed)})" if closed else ""
     return f"new: {e['id']} {e['priority']} {cls} {key} — {', '.join(at)}{hint}" + cause_rule(entries, key)
+
+
+def ask(root, key, at, by, text, source=None, date=None, priority=None):
+    """An owner question (class Q) goes to questions.jsonl; the next Quality phase asks it."""
+    priority = priority or "P2"
+    if priority not in ("P1", "P2", "P3"):
+        raise ValueError("--priority: P1, P2 or P3 (how much the answer changes)")
+    if key and not KEY.match(key):
+        raise ValueError(f"key {key!r}: kebab-case")
+    bad = [a for a in at if not Q_AT.match(a)]
+    if bad:
+        raise ValueError(f"location {', '.join(bad)}: give path or path:line")
+    if not text.strip():
+        raise ValueError("empty question")
+    date = date or datetime.date.today().isoformat()
+    if not DATE.match(date):
+        raise ValueError("--date needs YYYY-MM-DD")
+    entries, broken = load(root, questions=True)
+    if broken:
+        raise ValueError("questions unreadable: " + "; ".join(broken))
+    entries = merge_dupes(entries)
+    norm = " ".join(text.split()).lower()
+    for e in entries:
+        if status_kind(e.get("status")) == "open" and " ".join(str(e.get("text", "")).split()).lower() == norm:
+            e.setdefault("at", [])
+            e["at"] += [a for a in at if a not in e["at"]]
+            if by not in {s.get("by") for s in e.get("seen", [])}:
+                e.setdefault("seen", []).append({"by": by, "date": date})
+            save(root, entries, questions=True)
+            return f"repeat: {e['id']} (asked for {len(e['seen'])}x) {e['priority']} — {e['text']}"
+    ident = next_id([dict(x, id=str(x.get("id"))[1:]) for x in entries], origin_of(by), root, by,
+                    "\n".join([key or "", *sorted(at), norm]))
+    e = {"id": "q" + ident, "priority": priority, "text": text.strip(), "seen": [{"by": by, "date": date}],
+         "status": "open"}
+    if key:
+        e["key"] = key
+    if at:
+        e["at"] = list(at)
+    if source:
+        e["source"] = source
+    entries.append(e)
+    save(root, entries, questions=True)
+    return f"question: {e['id']} {priority} — {e['text']}"
 
 
 def cause_rule(entries, key):
@@ -255,19 +401,36 @@ def cause_rule(entries, key):
             f"(commands.md, \"Quality and cause phases\")")
 
 
-def set_status(root, ident, status):
-    if not STATUS.match(status):
-        raise ValueError(f"status {status!r}: open | planned: phase N | fixed: <sha> | dropped: <reason>")
-    entries, broken = load(root)
-    if broken:
-        raise ValueError("register unreadable: " + "; ".join(broken))
-    entries = merge_dupes(entries)
-    for e in entries:
-        if e.get("id") == ident:
-            e["status"] = status
-            save(root, entries)
-            return f"{ident}: {status}"
+def set_status(root, ident, status=None, branch=None):
+    if status is None and branch is None:
+        raise ValueError("set needs --status or --branch")
+    for questions in (False, True):
+        entries, broken = load(root, questions)
+        if broken:
+            raise ValueError("register unreadable: " + "; ".join(broken))
+        entries = merge_dupes(entries)
+        for e in entries:
+            if e.get("id") != ident:
+                continue
+            if questions and (branch or not Q_STATUS.match(status)):
+                raise ValueError(f"question {ident}: --status open | answered: <where> (e.g. phase 31) | dropped: <reason>")
+            if not questions and status is not None and not STATUS.match(status):
+                raise ValueError(f"status {status!r}: open | planned: phase N | fixed: <sha> | dropped: <reason>")
+            if status is not None:
+                e["status"] = status
+            if branch:
+                e["branch"] = branch
+            save(root, entries, questions)
+            return f"{ident}: {e['status']}" + (f" (on {branch})" if branch else "")
     raise ValueError(f"no entry {ident}")
+
+
+def git(root, *args, stdin=None):
+    """`git -C root ARGS` (CompletedProcess), None when git cannot run."""
+    try:
+        return subprocess.run(["git", "-C", str(root), *args], capture_output=True, text=True, timeout=30, input=stdin)
+    except (OSError, subprocess.SubprocessError):
+        return None
 
 
 QUOTED = re.compile(r"`([^`\n]{3,})`")
@@ -290,44 +453,128 @@ def git_top(root):
     return Path(out.stdout.strip()) if out.returncode == 0 and out.stdout.strip() else None
 
 
+class Repo:
+    """Git lookups for verify; every method answers None/empty outside git."""
+
+    def __init__(self, root):
+        self.root = root
+        r = git(root, "rev-parse", "--show-prefix")
+        self.ok = r is not None and r.returncode == 0
+        self.prefix = r.stdout.strip() if self.ok else ""
+        self._refs = None
+
+    def out(self, *args):
+        r = git(self.root, *args) if self.ok else None
+        return r.stdout if r is not None and r.returncode == 0 else ""
+
+    def ref(self, branch):
+        for ref in (branch, f"origin/{branch}"):
+            if self.out("rev-parse", "--verify", "-q", f"{ref}^{{commit}}").strip():
+                return ref
+        return None
+
+    def show(self, ref, path):
+        r = git(self.root, "show", f"{ref}:{self.prefix}{path}") if self.ok else None
+        return r.stdout if r is not None and r.returncode == 0 else None
+
+    def renamed_to(self, path):
+        """The file's current name when HEAD's history renamed it (followed up to 5 times), else None."""
+        for _ in range(5):
+            c = self.out("log", "-1", "--format=%H", "--", path).strip()
+            new = None
+            for line in self.out("diff", "-M", "--name-status", "--relative", f"{c}^", c).splitlines() if c else []:
+                parts = line.split("\t")
+                if len(parts) == 3 and parts[0].startswith("R") and parts[1] == path:
+                    new = parts[2]
+            if not new:
+                return None
+            if (Path(self.root) / new).is_file():
+                return new
+            path = new
+        return None
+
+    def elsewhere(self, path):
+        """Branches whose tip has the file while HEAD's history never had it (code of a side branch)."""
+        if not self.ok or self.out("log", "-1", "--format=%H", "--", path).strip():
+            return []
+        if self._refs is None:
+            cur = self.out("branch", "--show-current").strip()
+            refs = self.out("for-each-ref", "--format=%(refname:short)", "refs/heads", "refs/remotes").split()
+            self._refs = [r for r in refs if r not in (cur, f"origin/{cur}", "origin") and not r.endswith("/HEAD")]
+        if not self._refs:
+            return []
+        r = git(self.root, "cat-file", "--batch-check", stdin="".join(f"{x}:{self.prefix}{path}\n" for x in self._refs))
+        hits = [x for x, line in zip(self._refs, (r.stdout if r else "").splitlines()) if not line.endswith("missing")]
+        return sorted({x.split("/", 1)[1] if x.startswith("origin/") else x for x in hits})
+
+
 def verify(root, apply=False):
     """Output lines: what still stands in the code for each open and planned entry."""
     entries, broken = load(root)
     if broken:
         raise ValueError("register unreadable: " + "; ".join(broken))
     entries = merge_dupes(entries)
-    lines, gone, check, kept = [], 0, 0, 0
+    repo, n, lines = Repo(root), dict.fromkeys(("gone", "moved", "elsewhere", "check", "kept"), 0), []
+    changed = False
     for e in entries:
         if status_kind(e.get("status")) not in ("open", "planned"):
             continue
-        files = {}
-        for loc in e.get("at", []):
-            files.setdefault(file_of(loc), resolve(root, file_of(loc)))
-        if not any(files.values()):
-            gone += 1
+        ident, key, branch = e.get("id"), e.get("key"), e.get("branch")
+        names = list(dict.fromkeys(file_of(loc) for loc in e.get("at", [])))
+        on = ""
+        if branch:
+            ref = repo.ref(branch)
+            if not ref:
+                n["check"] += 1
+                lines.append(f"check: {ident} {key} — branch {branch} not found (set {ident} --branch <branch>)")
+                continue
+            texts, on = {f: repo.show(ref, f) for f in names}, f" (on {branch})"
+        else:
+            texts = {f: (lambda p: p.read_text(encoding="utf-8", errors="replace") if p else None)(resolve(root, f))
+                     for f in names}
+            moved = {f: repo.renamed_to(f) for f, t in texts.items() if t is None}
+            moved = {f: m for f, m in moved.items() if m}
+            if moved:
+                n["moved"] += 1
+                lines.append(f"moved: {ident} {key} — " + ", ".join(f"{f} → {m}" for f, m in moved.items())
+                             + (" → location updated" if apply else " (--apply updates the location)"))
+                if apply:
+                    e["at"] = [moved.get(file_of(a), file_of(a)) + a[len(file_of(a)):] for a in e["at"]]
+                    changed = True
+                continue
+            if not any(t is not None for t in texts.values()):
+                where = sorted({b for f in names for b in repo.elsewhere(f)})
+                if where:
+                    n["elsewhere"] += 1
+                    lines.append(f"elsewhere: {ident} {key} — {', '.join(names)} only on {', '.join(where[:3])} "
+                                 f"(set {ident} --branch <branch> to check it there)")
+                    continue
+        if not any(t is not None for t in texts.values()):
+            n["gone"] += 1
             if apply:
                 e["status"] = "dropped: code removed"
-            lines.append(f"gone: {e.get('id')} {e.get('key')} — {', '.join(files)} no longer exist"
+                changed = True
+            lines.append(f"gone: {ident} {key} — {', '.join(names)} no longer exist{on}"
                          + (" → dropped: code removed" if apply else " (--apply sets dropped: code removed)"))
             continue
-        texts = {f: p.read_text(encoding="utf-8", errors="replace") for f, p in files.items() if p}
-        why = [f"{f} missing" for f, p in files.items() if not p]
+        why = [f"{f} missing" for f, t in texts.items() if t is None]
         for loc in e.get("at", []):
-            m = AT.match(loc)
-            f = file_of(loc)
-            if m and f in texts and int(m.group("line")) > len(texts[f].splitlines()):
+            m, f = AT.match(loc), file_of(loc)
+            if m and texts.get(f) is not None and int(m.group("line")) > len(texts[f].splitlines()):
                 why.append(f"{f} has {len(texts[f].splitlines())} lines, not {m.group('line')}")
         quoted = QUOTED.findall(str(e.get("text", "")))
-        if quoted and not any(q in t for q in quoted for t in texts.values()):
-            why.append(f"quoted {', '.join('`' + q + '`' for q in quoted)} no longer in {', '.join(texts)}")
+        present = {f: t for f, t in texts.items() if t is not None}
+        if quoted and not any(q in t for q in quoted for t in present.values()):
+            why.append(f"quoted {', '.join('`' + q + '`' for q in quoted)} no longer in {', '.join(present)}")
         if why:
-            check += 1
-            lines.append(f"check: {e.get('id')} {e.get('key')} — {'; '.join(why)}")
+            n["check"] += 1
+            lines.append(f"check: {ident} {key} — {'; '.join(why)}{on}")
         else:
-            kept += 1
-    if apply and gone:
+            n["kept"] += 1
+    if apply and changed:
         save(root, entries)
-    lines.append(f"verify: {gone + check + kept} checked — {gone} gone, {check} to check, {kept} still in the code")
+    lines.append(f"verify: {sum(n.values())} checked — {n['gone']} gone, {n['moved']} moved, {n['elsewhere']} elsewhere, "
+                 f"{n['check']} to check, {n['kept']} still in the code")
     return lines
 
 
@@ -351,16 +598,19 @@ def main(argv=None):
     sub = p.add_subparsers(dest="cmd", required=True)
     a = sub.add_parser("add", help="record a finding (dedupes by key + file)")
     a.add_argument("--class", dest="cls", required=True)
-    a.add_argument("--key", required=True)
-    a.add_argument("--at", action="append", required=True, help="path:line, repeat for every location")
+    a.add_argument("--key", help="cause key (required but for Q)")
+    a.add_argument("--at", action="append", help="path:line, repeat for every location (required but for Q)")
     a.add_argument("--by", required=True, help='who reports it: "phase 14", "check 2026-12-05", "milestone 3"')
     a.add_argument("--text", required=True)
     a.add_argument("--source")
     a.add_argument("--guard")
     a.add_argument("--date")
-    s = sub.add_parser("set", help="change an entry's status")
+    a.add_argument("--priority", help="Q only: P1, P2 (default) or P3")
+    a.add_argument("--branch", help="the code lives only on this branch (verify checks it there)")
+    s = sub.add_parser("set", help="change an entry's status or branch")
     s.add_argument("id")
-    s.add_argument("--status", required=True)
+    s.add_argument("--status")
+    s.add_argument("--branch")
     ls = sub.add_parser("list", help="open and planned entries, P1 first")
     ls.add_argument("--all", action="store_true", help="also fixed and dropped")
     ls.add_argument("--priority")
@@ -370,18 +620,21 @@ def main(argv=None):
     ls.add_argument("--group", choices=["key"])
     ls.add_argument("--count", action="store_true")
     ls.add_argument("--json", action="store_true")
+    ls.add_argument("--questions", action="store_true", help="the owner's open questions instead, P1 first")
     c = sub.add_parser("check", help="validate the register")
     c.add_argument("--fix", action="store_true", help="merge entries that share an id")
     v = sub.add_parser("verify", help="check open and planned entries against the code (Milestone End)")
     v.add_argument("--apply", action="store_true", help="set entries whose files are all gone to dropped: code removed")
     args = p.parse_args(argv)
     try:
-        if args.cmd == "add":
-            print(add(args.root, args.cls, args.key, args.at, args.by, args.text, args.source, args.guard, args.date))
-            return 0
-        if args.cmd == "set":
-            print(set_status(args.root, args.id, args.status))
-            return 0
+        if args.cmd in ("add", "set"):
+            print(add(args.root, args.cls, args.key, args.at or [], args.by, args.text, args.source, args.guard,
+                      args.date, args.priority, args.branch) if args.cmd == "add"
+                  else set_status(args.root, args.id, args.status, args.branch))
+            warn = ignored_message(args.root)
+            if warn:
+                print(warn, file=sys.stderr)
+            return 1 if warn else 0
         if args.cmd == "verify":
             print("\n".join(verify(args.root, args.apply)))
             return 0
@@ -390,16 +643,35 @@ def main(argv=None):
         return 1
     entries, broken = load(args.root)
     if args.cmd == "check":
-        if args.fix and not broken:
-            entries = merge_dupes(entries)
-            if path_of(args.root).is_file():
-                save(args.root, entries)
-        problems = broken + problems_of(entries)
-        for line in problems + dupes(entries):
+        qs, qbroken = load(args.root, questions=True)
+        if args.fix:
+            for q, es, bad in ((False, entries, broken), (True, qs, qbroken)):
+                if not bad and path_of(args.root, q).is_file():
+                    save(args.root, merge_dupes(es), q)
+            entries, qs = (merge_dupes(entries) if not broken else entries), (merge_dupes(qs) if not qbroken else qs)
+        warn = ignored_message(args.root)
+        problems = broken + problems_of(entries) + [f"questions {p}" for p in qbroken] + question_problems(qs)
+        problems += [warn] if warn else []
+        for line in problems + dupes(entries) + dupes(qs):
             print(line)
         if not problems:
             print(f"register ok: {len(merge_dupes(entries))} entries" if entries else "register ok: no entries")
+            if path_of(args.root, True).is_file():
+                print(f"questions ok: {len(merge_dupes(qs))}")
         return 1 if problems else 0
+    if args.questions:
+        qs, _ = load(args.root, questions=True)
+        rows = sorted((q for q in merge_dupes(qs) if args.all or status_kind(q.get("status")) == "open"),
+                      key=lambda q: (str(q.get("priority", "P9")), -len(q.get("seen", [])), str(q.get("id"))))
+        if args.count:
+            print(len(rows))
+        elif args.json:
+            print(json.dumps(rows, ensure_ascii=False, indent=1))
+        else:
+            for q in rows:
+                at = f" {', '.join(q['at'])}" if q.get("at") else ""
+                print(f"{q.get('priority')} {q.get('id')} x{len(q.get('seen', []))}{at} — {q.get('text')} [{q.get('status')}]")
+        return 0
     rows = select(entries, args.all, args.priority, args.cls, args.key, args.file)
     if args.count:
         print(len(rows))

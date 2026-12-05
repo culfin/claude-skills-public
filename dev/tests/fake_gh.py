@@ -18,6 +18,11 @@ base_workflows (same, served for ref=<base sha> instead of workflows when presen
 contents/.github/workflows[/name] as the REST contents JSON, base64 content), workflow_dir (raw directory
 entries served instead of the workflows listing).
 runs_seq (workflow runs of the merge commit per query, last repeats), run_list (`run list`).
+repo (repository settings served by repos/O/R, default all three merge methods allowed; null = HTTP 500): a
+merge with a method it forbids is answered 405 (repo_hidden: served without the fields, still enforced) "<Method> are not allowed on this repository."; merge_noop
+(the merge answers 200 {"merged": false} and merges nothing); mergeable_seq (mergeable_state per pulls query,
+last repeats; default mergeable_state); update_status (HTTP status for pulls/7/update-branch, default 202;
+logs "UPDATED <expected_head_sha>"). pulls/7 reports "merged": true once a merge succeeded.
 Successful merges log a line "MERGED <sha>".
 """
 import json
@@ -127,10 +132,30 @@ path, _, query = path.partition("?")
 q = dict(p.split("=") for p in query.split("&") if p)
 page, per = int(q.get("page", 1)), int(q.get("per_page", 30))
 
-if re.fullmatch(r"repos/[^/]+/[^/]+/pulls/7", path):
+if re.fullmatch(r"repos/[^/]+/[^/]+", path):
+    if "repo" in st and st["repo"] is None:
+        emit(500, message="boom")
+    if st.get("repo_hidden"):  # a token that may merge but not see the settings: the fields are missing
+        emit(200, {"name": "origin"})
+    emit(200, st.get("repo", {"allow_squash_merge": True, "allow_merge_commit": True, "allow_rebase_merge": True}))
+elif re.fullmatch(r"repos/[^/]+/[^/]+/pulls/7", path):
     emit(200, {"head": {"sha": pop("head_seq")}, "base": {"ref": pop("base_seq") if "base_seq" in st else st.get("base", "main"), "sha": pop("base_sha_seq") if "base_sha_seq" in st else BASE_SHA},
-               "mergeable_state": st.get("mergeable_state", "clean")})
+               "mergeable_state": pop("mergeable_seq") if "mergeable_seq" in st else st.get("mergeable_state", "clean"),
+               "merged": bool(st.get("merged"))})
+elif re.fullmatch(r"repos/[^/]+/[^/]+/pulls/7/update-branch", path):
+    status = st.get("update_status", 202)
+    if status >= 400:
+        emit(status, message=st.get("update_msg", "expected head sha didn't match current head ref."))
+    with open(os.environ["FAKE_GH_LOG"], "a") as f:
+        f.write(f"UPDATED {fields.get('expected_head_sha')}\n")
+    emit(202, {"message": "Updating pull request branch."})
 elif re.fullmatch(r"repos/[^/]+/[^/]+/pulls/7/merge", path):
+    method = fields.get("merge_method", "merge")
+    allowed = st.get("repo") or {}
+    flag = {"squash": "allow_squash_merge", "merge": "allow_merge_commit", "rebase": "allow_rebase_merge"}[method]
+    if allowed.get(flag, True) is False:
+        emit(405, message={"squash": "Squash merges", "merge": "Merge commits", "rebase": "Rebase merges"}[method]
+             + " are not allowed on this repository.")
     if st.get("merge_409", 0) != 0:
         if st["merge_409"] > 0:
             st["merge_409"] -= 1
@@ -138,6 +163,10 @@ elif re.fullmatch(r"repos/[^/]+/[^/]+/pulls/7/merge", path):
         emit(409, message="Head branch was modified. Review and try the merge again.")
     if st.get("merge_status"):
         emit(st["merge_status"], message=st.get("merge_msg", "Pull Request is not mergeable"))
+    if st.get("merge_noop"):
+        emit(200, {"merged": False, "message": "Pull Request is not mergeable"})
+    st["merged"] = True
+    save()
     with open(os.environ["FAKE_GH_LOG"], "a") as f:
         f.write(f"MERGED {fields.get('sha')}\n")
     emit(200, {"merged": True, "sha": fields.get("sha")})
