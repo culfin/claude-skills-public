@@ -72,13 +72,12 @@ commits are. After each round, a scoped re-review:
 task's acceptance criteria verbatim: a fix that weakens one (a looser value, a dropped case) is a finding.
 **Still open after round 5 — rule, don't stall:** stop dispatching for it and rule on each open
 finding, spec first: ledger `Task <N>: parked — <finding> — Ruling: <decision> — <why> — <cost if
-wrong>`, and copy the finding to the phase file's `## Minor (deferred)` (the gate's Step A sees that
-code again); the task then merges as `complete`. A ruling a later task builds on goes into that task's dispatch. Then the run goes on;
+wrong>` (the gate's Step A sees that code again; Step B triages the finding); the task then merges as `complete`. A ruling a later task builds on goes into that task's dispatch. Then the run goes on;
 it halts only when every way forward would be a guess, or for "Halt on Irreversible Actions". An implementer or
 reviewer naming a weakness of the task's own tests (one that cannot fail, tests a parameter instead
 of the default) starts a fix round — never `minor`. No RED evidence (new tests failing first) in a
 behavior-changing task's report → run them on its BASE in a temporary worktree; green there
-starts one too. Minor findings go to the ledger as `Task <N>: minor (deferred): …` and to the phase file's `## Minor (deferred)`. Never fix findings in the main session: that skips review.
+starts one too. Minor findings go to the ledger as `Task <N>: minor (deferred): …`; gate Step B triages them. Never fix findings in the main session: that skips review.
 
 **Merge after the wave,** once every task in it is reviewed clean or parked: bring the task branches into the
 phase branch one by one in plan order (`git merge --no-ff <task branch>`, or cherry-pick its commits)

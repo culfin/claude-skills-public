@@ -28,11 +28,11 @@ All phases `[x]` or `[—]`; it starts on its own after the last phase (`SKILL.m
    - **Bug hunt** (full mode) — the whole milestone scope, all 7 lenses.
    - **Performance review** (full mode) — the milestone's changes.
    - **Security review** (full mode) — the whole milestone scope (cross-cutting risks).
-   - Critical findings: fix before proceeding. Non-critical: STATE.md Blockers & Risks.
+   - Critical findings: fix before proceeding. Non-critical: `gate.md` Step B triage, `--by "milestone <name>"`.
 3. **Mandatory: Dead-code scan** (`analyzers/dead-code.md`, quick mode), regardless of configuration.
    Show the findings; fix the safe ones (unused imports, unreferenced functions), ask before larger removals.
 4. Re-run typecheck + lint (`gate.md`, "Project Commands per Stack") after any fixes from steps 2–3.
-   STATE.md Blockers & Risks gets one line per phase (`- Phase N: K deferred — docs/gates/phase-N.md`);
+   STATE.md Blockers & Risks gets `- Quality register: P1 <n>, P2 <n>, P3 <n> open` (`quality-register.py list --count --priority`);
    copy a single item only if it is a risk.
 5. **Archive:** tell the
    user, run `python3 "$DEV_DIR/scripts/state-check.py" archive "<milestone heading>"` (moves the

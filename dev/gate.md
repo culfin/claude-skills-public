@@ -131,7 +131,8 @@ or the analyzer file: this paragraph suffices. The
 prompt names both by absolute path (`$DEV_DIR/analyzers/…`) for the subagent to read, then gives the
 mode (`phase`; `fix` = Step B's fix diff only; `full`), the file list and, for `phase`/`fix`, the diff
 as a file, untracked files included (`git ls-files --others --exclude-standard`), the requirement,
-`$TECH_STACKS`, the page kind (`landing` or app UI) and its model (`models.md`). Ask for refutation;
+`$TECH_STACKS`, the page kind (`landing` or app UI), the settled decisions (the phase's `Decisions:`,
+do-not-propose-again ADRs, the threat model; verbatim or by path — a finding against one is FP) and its model (`models.md`). Ask for refutation;
 never hand over why the change is right. Its `Result:` line is the item's evidence; a
 finding without file:line, quoted line and failing input is an open question, not a finding. Spec
 checker and Second opinion too.
@@ -143,7 +144,7 @@ none), run in the background:
 `--prompt`: the Claude item's prompt; `--input`: its diff file plus
 untracked files the prompt names. Exit 0 → its findings count like any analyzer's, but a critical one
 only Codex raised is critical only if it breaks a criterion's or a hard project rule's wording, crashes
-or loses data; else a note: no question, no round. Evidence: its `Result:` line, `codex`, `@…`. On a Codex host or exit 3, a fresh Claude subagent gives it (same prompt, input, Codex's rule; evidence `substitute: <reason | fallback line>`, `@…`); none could run → `skipped: <reason>`. The Claude item runs regardless. Phase file `Builder: codex` → no `codex diff` item.
+or loses data; else a note: no question, no round. Evidence: its `Result:` line, `codex`, `@…`. On a Codex host a fresh Claude subagent gives it (same prompt, input, Codex's rule; evidence `substitute: <reason>`, `@…`); none could run → `skipped: <reason>`. Exit 3 → `skipped: codex failed — <fallback line>`, never a substitute. The Claude item runs regardless. Phase file `Builder: codex` → no `codex diff` item.
 
 **Spec checker** — gets the diff and the requirement (`@spec:`, untagged `D-NN` count as criteria; else the phase file's acceptance
 criteria, else the ROADMAP.md phase description; none → item closed as "no spec"). It numbers
@@ -172,11 +173,19 @@ same analyzer file, or an equivalent tool), never the implementer on its own cha
 ## Step B — Fix
 
 - **Only (d) findings with their proven patches:** apply them (`git apply`), run those tests, commit, tick `Fix review — test patches only` with that run; no fix dispatch or other review.
+- **First triage every non-critical finding** (ledger `minor`/`parked` lines too): `F` a defect users meet
+  (wrong result, broken page or URL, wrong display, crash, barrier); `R-reachable` a security, data,
+  calculation or noticeable performance risk on a real path, `R-latent` only in theory or behind another
+  guard; `W` maintainability (`W-test` a test gap); `S` style; `FP` a misreading or against a decision,
+  ADR or the threat model; `Q` for the owner. **`F` in a changed file or against a criterion is critical.**
+  FP → `Not findings:` with reason and reference; Q → `Questions:`, asked at the next halt or in `DONE`.
+  The rest, one entry per cause however small: `python3 "$DEV_DIR/scripts/quality-register.py" add --class
+  <c> --key <area-mechanism> --at <file:line>… --by "phase <N>" --source <analyzer> --text "<finding>"`
+  (S: `--guard <check>` if one could enforce it); it counts repeats. Hand-overs → `## Traps`.
 - **Critical findings, all of them, go to one foreground fix dispatch** (model per `models.md`) with the Spec
   checker's test patches — one agent sees how fixes interact; it follows `receiving-code-review`.
   Lowering the floor (skipping a test, loosening a check) is not a fix. When the cause of a finding
   or red run is unclear, the fix agent follows `superpowers:systematic-debugging`.
-- **Non-critical findings** go to the phase file's `## Minor (deferred)`; the phase continues.
 - **Fix review** — afterwards, rerun only the analyses that had a critical finding, with the
   requirement (a weakened criterion is critical), only on the fix diff against the wave's `@state`, untracked files included:
   `git diff <@state of the wave> $(python3 "$DEV_DIR/scripts/check-evidence.py" id)` (two trees, so
@@ -192,7 +201,7 @@ same analyzer file, or an equivalent tool), never the implementer on its own cha
 ## Step C — Similar-bugs
 
 Only if Step B fixed a defect, or `@type: refactor` moved code: `analyzers/similar-bugs.md` with the list of fixes (file, defect, fix) or of the moves as
-input, whole codebase. A confirmed twin goes back through Step B; complex ones go to `## Minor (deferred)`.
+input, whole codebase. A confirmed twin goes back through Step B; complex ones: one register entry per pattern.
 
 ## Step D — Verify
 
@@ -222,6 +231,8 @@ Permanent, in `docs/gates/phase-<N>.md` before the gate commit:
 - Criteria: <C1 met (<test>); C2 untested → test added; …>; effect probe: <C2 red | none>
 - Criticals: <finder — what; finder — what (Codex alone, Step D too) | none>
 - Skipped checks: <none | check — reason, one per skipped item>
+- Register: <n new, m repeats — ids | none>; Not findings: <finder — what — reason, reference | none>
+- Questions: <none | question for the owner>
 - Known pre-existing failures: <none | test, evidence it fails on the base, follow-up>
 ```
 
@@ -234,7 +245,7 @@ items: only the Fix review). It checks consistency, not truth — reading the ev
 **Gate commit** — once every other item is `[x]`, before any post-phase skill:
 `chore: quality gate — Phase N <name> [gate-pass]`.
 - First `git branch --show-current` and `git status --porcelain`. Wrong branch → stop and ask.
-- Stage the phase's paths explicitly, `.dev/phase-<N>.md` and `docs/gates/phase-<N>.md` included,
+- Stage the phase's paths explicitly, `.dev/phase-<N>.md`, `docs/gates/phase-<N>.md` and `docs/quality/` included,
   never `git add -A` or `git add .`. Changes to files the phase did not touch (a parallel session, tools rewriting files) stay out; unclear → ask.
 - Push and `ci-watch.sh` (`ci.md`): a phase's gate commit goes out with its completion commit.
 

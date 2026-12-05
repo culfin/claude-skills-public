@@ -575,7 +575,7 @@ def inside(path, root):
 PHASE_RX = re.compile(r"(?:(.+)/)?\.dev/phase-[^/]+\.md")
 CHECK_RX = re.compile(r"(?:(.+)/)?docs/gates/check-[^/]+\.md")
 GATE_RX = re.compile(r"(?:(.+)/)?docs/gates/phase-[^/]+\.md")
-BOOK_RX = re.compile(r"(?:.+/)?(?:ROADMAP\.md|\.dev/phase-[^/]+\.md|\.dev/\.gitkeep|docs/gates/.+)")
+BOOK_RX = re.compile(r"(?:.+/)?(?:ROADMAP\.md|\.dev/phase-[^/]+\.md|\.dev/\.gitkeep|docs/gates/.+|docs/quality/.+)")
 
 
 def merge_base(git, pr, sha, base_ref):

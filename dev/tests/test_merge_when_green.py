@@ -992,6 +992,15 @@ def test_milestone_end_line_in_state_md_is_bookkeeping(tmp_path):
     assert r.returncode == 0, r.stdout + r.stderr
 
 
+def test_quality_register_after_gate_is_bookkeeping(tmp_path):
+    # Milestone End or a later triage writes docs/quality/ after the phase's gate: no code change.
+    reg = ("roadmap: milestone end", {"docs/quality/register.jsonl": '{"id": "1-1"}\n',
+                                      "docs/quality/.gitattributes": "register.jsonl merge=union\n"})
+    r, log, _ = run_hist(tmp_path, [GATE, DONE, reg])
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert merged(log)
+
+
 def test_finished_phase_under_roadmap_prefix_is_checked(tmp_path):
     fix = ("fix: review finding", {"src/code": "v2"})
     r, log, _ = run_hist(tmp_path, [GATE, DONE, fix], prefix="apps/web")
