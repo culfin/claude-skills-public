@@ -4,7 +4,8 @@ The interview replaces only the conversation of `superpowers:brainstorming`; siz
 
 ## Procedure
 
-1. **Read what exists:** ADRs under `docs/adr/`, existing specs from the Roadmap, the milestone goal,
+1. **Read what exists:** ADRs under `docs/adr/`, existing specs from the Roadmap, the milestone goal, a `Cause:` phase's entries
+   (`quality-register.py list --key <key>`),
    the phase file's `## Interview`. Whatever is decided there is not asked again; an interrupted
    interview resumes at its recorded frontier.
 2. **Gather facts yourself.** Anything that code, configuration or documentation can answer is

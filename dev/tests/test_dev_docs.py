@@ -791,15 +791,16 @@ class DevDocsTests(unittest.TestCase):
         # Owner-approved 23.11.2026. RED (3-day sample, ~150 gates): 5–20 review subagents per gate, up to 7 fix
         # rounds (rounds that "do not count" outran the backstop of 6), and deferred notes became roadmap
         # milestones (15 of 46 in one roadmap). gate-slim.md: one spec reviewer, path-triggered specialists,
-        # at most 2 fix rounds, out-of-spec findings as `followup` issues.
+        # at most 2 fix rounds, out-of-spec findings as `followup` issues (register since v4.32.0).
         slim = " ".join(text("gate-slim.md").split())
         # Owner 23.11.2026: the one reviewer is Claude Code's built-in /code-review at level high.
         for s in ("`defaults.gate: slim`", "<!-- gate: slim", "--slim", "exactly one",
                   "`/code-review`", "args `high <phase base>...HEAD", "acceptance criteria", "correctness gaps only",
                   "`+ <trigger>: <why> → <item>`", "Similar-bugs scan", "**At most 2 fix rounds.**",
-                  "no third round", "round <k>:", "Every round counts", "scripts/followup-issue.py\" --severity",
-                  "<low|medium|high>", "dedupes against open `followup` issues",
-                  "never a ROADMAP.md milestone or phase", "Follow-ups:", "Open:"):
+                  "no third round", "round <k>:", "Every round counts",
+                  "never a ROADMAP.md milestone or phase", "Open:",
+                  # v4.32.0: out-of-spec findings go to the register (Step B triage), no longer `followup` issues.
+                  "except Step B's triage", "`quality-register.py add`", "`cause rule:` → the cause phase"):
             self.assertIn(s, slim)
         hot = ("SKILL.md", "gate.md", "execution.md", "state.md", "models.md")
         for f in [p for p in DEV.rglob("*.md") if "tests" not in p.parts]:
@@ -874,6 +875,29 @@ class DevDocsTests(unittest.TestCase):
         self.assertIn("`## Traps` (older: `## Minor (deferred)`)", skill)
         self.assertIn("`- Quality register: P1 <n>, P2 <n>, P3 <n> open`", " ".join(text("commands.md").split()))
         self.assertTrue((DEV / "scripts" / "quality-register.py").exists())
+
+    def test_planning_from_the_register(self):
+        # Owner 05.12.2026, package 2 of the register rebuild: D1 "precedence, no stop" (P1 before features),
+        # D2 one quality phase per milestone plus a cause phase once a cause shows up three times, milestones
+        # with a goal, a definition of done and about six phases; no rework milestones.
+        skill = " ".join(text("SKILL.md").split())
+        for needle in ("**P1 first:** the register has `[open]` P1 entries", "`/dev next <N>`: N still runs",
+                       "`Cause:` is architectural", "Register entries `planned: phase <N>` → `set` each `fixed: <sha>`",
+                       "`, P1 open: <n>`", "Register: P1 <n> open", "goals (`Goal:`, `Done when:`)"):
+            self.assertIn(needle, skill)
+        self.assertIn("`cause rule:` → the cause phase", " ".join(text("gate.md").split()))
+        cmd = " ".join(text("commands.md").split())
+        for needle in ("## Quality and cause phases", "never one phase per entry or spelling",
+                       "Milestone End plans it as the next milestone's first phase", "Features follow, no halt.",
+                       "a key's open entries reported 3 times: 3 entries, or fewer reported more often",
+                       "a key marked `[cause rule]` gets its cause phase right after it", "the guard red on the old code, green now",
+                       "`quality-register.py verify --apply`", "never a follow-up or rework milestone",
+                       "the **retrospective**: goal reached?", "next goal — one sentence for the next milestone",
+                       "`Goal:` (one sentence: what users can do after it), `Done when:` (checkable) and at most ~6 phases",
+                       "Milestones written before keep their form", "`Register: P1 <n> open`"):
+            self.assertIn(needle, cmd)
+        self.assertIn("`Done when:` (checkable", text("roadmap-creation.md"))
+        self.assertIn("a `Cause:` phase's entries (`quality-register.py list --key <key>`)", " ".join(text("befragung.md").split()))
 
     def test_word_budget(self):
         # Keep /dev lean: hot path read on every phase (models.md included since v4), whole skill not above v2.

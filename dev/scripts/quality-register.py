@@ -7,6 +7,7 @@
     quality-register.py list [--all] [--priority P1] [--class C] [--key K] [--file PATH]
                              [--group key] [--count] [--json]
     quality-register.py check [--fix]
+    quality-register.py verify [--apply]
 
 The register is `docs/quality/register.jsonl` next to ROADMAP.md (`--root`, default: the working
 directory), one object per line. It replaces the phase file's `## Minor (deferred)` for code findings
@@ -45,14 +46,24 @@ Entry fields:
 
 `add` dedupes: an open or planned entry with the same key and a location in the same file is the same
 finding — new locations join its `at`, the reporting phase joins `seen` (once per phase), no new entry.
-It prints `new: <id> …` or `repeat: <id> (seen <n>x) …`. `list` shows open and planned entries, P1
-first; `--group key` counts open entries per cause key, most first (the cause rule of milestone
-planning reads it). Exit codes: 0 ok, 1 problems found (check) or a rejected entry, 2 usage error.
+It prints `new: <id> …` or `repeat: <id> (seen <n>x) …`, then `cause rule: …` once the key's open
+entries were reported 3 times in all (3 entries, or fewer reported more often): plan one cause phase
+for the key instead of a fix per entry (commands.md, "Quality and cause phases"). `list` shows open and planned entries, P1
+first; `--group key` counts them per cause key, most first, and marks the keys the cause rule hits.
+
+`verify` (Milestone End, before the quality phase is planned) checks every open and planned entry
+against the code: no file of its `at` exists any more → `gone:` (`--apply` sets `dropped: code
+removed`); a line past the file's end, or none of the `code` the text quotes still in its files →
+`check:` — read the code, then `set` it `fixed: <sha>` or leave it. Paths are relative to --root or,
+failing that, to the git top level.
+
+Exit codes: 0 ok, 1 problems found (check) or a rejected entry, 2 usage error.
 """
 import argparse
 import datetime
 import json
 import re
+import subprocess
 import sys
 from pathlib import Path
 
@@ -66,6 +77,7 @@ AT = re.compile(r"^(?P<path>[^\s:][^:]*):(?P<line>\d+)(?:-\d+)?$")
 STATUS = re.compile(r"^(open|planned: phase \S+|fixed: [0-9a-f]{7,40}|dropped: \S.*)$")
 DATE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 RANK = {"fixed": 3, "dropped": 2, "planned": 1, "open": 0}
+CAUSE_RULE = 3
 FIELDS = ("id", "key", "class", "priority", "at", "text", "seen", "status")
 
 
@@ -218,7 +230,7 @@ def add(root, cls, key, at, by, text, source=None, guard=None, date=None):
                 e.setdefault("seen", []).append({"by": by, "date": date})
             save(root, entries)
             return (f"repeat: {e['id']} (seen {len(e['seen'])}x) {e['priority']} {e['class']} {key} — "
-                    f"{', '.join(e['at'])} [{e['status']}]")
+                    f"{', '.join(e['at'])} [{e['status']}]") + cause_rule(entries, key)
     closed = [e["id"] for e in entries if e.get("key") == key and files & {file_of(a) for a in e.get("at", [])}]
     e = {"id": next_id(entries, origin_of(by)), "key": key, "class": cls, "priority": PRIORITY[cls], "at": list(at),
          "text": text.strip(), "seen": [{"by": by, "date": date}], "status": "open"}
@@ -229,7 +241,18 @@ def add(root, cls, key, at, by, text, source=None, guard=None, date=None):
     entries.append(e)
     save(root, entries)
     hint = f" (closed before: {', '.join(closed)})" if closed else ""
-    return f"new: {e['id']} {e['priority']} {cls} {key} — {', '.join(at)}{hint}"
+    return f"new: {e['id']} {e['priority']} {cls} {key} — {', '.join(at)}{hint}" + cause_rule(entries, key)
+
+
+def cause_rule(entries, key):
+    """The cause-rule line for `key`, or '': its open entries were reported CAUSE_RULE times in all."""
+    opened = [e for e in entries if e.get("key") == key and status_kind(e.get("status")) == "open"]
+    reports = sum(len(e.get("seen", [])) for e in opened)
+    if reports < CAUSE_RULE:
+        return ""
+    return (f"\ncause rule: {key} reported {reports}x ({', '.join(str(e.get('id')) for e in opened)}) — plan one "
+            f"cause phase for the key (fix the cause, add a guard, close every entry), no phase per entry "
+            f"(commands.md, \"Quality and cause phases\")")
 
 
 def set_status(root, ident, status):
@@ -245,6 +268,67 @@ def set_status(root, ident, status):
             save(root, entries)
             return f"{ident}: {status}"
     raise ValueError(f"no entry {ident}")
+
+
+QUOTED = re.compile(r"`([^`\n]{3,})`")
+
+
+def resolve(root, path):
+    """The file a register path names: relative to root, else to the git top level; None if neither exists."""
+    for base in (Path(root), git_top(root)):
+        if base and (base / path).is_file():
+            return base / path
+    return None
+
+
+def git_top(root):
+    try:
+        out = subprocess.run(["git", "-C", str(root), "rev-parse", "--show-toplevel"], capture_output=True,
+                             text=True, timeout=10)
+    except (OSError, subprocess.SubprocessError):
+        return None
+    return Path(out.stdout.strip()) if out.returncode == 0 and out.stdout.strip() else None
+
+
+def verify(root, apply=False):
+    """Output lines: what still stands in the code for each open and planned entry."""
+    entries, broken = load(root)
+    if broken:
+        raise ValueError("register unreadable: " + "; ".join(broken))
+    entries = merge_dupes(entries)
+    lines, gone, check, kept = [], 0, 0, 0
+    for e in entries:
+        if status_kind(e.get("status")) not in ("open", "planned"):
+            continue
+        files = {}
+        for loc in e.get("at", []):
+            files.setdefault(file_of(loc), resolve(root, file_of(loc)))
+        if not any(files.values()):
+            gone += 1
+            if apply:
+                e["status"] = "dropped: code removed"
+            lines.append(f"gone: {e.get('id')} {e.get('key')} — {', '.join(files)} no longer exist"
+                         + (" → dropped: code removed" if apply else " (--apply sets dropped: code removed)"))
+            continue
+        texts = {f: p.read_text(encoding="utf-8", errors="replace") for f, p in files.items() if p}
+        why = [f"{f} missing" for f, p in files.items() if not p]
+        for loc in e.get("at", []):
+            m = AT.match(loc)
+            f = file_of(loc)
+            if m and f in texts and int(m.group("line")) > len(texts[f].splitlines()):
+                why.append(f"{f} has {len(texts[f].splitlines())} lines, not {m.group('line')}")
+        quoted = QUOTED.findall(str(e.get("text", "")))
+        if quoted and not any(q in t for q in quoted for t in texts.values()):
+            why.append(f"quoted {', '.join('`' + q + '`' for q in quoted)} no longer in {', '.join(texts)}")
+        if why:
+            check += 1
+            lines.append(f"check: {e.get('id')} {e.get('key')} — {'; '.join(why)}")
+        else:
+            kept += 1
+    if apply and gone:
+        save(root, entries)
+    lines.append(f"verify: {gone + check + kept} checked — {gone} gone, {check} to check, {kept} still in the code")
+    return lines
 
 
 def select(entries, every=False, priority=None, cls=None, key=None, file=None):
@@ -288,6 +372,8 @@ def main(argv=None):
     ls.add_argument("--json", action="store_true")
     c = sub.add_parser("check", help="validate the register")
     c.add_argument("--fix", action="store_true", help="merge entries that share an id")
+    v = sub.add_parser("verify", help="check open and planned entries against the code (Milestone End)")
+    v.add_argument("--apply", action="store_true", help="set entries whose files are all gone to dropped: code removed")
     args = p.parse_args(argv)
     try:
         if args.cmd == "add":
@@ -295,6 +381,9 @@ def main(argv=None):
             return 0
         if args.cmd == "set":
             print(set_status(args.root, args.id, args.status))
+            return 0
+        if args.cmd == "verify":
+            print("\n".join(verify(args.root, args.apply)))
             return 0
     except ValueError as exc:
         print(exc, file=sys.stderr)
@@ -323,7 +412,8 @@ def main(argv=None):
         for k, es in sorted(groups.items(), key=lambda kv: (-len(kv[1]), kv[0])):
             prios = ", ".join(f"{pr} {sum(1 for e in es if e.get('priority') == pr)}"
                               for pr in ("P1", "P2", "P3") if any(e.get("priority") == pr for e in es))
-            print(f"{k}: {len(es)} ({prios}) — {', '.join(str(e.get('id')) for e in es)}")
+            due = " [cause rule]" if cause_rule(es, k) else ""
+            print(f"{k}: {len(es)} ({prios}) — {', '.join(str(e.get('id')) for e in es)}{due}")
     else:
         for e in rows:
             print(f"{e.get('priority')} {e.get('class')} {e.get('id')} {e.get('key')} x{len(e.get('seen', []))} "

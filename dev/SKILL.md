@@ -49,7 +49,7 @@ step needs.
 the user has not typed `/dev` or asked to work on the roadmap: read ROADMAP.md, print
 `Roadmap: <milestone> — next: Phase N <name> [<state>]. Continue with /dev.`, then turn to what
 the user asked. `${DEV_UPDATES_DIR:-$HOME/.claude/dev-updates}/pending/*.json` exist (count, read
-none) → insert `, N skill updates waiting — /dev updates` before the final period. No screen,
+none) → insert `, N skill updates waiting — /dev updates` before the final period; `docs/quality/register.jsonl` has open P1 entries (`quality-register.py list --priority P1 --count`) → `, P1 open: <n>`. No screen,
 no `AskUserQuestion`, no stack detection, no file writes. The steps below run only on an explicit
 `/dev`, `/dev next` or roadmap request.
 
@@ -62,7 +62,7 @@ no `AskUserQuestion`, no stack detection, no file writes. The steps below run on
    → `$TECH_STACKS` and the groups **web**/**Apple** (`design/INDEX.md` platform rows). No `python3` or
    exit ≠ 0 → say `detect-stack failed: <error>`, match the root against `stack/INDEX.md` section 1 yourself.
 4. **Parse YAML frontmatter.** Malformed: show the error, ask the user to fix it, stop.
-5. **Parse phases:** milestones (`##`), goals (`Goal:`), phases (checkbox items), annotations (`@type:`, `@spec:`, `@plan:`, `@gate:`, `@claim:<branch>@<YYYY-MM-DD>`).
+5. **Parse phases:** milestones (`##`), goals (`Goal:`, `Done when:`), phases (checkbox items), annotations (`@type:`, `@spec:`, `@plan:`, `@gate:`, `@claim:<branch>@<YYYY-MM-DD>`).
    - States: `[ ]` not started, `[~]` in progress, `[!]` gate pending, `[x]` done, `[—]` skipped
    - `@gate:` values other than `full` are ignored with a warning.
    - A `@type:` that `gate.md` does not name and `defaults.phase-types` has no key for → report once per type: `unknown @type: <t> — planning uses no type hints; the gate still reads the diff`.
@@ -76,6 +76,7 @@ no `AskUserQuestion`, no stack detection, no file writes. The steps below run on
    Next: Phase 4 — Connections View (@type:ui)   [resume: gate, first open item "Spec checker"]
    Tech Stack: [nextjs, shadcn, postgres]
    Blockers: <from STATE.md, if any>
+   Register: P1 <n> open; cause rule: <keys | none>   (only if docs/quality/register.jsonl exists)
    CI: <SHAs not green, Pre-Phase step 1, if any>
    Updates: N skill updates waiting — /dev updates   (only if pending/ has files; count only)
    ```
@@ -142,6 +143,9 @@ carry the position; `## Position` is written only at a halt, pause or hand-off.
 ### 1. Milestone Start Check
 
 First phase of a new milestone → `defaults.skills.milestone-start` as parallel Agent subagents; missing skills → warn, skip.
+**P1 first:** the register has `[open]` P1 entries (`quality-register.py list --priority P1`) and this
+milestone no `Quality:` phase → plan one as its next phase and start with it (`commands.md`, "Quality and
+cause phases"; `/dev next <N>`: N still runs).
 
 ### 2–3. Pre-Phase and pre-skill handoff
 
@@ -164,7 +168,7 @@ First phase of a new milestone → `defaults.skills.milestone-start` as parallel
 - `[~]` with neither, or with criteria lacking that last line → clarification (4a)
 
 **4a. Clarification:** read the phase's `Decisions:` line in ROADMAP.md first; new answers extend it (`state.md`).
-1. **Classify:** architectural if the phase creates a project or subsystem, changes how components interact or interfaces others build on; `@type: migration` always; in doubt, architectural. `@type: docs`: no interview.
+1. **Classify:** a `Quality:` or `Cause:` phase → `commands.md`, "Quality and cause phases" first; `Cause:` is architectural. Architectural if the phase creates a project or subsystem, changes how components interact or interfaces others build on; `@type: migration` always; in doubt, architectural. `@type: docs`: no interview.
    **Core rule:** the repo's `AGENTS.md` has `## Core rules` and the phase changes how one of them behaves → architectural, and before any question write `Domain model:` into the phase file (`state.md`): *Current* — how the code implements the rule today, with `file:line`; *Intended* — the rule after the phase in the owner's words, including what happens to existing and manually entered data. The interview's first question confirms or corrects it (`befragung.md`); no spec or plan before it is confirmed.
 2. **Small → write the draft straight into the phase file** as `Acceptance criteria:`
    (format in `state.md`), closed by the line `Criteria complete.` — no approval round. Ask only
@@ -206,7 +210,7 @@ A check already on the Gate Checklist is not run again, even if a post-skill lis
 
 1. **Verify Gate Checklist:** `python3 "$DEV_DIR/scripts/check-evidence.py" check` must exit 0. Any unchecked → STOP, return to it in step 5.
 2. Mark `[x]` in ROADMAP.md (replacing `[!]`, dropping `@claim:`); `@spec:` and `@plan:` present (small phases have neither)
-3. **Gate record:** append the phase file's `## CI` and `## Traps` (older files: `## Minor (deferred)`) to `docs/gates/phase-<N>.md` (it holds the Gate summary); STATE.md stays untouched.
+3. **Gate record:** append the phase file's `## CI` and `## Traps` (older files: `## Minor (deferred)`) to `docs/gates/phase-<N>.md` (it holds the Gate summary); STATE.md stays untouched. Register entries `planned: phase <N>` → `set` each `fixed: <sha>` (`commands.md`, "Closing").
 4. Delete `.dev/phase-<N>.md` and the SDD workspace (`execution.md`) after the last fix round and its reviews, Codex's too (`ci.md`).
 5. One commit, `roadmap: complete Phase N — <name>`; push gate and completion commit together (except: `ci.md`)
 6. `git fetch`, then read `git show origin/<main>:<prefix>ROADMAP.md`: every phase of the milestone `[x]`/`[—]` there, this one counted as done → append `Milestone End pending: <milestone name>` below any such lines in STATE.md (a merge keeps all), then Milestone End (`commands.md`)

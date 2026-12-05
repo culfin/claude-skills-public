@@ -4,8 +4,9 @@
 
 **Triggered by:** `/dev status` or "Show full status"
 
-1. **Read STATE.md** — show Blockers & Risks (if any) at the top, then `## Position` and `## Handoff` of
-   the phase file of a phase this branch claims (`state.md`).
+1. **Read STATE.md** — show Blockers & Risks (if any) at the top, then `Register: P1 <n> open`
+   (`quality-register.py list --priority P1 --count`) and the keys `list --group key` marks `[cause rule]`,
+   then `## Position` and `## Handoff` of the phase file of a phase this branch claims (`state.md`).
 2. **Show full roadmap** — in the chat only (screens are for the user interface): blockers
    first, then per milestone `### Milestone 2: UI Shell (1/3)` and a table `# | Phase | Type | Status
    | Spec | Plan` (status done/next/pending/claimed by <branch>), then requirements.
@@ -32,14 +33,16 @@ All phases `[x]` or `[—]`; it starts on its own after the last phase (`SKILL.m
 3. **Mandatory: Dead-code scan** (`analyzers/dead-code.md`, quick mode), regardless of configuration.
    Show the findings; fix the safe ones (unused imports, unreferenced functions), ask before larger removals.
 4. Re-run typecheck + lint (`gate.md`, "Project Commands per Stack") after any fixes from steps 2–3.
-   STATE.md Blockers & Risks gets `- Quality register: P1 <n>, P2 <n>, P3 <n> open` (`quality-register.py list --count --priority`);
-   copy a single item only if it is a risk.
+   **Register:** `quality-register.py verify --apply` (entries whose files are gone → `dropped: code removed`);
+   read the code of each `check:` entry, `set` it `fixed: <sha>` (`git log -S`) or leave it. Then plan the
+   **quality phase** (below) — never a follow-up or rework milestone. STATE.md Blockers & Risks gets
+   `- Quality register: P1 <n>, P2 <n>, P3 <n> open` (`list --count --priority`); copy a single item only if it is a risk.
 5. **Archive:** tell the
    user, run `python3 "$DEV_DIR/scripts/state-check.py" archive "<milestone heading>"` (moves the
    milestone from ROADMAP.md and old gate summaries from STATE.md to `docs/roadmap-archive/`;
    `docs/gates/` stays), commit `roadmap: archive <milestone>`.
    `check` still reports `size:` → offer to move the STATE.md sections it names there too.
-6. **Show summary** — in the terminal: milestone name + goal at the top, completed phases with highlights of their `docs/gates/` summaries (critical findings/fixes), next steps. If the milestone changed the user interface, additionally **Show screen** with real screenshots of the changed views (building block "Real screen" or "Before/After"). Before proposing a deploy, add its rollback plan.
+6. **Show summary** — in the terminal: milestone name + goal at the top, completed phases with highlights of their `docs/gates/` summaries (critical findings/fixes), then the **retrospective**: goal reached? — each `Done when:` item (else the `Goal:`) met or not, with its evidence, open `Questions:` included; finding patterns — the largest keys of `list --group key` and what this milestone added; next goal — one sentence for the next milestone. If the milestone changed the user interface, additionally **Show screen** with real screenshots of the changed views (building block "Real screen" or "Before/After"). Before proposing a deploy, add its rollback plan.
 7. Remove this milestone's `Milestone End pending:` line from STATE.md (the others stay), then AskUserQuestion: Next milestone (Recommended), Pre-release review (if configured), Pause.
 
 ---
@@ -102,13 +105,33 @@ fix, then back to the `[~]` phase).
 AskUserQuestion: Add phase (Recommended) or Add milestone.
 
 **Phase:** Which milestone → name → type → position (end or after specific phase — behind that phase's `  - Decisions:` line and, `defaults.flow: lean`, its `  - Criteria:` block) → extra skills → Edit ROADMAP.md → commit.
-**Milestone:** Name/goal → phases → append to ROADMAP.md → commit.
+**Milestone:** name, `Goal:` (one sentence: what users can do after it), `Done when:` (checkable) and at most ~6 phases plus its quality phase — more: propose a split, each part with its own goal → append to ROADMAP.md → commit. Milestones written before keep their form.
+A phase that would fix register entries follows "Quality and cause phases" (below).
 
 With `defaults.flow: lean` in the frontmatter: before the edit, apply `lean.md` "Cut" and "Acceptance criteria" — a phase over ~500 expected changed lines is proposed as several phases, each with 2–6 Given/When/Then criteria.
 
 After the commit: show the updated roadmap in the terminal, the new phase/milestone marked "new".
 
 Warn if adding to a completed milestone.
+
+---
+
+## Quality and cause phases
+
+Register work is planned only as these two phases, never one phase per entry or spelling. Each gets
+`  - Decisions: <quality|cause> phase — entries <ids>`, and its entries `set <id> --status "planned: phase <N>"`.
+
+- **Quality** `- [ ] Phase <N>: Quality: <keys> @type:refactor` — one per milestone: Milestone End plans it as
+  the next milestone's first phase (none yet: the next one added); `SKILL.md` step 1 adds one when P1 entries
+  are open. Scope: every open P1 entry, then the largest cause groups (`list --group key`) as far as one phase
+  holds (~500 changed lines); a key marked `[cause rule]` gets its cause phase right after it. Features
+  follow, no halt.
+- **Cause** `- [ ] Phase <N>: Cause: <key> @type:refactor` — when `add` prints `cause rule:` (a key's open
+  entries reported 3 times: 3 entries, or fewer reported more often), as the milestone's next `[ ]` phase. Architectural: the interview
+  settles the cause, its fix and the guard (lint, test, check) that keeps it out. Criteria: the guard red on
+  the old code, green now; every entry of the key closed. `[ ]` phases that only patch that key: offer to
+  fold them in (`/dev skip`).
+- **Closing** (`SKILL.md` 7.3): each fixed entry `fixed: <sha>`; one left `open`, its reason under `## Traps`.
 
 ---
 
