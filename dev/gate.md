@@ -125,6 +125,7 @@ belong to this wave, `5g` to E2E.
 
 **UI files** (web UI files: its first list) are those of the Accessibility review row in `tech-stack-triggers.md`;
 the diff decides, not `@type:`. **Screenshots** (UX, Polish review): the running app per `ui-review.md` step 2, each changed view at 390 and 1440 px, plus the longest-label language; not startable → "judged from code".
+**The project's axe (or similar) specs** run on the changed views with the screenshots and after each fix round that changes UI files, not only in Step D; violations are Accessibility review findings.
 
 **Analyzer dispatch** (also `/dev check`, Milestone End, `/dev ui`). Never open `analyzers/CONTRACT.md`
 or the analyzer file: this paragraph suffices. The
@@ -198,7 +199,7 @@ same analyzer file, or an equivalent tool), never the implementer on its own cha
   finding, not rounds:** halt and report when the same critical finding — or a regression caused by
   an earlier fix — is still open after 3 attempts. New, different findings neither reset nor use up
   a count; rounds that only implement a user decision, only change test code, or only take along
-  notes do not count. Backstop: halt after 6 rounds in total.
+  notes do not count. Backstop: halt after 6 counted rounds.
 
 ## Step C — Similar-bugs
 

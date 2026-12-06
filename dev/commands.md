@@ -118,7 +118,7 @@ Warn if adding to a completed milestone.
 
 ## Quality and cause phases
 
-Register work is planned only as these two phases, never one phase per entry or spelling. Each gets
+Register work is planned only as these two phases, never one phase per entry or spelling; a part the owner cuts off (several parts, or one entry on its own) stays `Phase <N>.<k>: Quality: …`. Each gets
 `  - Decisions: <quality|cause> phase — entries <ids>`, and its entries `set <id> --status "planned: phase <N>"`.
 
 - **Quality** `- [ ] Phase <N>: Quality: <keys> @type:refactor` — one per milestone: Milestone End plans it as

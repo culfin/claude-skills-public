@@ -166,6 +166,60 @@ class RegisterTests(unittest.TestCase):
         self.assertTrue(out.startswith("repeat: 41-2 (seen 2x)"), out)
         self.assertIn("cause rule: env-reader reported 3x (41-2, 44-2)", out)
 
+    def test_a_planned_entry_of_the_reporting_phase_or_another_priority_absorbs_no_report(self):
+        # A quality phase's gate added its notes to the P1 entries it was fixing: their texts were lost, and
+        # closing the phase would have set the notes `fixed` with the entries (first quality phase, 2026-12-06).
+        self.add()
+        self.run_cli("set", "14-1", "--status", "planned: phase 31")
+        _, out, _ = self.add(cls="W", at=("src/forms/rate-form.tsx:95",), by="phase 31",
+                             text="helper text duplicated in two places")
+        self.assertEqual(out.strip(), "new: 31-1 P3 W form-error-wiring — src/forms/rate-form.tsx:95 (same key and file: 14-1)")
+        # The phase's own planned entry stays out even for a report of the same priority.
+        _, out, _ = self.add(at=("src/forms/rate-form.tsx:99",), by="phase 31", text="second field not linked either")
+        self.assertTrue(out.startswith("new: 31-2 P1 F"), out)
+        planned = [e for e in self.entries() if e["id"] == "14-1"][0]
+        self.assertEqual(planned["at"], ["src/forms/rate-form.tsx:88"])
+        self.assertEqual([s["by"] for s in planned["seen"]], ["phase 14"])
+        # Another phase reporting the same priority in that file is still a repeat of the planned entry,
+        # but a note of another priority is not: it would hide behind (or raise) the P1 entry.
+        _, out, _ = self.add(at=("src/forms/rate-form.tsx:88",), by="phase 33")
+        self.assertTrue(out.startswith("repeat: 14-1 (seen 2x)"), out)
+        _, out, _ = self.add(cls="S", key="form-error-wiring", at=("src/forms/dose-form.tsx:3",), by="phase 33")
+        _, out, _ = self.add(cls="R-latent", at=("src/forms/rate-form.tsx:120",), by="phase 34")
+        self.assertTrue(out.startswith("new: 34-1 P2 R-latent"), out)
+
+    def test_cause_rule_names_an_open_cause_phase_instead_of_asking_for_one(self):
+        # The rule fired again and again while the roadmap already held the key's cause phase (2026-12-06).
+        (self.root / "ROADMAP.md").write_text(
+            "## Milestone 9: Causes\n"
+            "- [ ] Phase 57: Cause: price-rounding @type:refactor\n"
+            "- [ ] Phase 58: Cause: form-label-wiring @type:refactor\n"
+            "  - Decisions: cause phase — entries 29-1\n")
+        for n, f in enumerate(("address", "billing", "gift")):
+            _, out, _ = self.add(cls="W", key="form-label-wiring", at=(f"src/forms/{f}-form.tsx:{n + 1}",), by="phase 52")
+        self.assertNotIn("cause rule", out)
+        self.assertIn('\ncause phase: Phase 58 (Cause: form-label-wiring) is planned — set 52-1, 52-2, 52-3 '
+                      '"planned: phase 58"; no new cause phase', out)
+        self.assertIn("form-label-wiring: 3 (P3 3) — 52-1, 52-2, 52-3 [cause phase 58]",
+                      self.run_cli("list", "--group", "key")[1])
+        # Planned there, nothing is left to say.
+        for i in ("52-1", "52-2", "52-3"):
+            self.run_cli("set", i, "--status", "planned: phase 58")
+        _, out, _ = self.add(cls="W", key="form-label-wiring", at=("src/forms/address-form.tsx:9",), by="phase 53")
+        self.assertTrue(out.startswith("repeat: 52-1"), out)
+        self.assertNotIn("cause", out)
+        # A finished cause phase no longer silences the rule: the key came back.
+        road = self.root / "ROADMAP.md"
+        road.write_text(road.read_text().replace("- [ ] Phase 58", "- [x] Phase 58"))
+        for i in ("52-1", "52-2", "52-3"):
+            self.run_cli("set", i, "--status", "fixed: 3f9c2a1")
+        for n, f in enumerate(("a", "b", "c")):
+            _, out, _ = self.add(cls="W", key="form-label-wiring", at=(f"src/x/{f}.tsx:{n + 1}",), by=f"phase {60 + n}")
+        self.assertIn("cause rule: form-label-wiring reported 3x", out)
+        # No ROADMAP.md (register outside a /dev project): the rule as before.
+        road.unlink()
+        self.assertIn("[cause rule]", self.run_cli("list", "--group", "key")[1])
+
     def test_verify_drops_entries_whose_code_is_gone_and_flags_fixed_patterns(self):
         src = self.root / "src"
         src.mkdir()

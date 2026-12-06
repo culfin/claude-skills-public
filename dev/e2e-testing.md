@@ -49,10 +49,7 @@ record in the phase file which flows are unverified and why.
 **Failures:**
 - Caused by the phase → fix, rerun.
 - Believed to be pre-existing → only with the proof from `gate.md` ("The error was already there
-  before"): the same failure, same cause, reproduced on the unchanged base; the change causes and
-  hides nothing; the tests covering this phase's flows still run and pass. Then the phase completes
-  *with a known pre-existing failure*, named as such — never "all green". Flaky without proof is not
-  pre-existing. None of this excuses a failing required CI run.
+  before"), with the tests of this phase's flows passing. Flaky without proof is not pre-existing.
 - After fixes: rerun the failing tests on the new candidate.
 - A failed Playwright run (local or CI artifact) that left a trace `.zip` → `stack/INDEX.md`, row
   `playwright`, before guessing from the error text; the skill missing → say so and read the report instead.

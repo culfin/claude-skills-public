@@ -940,6 +940,19 @@ class DevDocsTests(unittest.TestCase):
         self.assertIn("**Code changes only through `/dev`.**", flat)
         self.assertIn("write no code; offer `/dev debug` for a defect, else `/dev add` then `/dev next`", flat)
 
+    def test_first_quality_phase_run(self):
+        # First real quality phase (2026-12-06): axe ran only in Step D, so a barrier a fix round made surfaced
+        # after all rounds; an entry the owner split off lost its `Quality:` form; "6 rounds in total" read as
+        # counting rounds that only implement an owner decision.
+        flat = lambda f: " ".join(text(f).split())
+        g = flat("gate.md")
+        self.assertIn("rounds that only implement a user decision, only change test code, or only take along "
+                      "notes do not count. Backstop: halt after 6 counted rounds.", g)
+        self.assertIn("**The project's axe (or similar) specs** run on the changed views with the screenshots and "
+                      "after each fix round that changes UI files, not only in Step D", g)
+        self.assertIn("a part the owner cuts off (several parts, or one entry on its own) stays "
+                      "`Phase <N>.<k>: Quality: …`", flat("commands.md"))
+
     def test_word_budget(self):
         # Keep /dev lean: hot path read on every phase (models.md included since v4), whole skill not above v2.
         def words(f):
