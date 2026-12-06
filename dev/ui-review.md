@@ -1,7 +1,7 @@
 # `/dev ui [scope]` — Analyse a UI and rework it
 
 Standalone mode like `/dev check`: reviews one part of the running product, writes `UI-REVIEW.md`
-(project root), changes code only after approval. Screens per `companion.md`.
+(project root), changes code for uncertain findings only after approval. Screens per `companion.md`.
 
 ## Precondition
 
@@ -47,7 +47,6 @@ Load only the `design/INDEX.md` rows that match the scope — never the whole in
 | web UI files | "ui: web UI changed" (design detector, `run`) | design-detector subagent |
 | animation (unsure → run `motion.md`'s sweep probes to decide) | "ui: motion changed" | motion subagent |
 | any view | "design pass" (impeccable, Emil, taste; on `landing` note "4a landing") | design subagent |
-| web views loading data, images or fonts | "ui/pre-release: content that jumps" | design subagent |
 | `ux-ui-design` available | none — the forms, states and copy rows are then not loaded | ux subagent |
 
 Dispatch per `gate.md`, "Analyzer dispatch" (`analyzers/CONTRACT.md` by path, unread), **mode `full` limited to `$UI_SCOPE`** (no diff, not the
@@ -58,8 +57,7 @@ whole codebase), requirement "the view serves its primary task for its primary u
 - **design-detector** — `analyzers/design-detector.md` (web only; native: `skipped: not web`).
 - **motion** — `analyzers/motion.md`; no sweep hit → `skipped: no animation in scope`.
 - **density** — `design/density-critique.md` applied to each screenshot, plus the rows above.
-- **design** — the design pass (`design/INDEX.md`) on the screenshots and `$UI_SCOPE`; findings as notes.
-- **ux** — `ux-ui-design` in Review mode on the screenshots and `$UI_SCOPE`; severity 4/3/1–2 → critical/major/minor.
+- **design, ux** — the full design check (`design/INDEX.md`; ux: `ux-ui-design` Review mode) on the screenshots and `$UI_SCOPE`; ux severity 4/3/1–2 → critical/major/minor.
 
 Wait for all (15 minutes, retry once, as in the gate's review wave). Missing source under `$DEV_DESIGN_DIR`,
 unbuilt detector, no screenshot → `skipped: <reason>` in `UI-REVIEW.md` and step 6, never "no findings".
@@ -100,8 +98,8 @@ reproduce become `gone`. No evidence or no checkable acceptance criterion → no
 ui: show variants" as building block "UI decision"; source missing → say `skipped: prototype source
 not found` and build them with the plain building block. The user picks via `AskUserQuestion`.
 
-**Approval** — `AskUserQuestion`: "All critical and major (Recommended)", "Critical only", "Pick
-by ID", "None — keep the report" (then stop: no code change, no `/dev check`). Nothing changes before.
+**Approval** — safe findings (triage: `design/INDEX.md`) are fixed without asking. Uncertain ones:
+`AskUserQuestion` "All (Recommended)", "Pick by ID", "None". Nothing to fix → stop, no `/dev check`.
 
 ## 5. Rework
 

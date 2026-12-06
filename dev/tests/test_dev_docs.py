@@ -386,6 +386,27 @@ class DevDocsTests(unittest.TestCase):
         for f in DEV.glob("*.md"):
             self.assertNotIn("orca", f.read_text().lower(), f.name)
 
+    def test_full_design_check_and_triage(self):
+        # Package D, owner 2026-12-06 verbatim: "in zukunft diese vorschläge selber einarbeiten wenn sie sinnvoll
+        # sind, mir nur unsichere zur entscheidung vorlegen." Baseline: safe findings 3/3, uncertain ones 0/3
+        # (applied silently or parked), a UI PR without the check merged 0/3 caught.
+        idx = " ".join(text("design/INDEX.md").split())
+        for needle in ("**Full design check** (each finished view or tab; gate item \"Design check\")",
+                       "`ux-ui-design` Review mode, break-ui, fix-layout-shift (web); choreograph, gestures, pick-ui-library",
+                       "uncertain = taste, against `Decisions:`, an ADR or the design system, changes domain content, terms or logic (a state's hint or button is UI), or large",
+                       "go to the owner now in one question, recommendation first (a task: `QUESTION`)",
+                       "The run fixes every other finding itself, with evidence"):
+            self.assertIn(needle, idx)
+        g = " ".join(text("gate.md").split())
+        self.assertIn("- [ ] Design check", text("gate.md"))
+        self.assertIn("| Design check | `design/INDEX.md`, \"Full design check\"", g)
+        self.assertIn("a finding against one is FP, in the Design check a question", g)
+        self.assertIn("UI files but no checked `Design check` in the gate record → back to the task",
+                      " ".join(text("openbot-lead.md").split()))
+        self.assertIn("safe findings (triage: `design/INDEX.md`) are fixed without asking", " ".join(text("ui-review.md").split()))
+        self.assertIn("uncertain findings (triage: `design/INDEX.md`) only after the user approves them",
+                      " ".join(text("commands.md").split()))
+
     def test_large_draft_is_a_prototype(self):
         # Owner 2026-12-05: a large UI draft is a clickable prototype in the real project, a small one stays a
         # screen in the chat; never for plans or lists. The dev machine's hostname stays in the project's AGENTS.md.
@@ -395,10 +416,21 @@ class DevDocsTests(unittest.TestCase):
                        "**Never on a screen or prototype — always in the chat:**",
                        "reachable only in dev/local builds, from the project's real UI components, theme and fonts",
                        "no writes (save, send, upload do nothing), no real personal data",
-                       "`--host 0.0.0.0`, port from `machine.py port take`", "hostname from the project's `AGENTS.md`",
-                       "a short list of what to click", "wire it into the real implementation", "never rebuild",
-                       "`machine.py port free <port> --holder <branch>`, remove the prototype route or flag"):
+                       "--host 0.0.0.0 --port <port>", "port from `machine.py port take <repo> --holder <branch>`",
+                       "hostname from the project's AGENTS.md", "what to click", "wire it into the real implementation",
+                       "never rebuild", "Remove the prototype route or flag"):
             self.assertIn(needle, c)
+        # Package D, owner 2026-12-06 verbatim: "Bitte nenne immer die URL, unter der der Prototyp im Browser
+        # verfügbar ist …" — detached server on the configured host and port, checked before every mention.
+        for needle in ("**Serve** detached (outlives the session)", "`--keep <port>`: entries expire after 12 h",
+                       "`nohup <dev command> --host 0.0.0.0 --port <port>", "**Send** the link in every report on it",
+                       "First `curl -s -o /dev/null -w '%{http_code}' <link>`: not 200 → restart as in 3; still not → say so, no dead link",
+                       "for the `DONE`'s `URL: <link>` (checked as in 4) until the merge"):
+            self.assertIn(needle, c)
+        lead = " ".join(text("openbot-lead.md").split())
+        self.assertIn("A `Prototype:`/`URL:` link → `--note`; name it at each mention of the phase once `curl` gives 200", lead)
+        self.assertIn("stop its link's server", lead)
+        self.assertIn("not one behind a `Prototype:`/`URL:` link", " ".join(text("runtime.md").split()))
         self.assertIn("screen or prototype **before the `AskUserQuestion` call** (`companion.md`)",
                       " ".join(text("befragung.md").split()))
 
@@ -886,7 +918,7 @@ class DevDocsTests(unittest.TestCase):
         for needle in ("`defaults.builder: codex|claude` builds a normal phase in 4c", "sensitive wins over UI",
                        "`@type:` `auth`, `security`, `migration` or `data`", "Claude implementer, capable tier",
                        "as with `defaults.second-opinion: codex`", "`@type:` `ui` or `landing`",
-                       "building block \"Before/After\"", "adds `Screen: <page path>` to its `DONE`",
+                       "building block \"Before/After\"", "adds `Screen: <page path>` and `URL: <link>` (`companion.md`) to its `DONE`",
                        "| Normal: all others | `defaults.builder` |", "When Codex builds (table above)"):
             self.assertIn(needle, lean)
 

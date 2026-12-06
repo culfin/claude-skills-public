@@ -4,9 +4,8 @@ Read before the first screen of a session. What screens look like is in `compani
 
 Screens are self-contained HTML pages shown with the host's own tools — no server, no port, no URL —
 used **without asking**, a fixed part of the workflow ("Visual Companion" in older texts means this).
-A **large draft** is a clickable prototype instead (below). **Design pass first** (`design/INDEX.md`): a draft
-screen, a prototype link or a screen of built views reaches the user only after it ran and its findings
-are fixed or part of the question.
+A **large draft** is a clickable prototype instead (below). **Design pass first** (`design/INDEX.md`) and its
+triage, before a draft, prototype or built view reaches the user.
 
 ### Ground Rule: Screens Show the User Interface — Nothing Else
 
@@ -22,10 +21,6 @@ strategy, trade-offs, architecture diagrams, findings, decision lists, legal rea
 | States of a view (empty, loading, error, filled), desktop/mobile, light/dark | **Screen** |
 | A whole page, several tabs or views, a flow over steps (large draft) | **Prototype** (below) |
 | Real screenshots of the running app for review or acceptance, before/after of a visual change | **Screen** |
-| Roadmap, status, plans, specs, architecture, data model, trade-offs, findings, test results, confirmations | **Chat** |
-
-**Test before every screen:** would the user understand this better by *seeing the interface* than by
-reading it? If the honest answer is "it is text in a nicer box" → chat.
 
 ### Mandatory Triggers in `/dev` — always, automatically
 
@@ -68,11 +63,13 @@ more steps. Smaller (a component, a card, variants side by side, one state): a s
    dev/local builds, from the project's real UI components, theme and fonts.
 2. **Data:** fixed sample data in the code — no writes (save, send, upload do nothing), no real
    personal data, never records from a shared database.
-3. **Serve** per `runtime.md` ("Dev servers": background, `--host 0.0.0.0`, port from `machine.py port
-   take`); the link uses the dev machine's hostname from the project's `AGENTS.md`, never localhost.
-4. **Send** the link plus a short list of what to click (each tab or step, back, the states), then ask
-   as in step 4 above; a child task's `QUESTION` names `Prototype: <link>`.
+3. **Serve** detached (outlives the session): port from `machine.py port take <repo> --holder <branch>`
+   (later `--keep <port>`: entries expire after 12 h), `nohup <dev command> --host 0.0.0.0 --port <port>
+   > "${TMPDIR:-/tmp}/<branch>.log" 2>&1 &`; link `http://<hostname from the project's AGENTS.md>:<port>/…`.
+4. **Send** the link in every report on it, plus what to click (each tab or step, back, the states), then
+   ask as in step 4 above; a child task's `QUESTION` names `Prototype: <link>`. First `curl -s -o
+   /dev/null -w '%{http_code}' <link>`: not 200 → restart as in 3; still not → say so, no dead link.
 5. **Accepted:** wire it into the real implementation — keep its components, real loads and writes
-   for the sample data, the real route for the prototype route; never rebuild. Then stop the server,
-   `machine.py port free <port> --holder <branch>`, remove the prototype route or flag and the sample
+   for the sample data, the real route for the prototype route; never rebuild. It goes on serving the built
+   views for the `DONE`'s `URL: <link>` (checked as in 4) until the merge. Remove the prototype route or flag and the sample
    data (or move it into test fixtures).

@@ -114,7 +114,8 @@ SKIPPABLE = LEGACY + ("taste pre-flight", "ux review", "polish review",
 # The slim gate's one reviewer (gate-slim.md), covered like the Step A analyses.
 SLIM_REVIEW = ("code review",)
 REVIEW_ITEMS = LEGACY + SLIM_REVIEW + ("diff review", "spec checker", "security review", "tech-stack review",
-                "performance review", "accessibility review", "taste pre-flight", "ux review", "polish review", "second opinion: codex diff")
+                "performance review", "accessibility review", "taste pre-flight", "ux review", "design check", "polish review",
+                "second opinion: codex diff")
 # Slim gate: marker comment in the checklist section, and its fix-round limit.
 SLIM = re.compile(r"<!--\s*gate:\s*slim\b", re.I)
 SLIM_MAX_ROUNDS = 2

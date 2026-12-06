@@ -74,7 +74,7 @@ def slim_triggers(rows, typ):
     if sec or typ in RISK_TYPES:
         out.append("+ security: " + (listed(sec) if sec else f"risk type @type: {typ}") + " → Security review")
     if ui:
-        out.append("+ ui: " + listed(ui) + " → UX review, Accessibility review" + (", Polish review" if web else ""))
+        out.append("+ ui: " + listed(ui) + " → UX review, Accessibility review, Design check" + (", Polish review" if web else ""))
     if lines > SLIM_CODEX_LINES or sec or typ in RISK_TYPES:
         out.append("+ codex: " + (f"{lines} changed lines (without *.md and tests) > {SLIM_CODEX_LINES}"
                                   if lines > SLIM_CODEX_LINES else "security-relevant") + " → Second opinion: codex diff")
