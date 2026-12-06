@@ -40,7 +40,7 @@ In planning a type only steers 4a.
 | `backend` | Large tier: Security review; with `postgres` also `pg:design-postgres-tables` when migrations or SQL changed |
 | `data` | `pg:design-postgres-tables` with `postgres`, when migrations or SQL changed |
 | `auth`, `security`, `data` | Security review in full scope, not phase scope |
-| `landing` | Taste pre-flight in either tier; its findings are notes |
+| `landing` | Taste pre-flight in either tier |
 | `refactor` | Similar-bugs scan also when code moved (Step C) |
 
 The rollback check and the smoke test also apply whenever `gate-tier.py` names `DB change:`.
@@ -67,6 +67,7 @@ Appended to the phase file (`state.md`) at `[~]` → `[!]`.
 - [ ] Taste pre-flight
 - [ ] UX review
 - [ ] Polish review                <!-- web UI -->
+- [ ] Design check
 - [ ] Second opinion: codex diff      <!-- "Codex" -->
 <!-- Steps B and C, only when Step B fixes a defect (test patches alone: Fix review only, Step B; refactor: Similar-bugs also when code moved) -->
 - [ ] Fix review
@@ -121,6 +122,7 @@ belong to this wave, `5g` to E2E.
 | Accessibility review | `analyzers/accessibility.md` | UI files changed, **either tier** |
 | Taste pre-flight | taste source per `design/INDEX.md` row "4a landing", pre-flight checks only | `@type: landing` |
 | UX review | `ux-ui-design` in Review mode on the changed views' screenshots (below) and code, findings only; its severity 4 → critical, the rest notes | UI files changed, **either tier, any `@type:`** |
+| Design check | `design/INDEX.md`, "Full design check" (UX review, Taste pre-flight are parts); safe → critical, uncertain → asked now, not `Q` | UI files changed |
 | Polish review | `vibepolish`, focused review, audit only (no fixes, no `AUDIT.md`), on the same screenshots and the changed views' direct dependencies; its confirmed Critical → critical, the rest notes | web UI files changed, either tier; native UI: not run, UX review covers it |
 
 **UI files** (web UI files: its first list) are those of the Accessibility review row in `tech-stack-triggers.md`;
@@ -133,7 +135,7 @@ prompt names both by absolute path (`$DEV_DIR/analyzers/…`) for the subagent t
 mode (`phase`; `fix` = Step B's fix diff only; `full`), the file list and, for `phase`/`fix`, the diff
 as a file, untracked files included (`git ls-files --others --exclude-standard`), the requirement,
 `$TECH_STACKS`, the page kind (`landing` or app UI), the settled decisions (the phase's `Decisions:`,
-do-not-propose-again ADRs, the threat model; verbatim or by path — a finding against one is FP) and its model (`models.md`). Ask for refutation;
+do-not-propose-again ADRs, the threat model; verbatim or by path — a finding against one is FP, in the Design check a question) and its model (`models.md`). Ask for refutation;
 never hand over why the change is right. Its `Result:` line is the item's evidence; a
 finding without file:line, quoted line and failing input is an open question, not a finding. Spec
 checker and Second opinion too.

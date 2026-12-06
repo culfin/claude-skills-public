@@ -14,18 +14,24 @@ is run — no `npx impeccable`, nothing under a `scripts/` (`gate.mjs`, `shifts.
 | 4a interview, spec | `ux-ui-design`, `/shadcn`, design pass, "4a" rows |
 | Draft screen, prototype (`companion.md`) | design pass; "show variants", "worst-case data" rows |
 | 4c build (`execution.md`) | per UI task: `ux-ui-design`, design pass digest, its "4c" rows |
-| Before/After, acceptance screen | design pass on the built views |
-| Gate Step A (`gate.md`) | Accessibility, UX, Polish (`vibepolish`) reviews; Taste pre-flight |
+| Before/After, acceptance screen; a finished view | full design check (design pass and more) |
+| Gate Step A (`gate.md`) | Accessibility, UX, Polish (`vibepolish`) reviews; Taste pre-flight; Design check |
 | `/dev ui` (`ui-review.md`) | design pass, "ui:" rows, the analyses there |
 | Pre-release web (`commands.md`) | `vibepolish`, design pass over the whole app |
 
 **Design pass** — one subagent (standard tier) reads the "design pass" rows and returns, in 4a and per
 4c task, the rules that bear on the views; on a draft, prototype or built view, the findings with
-their source. `emil-design-eng`: details and interaction. taste: on `landing` the note "4a landing";
-else only `SKILL.md` "5. Checklist" and "6. Never" as fit app UI — never its hero, moments,
-photographs or effects (I1). The project's design system and component library win: a conflict
-becomes a question for the user, never a silent change. Findings are fixed, or join the question,
-before the user sees the draft or result; in `/dev ui` and pre-release they join the report (I5).
+their source, triaged (below) before the user sees the draft or result, never a silent change; `/dev ui`
+and pre-release also report them (I5). `emil-design-eng`: details and interaction. taste: on `landing`
+the note "4a landing"; else only `SKILL.md` "5. Checklist" and "6. Never" as fit app UI — never its
+hero, moments, photographs or effects (I1).
+
+**Full design check** (each finished view or tab; gate item "Design check"): the design pass plus one
+subagent each, same message, ≤ 20 lines: `ux-ui-design` Review mode, break-ui, fix-layout-shift (web);
+choreograph, gestures, pick-ui-library where they apply. **Triage:** uncertain = taste, against
+`Decisions:`, an ADR or the design system, changes domain content, terms or logic (a state's hint or
+button is UI), or large; those go to the owner now in one question, recommendation first (a task:
+`QUESTION`). The run fixes every other finding itself, with evidence (screenshot, test, measured value).
 
 | Trigger | Load | How |
 |---|---|---|

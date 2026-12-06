@@ -33,13 +33,16 @@ Owner decisions: <verbatim with date | none>
 (`openbot.ask_user`, recommended first; a `Screen:` page via `openbot.html_render`), relay the answer
 verbatim with date (`openbot.message_task`), `--status running --no-question`. `WAIT` → `--status wait`,
 no message. `DONE … context full` → a new task, same worktree, `/dev next <N> on <branch>`. `DONE … PR` →
-`--pr <url> --status merging`, merge. Else → `message_task`: "finish with `DONE` or `QUESTION`".
+`--pr <url> --status merging`, merge. A `Prototype:`/`URL:` link → `--note`; name it at each
+mention of the phase once `curl` gives 200 (else the task restarts it, `companion.md`). Else → `message_task`: "finish with `DONE` or `QUESTION`".
 
 ## Merge — only here, only the helper
 
+UI files but no checked `Design check` in the gate record → back to the task.
+
 `python3 "$DEV_DIR/scripts/merge-when-green.py" --repo <main checkout path> --pr <n> --follow-deploy`, its
 default limits, `run_in_background`, `timeout` 7200000. Never `gh pr merge`, not after an abort either:
-start the helper again. Exit **0** → `openbot.close_task`, `--status closed`, clean-up (below), start a
+start the helper again. Exit **0** → `openbot.close_task`, `--status closed`, stop its link's server (`kill $(lsof -ti tcp:<port>)`), clean-up (below), start a
 queued phase; all phases of the milestone `[x]`/`[—]` on `origin/<main>` → a `milestone-end` task: "append
 `Milestone End pending: <milestone>` to STATE.md, then `/dev`". **4** → `message_task` "CI red on <sha>:
 repair per ci.md, then DONE", `--status repair`. **5** → again; twice → tell the owner what blocks.
@@ -59,7 +62,7 @@ approved: do not run it". The task runs the step, never the lead.
 ## Overview and clean-up
 
 `<reg> worktrees <repo> --path <main checkout path> --main <main>`: `candidate:` lines go into one question
-(multiSelect, "Keep all" last), `not removable:` lines are shown as they are. On the yes: `git worktree
+(multiSelect, "Keep all" last), `not removable:` lines are shown. On the yes: `git worktree
 remove <path>` — never `--force`, never delete the branch; "just clean up" changes nothing. Morning report:
 a daily routine `python3 "$DEV_DIR/scripts/morning-report.py" --repo <path>`.
 

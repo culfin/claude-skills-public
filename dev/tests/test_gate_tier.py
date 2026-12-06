@@ -243,7 +243,7 @@ class GateTierTests(unittest.TestCase):
     def test_slim_triggers_ui_and_codex_by_size(self):
         self.write("src/components/Button.tsx", 10)
         self.assertEqual([l.split(":")[0] for l in self.slim()], ["+ ui"])
-        self.assertTrue(self.slim()[0].endswith("→ UX review, Accessibility review, Polish review"), self.slim())
+        self.assertTrue(self.slim()[0].endswith("→ UX review, Accessibility review, Design check, Polish review"), self.slim())
         self.write("big.py", 301)
         self.assertEqual([l.split(":")[0] for l in self.slim()], ["+ ui", "+ codex"])
 

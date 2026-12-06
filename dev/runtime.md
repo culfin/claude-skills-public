@@ -53,11 +53,10 @@ its first 30 characters). `Phase 7: Export für Prüfberichte und Lieferscheine`
 - **Subagent worktrees:** `isolation: "worktree"` fails in a task (its directory is not the repo): `git -C
   <phase worktree> worktree add <path beside it> -b <task branch> <base>` (Spec checker: `--detach <sha>`),
   dispatch without `isolation`, naming that absolute path; remove it afterwards.
-- **PR opened** → name its URL in your answer.
 - **Dev servers and heavy runs** (shared machine): `--host 0.0.0.0` on a port from `python3
   "$DEV_DIR/scripts/machine.py" port take <repo> --holder <branch>`; `heavy lock <repo> --holder <branch>
   --wait-min 60` (in the background) before full suites and release or container builds, `heavy unlock` after
-  (one lock covers Step D's suite and build pair). Stop your dev servers and free their ports before you finish.
+  (one lock covers Step D's suite and build pair). Stop your dev servers and free their ports before you finish — not one behind a `Prototype:`/`URL:` link.
 - **Screens:** `openbot.html_render` with the page's content; files with `openbot.attach_files_to_response` (`companion.md`).
 
 **The agent's own chat** (the lead: starts, relays, merges, closes): `openbot-lead.md`. Outside OpenBot

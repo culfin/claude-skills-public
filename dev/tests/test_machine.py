@@ -96,3 +96,20 @@ def test_corrupt_state_is_an_error_and_kept(tmp_path):
     r = m(tmp_path, "heavy", "lock", "p", "--holder", "a")
     assert r.returncode == 6 and "state.json" in r.stderr
     assert (tmp_path / "state.json").read_text() == "{broken"
+
+
+def test_port_take_keep_renews_a_prototype_port_after_expiry(tmp_path):
+    # A prototype server outlives the session; after 12 h its entry expires while it still listens.
+    # `--keep <port>` takes that port again instead of a new one, unless another holder has it.
+    with socket.socket() as s:
+        s.bind(("0.0.0.0", 0))
+        s.listen()
+        port = s.getsockname()[1]
+        (tmp_path / "state.json").write_text(json.dumps(
+            {"ports": {str(port): {"project": "p", "holder": "proto-7", "at": time.time() - 13 * 3600}}, "heavy": {}}))
+        r = m(tmp_path, "port", "take", "p", "--holder", "proto-7", "--keep", str(port))
+        assert r.returncode == 0 and r.stdout.strip() == str(port)
+        st = json.loads((tmp_path / "state.json").read_text())
+        assert st["ports"][str(port)]["holder"] == "proto-7"
+        other = m(tmp_path, "port", "take", "p", "--holder", "someone-else", "--keep", str(port))
+        assert other.returncode == 4 and "proto-7" in other.stderr

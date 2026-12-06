@@ -2,6 +2,7 @@
 """Ports and heavy runs on a machine that several sessions share (parallel phases, other projects).
 
   python3 machine.py port take <project> --holder <name> [--from 3000] [--to 3199]   prints the port
+  python3 machine.py port take <project> --holder <name> --keep <port>   that port again (your server on it)
   python3 machine.py port free <port> --holder <name>
   python3 machine.py heavy lock <project> --holder <name> [--wait-min 0]
   python3 machine.py heavy unlock <project> --holder <name>
@@ -11,7 +12,9 @@ A heavy run is a full test suite, a release build, a container build. At most on
 $DEV_HEAVY_MAX per machine (default 2). `heavy lock` exits 5 while that limit is reached; with --wait-min
 it waits up to that many minutes (run it in the background, its end wakes you). A port is free when no
 entry holds it and nothing listens on it. Entries expire (ports after 12 h, heavy locks after 3 h), so a
-crashed session blocks nobody for long; renew by taking again with the same holder.
+crashed session blocks nobody for long; renew by taking again with the same holder. A server that outlives
+its entry (a prototype the owner still opens) keeps its port with --keep <port>: taken even though it
+listens, exit 4 when another holder has it.
 State: $DEV_MACHINE_HOME/state.json (default ~/.claude/dev-machine), guarded by a file lock.
 Exit codes: 0 ok, 2 usage, 3 no free port, 4 not the holder, 5 heavy limit reached, 6 state.json unreadable
 (kept as it is).
@@ -82,6 +85,14 @@ def listening(port: int) -> bool:
 
 def port_take(a) -> int:
     with state() as st:
+        if a.keep is not None:
+            e = st["ports"].get(str(a.keep))
+            if e and e["holder"] != a.holder:
+                print(f"port {a.keep} is held by {e['holder']} ({e['project']})", file=sys.stderr)
+                return 4
+            st["ports"][str(a.keep)] = {"project": a.project, "holder": a.holder, "at": time.time()}
+            print(a.keep)
+            return 0
         for p, e in sorted(st["ports"].items()):
             if e["project"] == a.project and e["holder"] == a.holder:
                 e["at"] = time.time()
@@ -157,6 +168,7 @@ def main(argv=None) -> int:
     take.add_argument("--holder", required=True)
     take.add_argument("--from", dest="lo", type=int, default=3000)
     take.add_argument("--to", dest="hi", type=int, default=3199)
+    take.add_argument("--keep", type=int)
     take.set_defaults(fn=port_take)
     free = port.add_parser("free")
     free.add_argument("port", type=int)

@@ -15,7 +15,7 @@ defaults:
 | Phase | Builds in 4c | Adds |
 |---|---|---|
 | Sensitive: `@type:` `auth`, `security`, `migration` or `data`, or it touches SQL, server or deploy files, or secrets | Claude implementer, capable tier | the gate's Codex items, as with `defaults.second-opinion: codex` |
-| UI: `@type:` `ui` or `landing`, or it builds UI (`SKILL.md` 4a) | Claude | step 7: **Show screen** for the owner's acceptance, building block "Before/After" per changed view; a child task adds `Screen: <page path>` to its `DONE` |
+| UI: `@type:` `ui` or `landing`, or it builds UI (`SKILL.md` 4a) | Claude | step 7: **Show screen** for the owner's acceptance, building block "Before/After" per changed view; a child task adds `Screen: <page path>` and `URL: <link>` (`companion.md`) to its `DONE` |
 | Normal: all others | `defaults.builder` | — |
 
 ## Cut
