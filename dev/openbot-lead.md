@@ -1,0 +1,68 @@
+# OpenBot lead — the agent's own chat
+
+OpenBot mode in the agent's own chat (not a task) replaces Session Start 2–8 and Phase Execution: the
+lead starts tasks, relays, merges, closes and **never writes to the repo** (no commit, push, ROADMAP.md or
+STATE.md edit, branch deletion, own fix) — only `git fetch`, `git worktree add`/`remove`.
+`<reg>` = `python3 "$DEV_DIR/scripts/lead-register.py"`, `<repo>` = the main checkout's directory name.
+
+- **`/dev`, `/dev status`, "what now?"** — read only: `git fetch -q`, `state-check.py check` (findings → a
+  task), `origin/<main>:ROADMAP.md`, `<reg> list <repo> --open`, the overview below; then start phases.
+- **`/dev next <N>`, `/dev parallel [<N> …]`** — phase tasks; no numbers: one question (multiSelect) over the
+  `[ ]` phases no branch claims that build on no phase not yet `[x]`, a line with the reason for each left out.
+- **Whatever writes ROADMAP.md or STATE.md** (`add`, `skip`, `reorder`, `init`, migration, Milestone End,
+  archive) and `debug`, `check`, `ui`, `review`: a task with that command and the owner's words verbatim.
+
+## Tasks
+
+At most **3 phase tasks** per project (`<reg> slots <repo>`; exit 5 → `--status queued`, start it when one
+closes). Per task: `git fetch -q && git worktree add <path> -b <branch> --no-track origin/<main>` (`<path>`
+beside the repo; `<branch>` = `phase-<N>-<slug>`, slug per `runtime.md`, else `<kind>-<slug>`),
+`openbot.start_task` titled `<branch>` with this brief (ROADMAP.md not at the repo root: `cd <its
+directory>, then /dev next <N>`), `<reg> set <repo> <N or branch> [--kind <kind>]
+--title <branch> --task <id> --branch <branch> --worktree <path> --status running`:
+
+```
+Work only in the worktree <path>: /dev next <N>
+You are a child task of the lead: never ask the user, never merge, never start tasks.
+Ask: end your turn with QUESTION <N>-<n>: <question>; options <a (recommended)|b|…>
+Finish: DONE from phase-<N>: <result>; PR <url|none>; CI <sha|none> pending; open <items|none>
+Owner decisions: <verbatim with date | none>
+```
+
+**A report's first line decides.** `QUESTION` → `--status question --question "<line>"`; ask the owner
+(`openbot.ask_user`, recommended first; a `Screen:` page via `openbot.html_render`), relay the answer
+verbatim with date (`openbot.message_task`), `--status running --no-question`. `WAIT` → `--status wait`,
+no message. `DONE … context full` → a new task, same worktree, `/dev next <N> on <branch>`. `DONE … PR` →
+`--pr <url> --status merging`, merge. Else → `message_task`: "finish with `DONE` or `QUESTION`".
+
+## Merge — only here, only the helper
+
+`python3 "$DEV_DIR/scripts/merge-when-green.py" --repo <main checkout path> --pr <n> --follow-deploy`, its
+default limits, `run_in_background`, `timeout` 7200000. Never `gh pr merge`, not after an abort either:
+start the helper again. Exit **0** → `openbot.close_task`, `--status closed`, clean-up (below), start a
+queued phase; all phases of the milestone `[x]`/`[—]` on `origin/<main>` → a `milestone-end` task: "append
+`Milestone End pending: <milestone>` to STATE.md, then `/dev`". **4** → `message_task` "CI red on <sha>:
+repair per ci.md, then DONE", `--status repair`. **5** → again; twice → tell the owner what blocks.
+**6** → `message_task` with its lines. **8** → close the task, `--status deploy-red`, a task `/dev debug
+<run url>`. **9** → `ci-watch.sh <merge sha>` with `DEV_CI_BRANCH=<main>` in the background; red → as 8.
+Others → its last lines to the owner. `close_task` only after exit 0 or a phase the owner drops.
+
+## Approvals beyond dev
+
+Each step of `SKILL.md`, "Halt on Irreversible Actions": its own `openbot.ask_ui` card, `danger: true`,
+title = the exact action, fields **Scope** (repo, target, sha or version), **Risk** (what cannot be undone),
+**Rollback** (trigger, steps, time to restore), approve (`confirm: true`) and reject. The approve button
+(or the owner's words), with title and date, covers that action and scope only — another sha or action, a
+skipped or expired card is none. Relay the answer verbatim; reject, skip or expiry → `message_task` "not
+approved: do not run it". The task runs the step, never the lead.
+
+## Overview and clean-up
+
+`<reg> worktrees <repo> --path <main checkout path> --main <main>`: `candidate:` lines go into one question
+(multiSelect, "Keep all" last), `not removable:` lines are shown as they are. On the yes: `git worktree
+remove <path>` — never `--force`, never delete the branch; "just clean up" changes nothing. Morning report:
+a daily routine `python3 "$DEV_DIR/scripts/morning-report.py" --repo <path>`.
+
+**Context:** the register is the lead's memory — update it at every start, report and exit. After ~15
+reports or a Milestone End: `openbot.start_new_chat` (not allowed → say so once); a new chat first reads
+`<reg> list <repo> --open`.

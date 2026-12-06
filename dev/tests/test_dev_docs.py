@@ -370,7 +370,7 @@ class DevDocsTests(unittest.TestCase):
         self.assertIn("the turn ends with `WAIT <what>, ~<min> min`", r)
         self.assertIn("Never a `sleep` or polling loop or `openbot.await_event` in a task", r)
         self.assertIn("**CI after the push** is the merger's wait: `DONE` right after the push, with `CI <sha> pending`", r)
-        self.assertIn("background runs with `timeout` 7200000", r)
+        self.assertIn("`run_in_background`, `timeout` 7200000", " ".join(text("openbot-lead.md").split()))
         self.assertIn("an OpenBot task starts none and finishes with `CI <sha> pending`", " ".join(text("ci.md").split()))
         self.assertIn("### Child tasks", r)
         hint = text("SKILL.md").split("**Context hint.**", 1)[1].split("\n\n", 1)[0]
@@ -410,14 +410,14 @@ class DevDocsTests(unittest.TestCase):
         # 2026-12-06: the named-lead route (`lead: <name>`, SendMessage) was never used in OpenBot runs; struck.
         self.assertNotIn("`lead: <name>`", r)
         self.assertIn("context full on <branch>; PR <url|none>; open next <step>, CI <sha|none>", r)
-        self.assertIn("`/dev next <N> on <branch>`", r)
+        self.assertIn("The lead goes on in a new task (`openbot-lead.md`)", r)
+        lead = " ".join(text("openbot-lead.md").split())
         # A context-full child's successor reuses its worktree, no remove-and-re-add.
-        self.assertIn("The parent starts a new task in the same worktree with `/dev next <N> on <branch>`", r)
-        self.assertNotIn("adds a fresh one", r)
-        self.assertIn("On `<main>` the run then ends", r)
+        self.assertIn("`DONE … context full` → a new task, same worktree, `/dev next <N> on <branch>`", lead)
+        self.assertNotIn("adds a fresh one", lead)
         # v4.12.4 RED: a child starts at its worktree root; with ROADMAP.md in a subfolder
         # `/dev next <N>` there stops with "No ROADMAP.md found".
-        self.assertIn("ROADMAP.md not at the repo root: `cd <its directory>, then /dev next <N>`", r)
+        self.assertIn("ROADMAP.md not at the repo root: `cd <its directory>, then /dev next <N>`", lead)
         self.assertNotIn("workspace card", r)
         self.assertNotIn("(Status, Session Start)", r)
         cm = " ".join((text("next.md") + text("state-old-format.md")).split())
@@ -511,12 +511,12 @@ class DevDocsTests(unittest.TestCase):
     def test_worktree_overview(self):
         # Overview + removal offer: RED 2 of 2 without it (no overview; invented criteria, guessed
         # command, dirty and live workspaces offered for removal under time pressure).
-        block = text("runtime.md").split("**Overview and clean-up**", 1)[1].split("**Dev servers", 1)[0]
-        # Review 04.12.2026: a deleted remote branch made `log origin/<branch>..HEAD` look empty, i.e. pushed.
-        for needle in ("`git worktree list`", "--porcelain", "origin/<branch>..HEAD",
-                       "`git rev-parse --verify -q origin/<branch>`", "merge-base --is-ancestor HEAD",
-                       "a deleted remote branch alone is not pushed",
-                       "never `--force`, never delete the branch", "not removable:", "don't ask"):
+        # Package B 2026-12-06: the criteria live in `lead-register.py worktrees` (tested there, incl. a
+        # deleted remote branch, review 04.12.2026); the lead file names the call and the removal rules.
+        block = " ".join(text("openbot-lead.md").split("## Overview and clean-up", 1)[1].split("**Context:**", 1)[0].split())
+        for needle in ("`<reg> worktrees <repo> --path <main checkout path> --main <main>`", "multiSelect",
+                       "\"Keep all\" last", "`not removable:` lines", "never `--force`, never delete the branch",
+                       "\"just clean up\" changes nothing"):
             self.assertIn(needle, block)
         self.assertIn('"Overview and clean-up"', text("commands.md"))
 
@@ -533,6 +533,26 @@ class DevDocsTests(unittest.TestCase):
             self.assertIn(needle, ask)
         self.assertNotIn("A relayed yes is not the user's yes", text("runtime.md"))
 
+    def test_openbot_lead(self):
+        # Package B 2026-12-06: a lead merged by hand after aborting the helper (`--max-min 9`, then
+        # `gh pr merge`), closed tasks after DONE and wrote ROADMAP.md itself; approvals need an exact card.
+        lead = " ".join(text("openbot-lead.md").split())
+        for needle in ("**never writes to the repo**", "**Whatever writes ROADMAP.md or STATE.md**",
+                       "At most **3 phase tasks** per project (`<reg> slots <repo>`",
+                       "--repo <main checkout path>", "default limits, `run_in_background`, `timeout` 7200000",
+                       "Never `gh pr merge`, not after an abort either: start the helper again",
+                       "**4** → `message_task` \"CI red on <sha>: repair per ci.md, then DONE\"",
+                       "`close_task` only after exit 0 or a phase the owner drops",
+                       "`openbot.ask_ui` card, `danger: true`", "**Scope**", "**Risk**", "**Rollback**",
+                       "covers that action and scope only", "skipped or expired card is none",
+                       "reject, skip or expiry → `message_task` \"not approved: do not run it\"",
+                       "The task runs the step, never the lead",
+                       "the register is the lead's memory", "`<reg> list <repo> --open`"):
+            self.assertIn(needle, lead)
+        self.assertNotIn("--max-min", lead)
+        self.assertIn("OpenBot lead (the agent's own chat): `openbot-lead.md`", text("SKILL.md"))  # in the router
+        self.assertTrue((DEV / "scripts" / "lead-register.py").is_file())
+
     def test_pick_and_parallel_phase(self):
         # /dev next <N> and /dev parallel: RED 2 of 2 without them (no rule; handoff without --branch,
         # ambiguous "/dev next — Phase N" prompt, race for the first free phase).
@@ -540,25 +560,27 @@ class DevDocsTests(unittest.TestCase):
         for needle in ("`/dev next <N>`", "Claimed by another branch", "Builds on a phase not yet `[x]`",
                        "The run ends after Phase N"):
             self.assertIn(needle, pick)
-        par = " ".join(text("runtime.md").split("**Parallel phase**", 1)[1].split("### Asking for the user", 1)[0].split())
-        for needle in ("`/dev parallel [<N> …]`", "multiSelect", "Not in OpenBot mode, or inside a task → say so, start nothing",
-                       "`git fetch -q && git worktree add <path> -b phase-<N>-<slug> --no-track origin/<main>`",
-                       "then `openbot.start_task` with title `phase-<N>-<slug>`", "never ask the user", "\"Work only in the worktree `<path>`: `/dev next <N>`\"",
-                       "counts the handed-off phases as claimed", "never runs `/dev parallel`"):
+        par = " ".join(text("openbot-lead.md").split())
+        for needle in ("`/dev parallel [<N> …]`", "multiSelect", "a line with the reason for each left out",
+                       "`git fetch -q && git worktree add <path> -b <branch> --no-track origin/<main>`",
+                       "`<branch>` = `phase-<N>-<slug>`", "`openbot.start_task` titled `<branch>`", "never ask the user",
+                       "Work only in the worktree <path>: /dev next <N>", "never merge, never start tasks"):
             self.assertIn(needle, par)
+        self.assertIn("Outside OpenBot or in a task, `/dev parallel` says so and starts nothing", " ".join(text("runtime.md").split()))
         self.assertNotIn("/dev next — Phase", text("runtime.md"))
         self.assertIn("/dev parallel", text("SKILL.md").split("---", 2)[1])
 
     def test_child_tasks_finish_with_done(self):
         workers = " ".join(text("runtime.md").split("### Child tasks", 1)[1].split())
-        self.assertIn("**Phase done** (`[x]` and pushed; `/dev` never merges — the PR waits for whoever merges): finish with `DONE from <you>: phase <N> done", workers)
-        self.assertIn("claim no further phase", workers)
-        self.assertIn("report `milestone end due <milestone>` to the parent when every phase of that milestone is `[x]`/`[—]` on `origin/<main>`", workers)
-        self.assertIn("the parent starts Milestone End as its own task via `Milestone End pending: <milestone>` in STATE.md", workers)
+        self.assertIn("**Phase done** (`[x]` and pushed): finish with `DONE from <you>: phase <N> done", workers)
+        self.assertIn("the lead merges", workers)
+        self.assertIn("claims no further phase", " ".join(text("runtime.md").split()))
+        # Package B 2026-12-06: the lead checks the milestone after each merge and starts Milestone End as a task.
+        lead = " ".join(text("openbot-lead.md").split())
+        self.assertIn("all phases of the milestone `[x]`/`[—]` on `origin/<main>` → a `milestone-end` task: \"append `Milestone End pending: <milestone>` to STATE.md, then `/dev`\"", lead)
         self.assertIn("on a Claude host cheap = haiku", " ".join(text("models.md").split()))
         # v4.16.7: a Milestone End task is itself a child and must run it; a non-merging child names the due milestone in its DONE.
-        self.assertIn("skips step 7.6 (Milestone End) unless its brief starts Milestone End (STATE.md `Milestone End pending:`), then it runs it", workers)
-        self.assertIn("if your task does not merge, name `milestone end due <milestone>` in your `DONE`", workers)
+        self.assertIn("skips step 7.6 (Milestone End) — the lead checks after each merge — unless its brief starts Milestone End, then it runs it", workers)
         self.assertIn("inherits the session model", " ".join(text("models.md").split()))
         self.assertNotIn("costliest", text("models.md"))
 
@@ -567,7 +589,7 @@ class DevDocsTests(unittest.TestCase):
         # instead of handing the phase off; without Orca agents had to guess the way off <main>.
         pre = " ".join(text("SKILL.md").split("### 2–3. Pre-Phase", 1)[1].split("### 4.", 1)[0].split())
         for needle in ("**On `<main>`** (`git branch --show-current`) claim nothing there.",
-                       "OpenBot mode: hand Phase N off as `/dev parallel <N>` does", "end the run as coordinator",
+                       "OpenBot mode: hand Phase N off as a task (`openbot-lead.md`)", "end the run as coordinator",
                        "git switch -c phase-<N>-<slug> --no-track origin/<main>",
                        "git push -u origin HEAD:refs/heads/<branch>"):
             self.assertIn(needle, pre)
@@ -847,11 +869,13 @@ class DevDocsTests(unittest.TestCase):
             for gone in ("team skill", "docs/team.md", "orchestrator's registry"):
                 self.assertNotIn(gone, body, str(p.relative_to(DEV)))
         rt = " ".join(text("runtime.md").split())
-        for needle in ("scripts/machine.py\" port take", "heavy lock <repo>", "heavy unlock",
-                       "scripts/merge-when-green.py\" --repo <path> --pr <n> --follow-deploy", "in the background",
-                       "exit 8: deploy red", "scripts/morning-report.py\"",
+        for needle in ("scripts/machine.py\" port take", "heavy lock <repo>", "heavy unlock", "in the background",
                        "an approval counts only as the owner's verbatim words with their date"):
             self.assertIn(needle, rt)
+        lead = " ".join(text("openbot-lead.md").split())
+        for needle in ("scripts/merge-when-green.py\" --repo <main checkout path> --pr <n> --follow-deploy",
+                       "**8** → close the task, `--status deploy-red`", "scripts/morning-report.py\""):
+            self.assertIn(needle, lead)
         for script in ("machine.py", "merge-when-green.py", "morning-report.py"):
             self.assertTrue((DEV / "scripts" / script).is_file(), script)
 
