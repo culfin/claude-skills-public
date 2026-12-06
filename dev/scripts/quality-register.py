@@ -63,12 +63,18 @@ Owner questions (class Q) are no findings: `add --class Q` writes them to docs/q
 (path or path:line) and key optional; the same open question asked again counts a repeat. The next Quality phase asks every open
 one (`list --questions`, P1 first) and sets each `answered: phase <N>` (commands.md).
 
-`add` dedupes: an open or planned entry with the same key and a location in the same file is the same
-finding — new locations join its `at`, the reporting phase joins `seen` (once per phase), no new entry.
+`add` dedupes: an open or planned entry with the same key, the same priority and a location in the same
+file is the same finding — new locations join its `at`, the reporting phase joins `seen` (once per phase),
+no new entry. Not the same finding: one of another priority (a note never hides in, or raises, a P1
+entry) and an entry planned for the reporting phase itself (that phase is fixing it; its gate reports
+something new, which closing the phase must not mark fixed) — `new: … (same key and file: <id>)`.
 It prints `new: <id> …` or `repeat: <id> (seen <n>x) …`, then `cause rule: …` once the key's open
 entries were reported 3 times in all (3 entries, or fewer reported more often): plan one cause phase
-for the key instead of a fix per entry (commands.md, "Quality and cause phases"). `list` shows open and planned entries, P1
-first; `--group key` counts them per cause key, most first, and marks the keys the cause rule hits.
+for the key instead of a fix per entry (commands.md, "Quality and cause phases"). If ROADMAP.md (next
+to docs/) already has an open `Phase <N>: Cause: <key>`, it prints `cause phase: Phase <N> … set <ids>
+"planned: phase <N>"` for the key's open entries instead — never a second cause phase. `list` shows open
+and planned entries, P1 first; `--group key` counts them per cause key, most first, and marks the keys
+the cause rule hits (`[cause rule]`) or an open cause phase takes (`[cause phase <N>]`).
 
 `verify` (Milestone End, before the quality phase is planned) checks every open and planned entry
 against the code: no file of its `at` exists any more → `gone:` (`--apply` sets `dropped: code
@@ -322,16 +328,19 @@ def add(root, cls, key, at, by, text, source=None, guard=None, date=None, priori
         raise ValueError(f"key {key!r}: a new key takes letters only (accessibility, not a11y): secret scanners "
                          f"read a key with digits as a token")
     files = {file_of(a) for a in at}
-    for e in entries:
-        if (e.get("key") == key and status_kind(e.get("status")) in ("open", "planned")
-                and files & {file_of(a) for a in e.get("at", [])}):
+    same = [e for e in entries if e.get("key") == key and files & {file_of(a) for a in e.get("at", [])}]
+    for e in same:
+        # A note is no repeat of a P1 entry, and the phase fixing a planned entry reports something new.
+        if (status_kind(e.get("status")) in ("open", "planned") and e.get("priority") == PRIORITY[cls]
+                and e.get("status") != f"planned: {by}"):
             e["at"] += [a for a in at if a not in e["at"]]
             if by not in {s.get("by") for s in e.get("seen", [])}:
                 e.setdefault("seen", []).append({"by": by, "date": date})
             save(root, entries)
             return (f"repeat: {e['id']} (seen {len(e['seen'])}x) {e['priority']} {e['class']} {key} — "
-                    f"{', '.join(e['at'])} [{e['status']}]") + cause_rule(entries, key)
-    closed = [e["id"] for e in entries if e.get("key") == key and files & {file_of(a) for a in e.get("at", [])}]
+                    f"{', '.join(e['at'])} [{e['status']}]") + cause_rule(entries, key, root)
+    closed = [e["id"] for e in same if status_kind(e.get("status")) not in ("open", "planned")]
+    beside = [e["id"] for e in same if status_kind(e.get("status")) in ("open", "planned")]
     e = {"id": next_id(entries, origin_of(by), root, by, "\n".join([key, *sorted(at), text.strip()])),
          "key": key, "class": cls, "priority": PRIORITY[cls], "at": list(at),
          "text": text.strip(), "seen": [{"by": by, "date": date}], "status": "open"}
@@ -343,8 +352,9 @@ def add(root, cls, key, at, by, text, source=None, guard=None, date=None, priori
         e["branch"] = branch
     entries.append(e)
     save(root, entries)
-    hint = f" (closed before: {', '.join(closed)})" if closed else ""
-    return f"new: {e['id']} {e['priority']} {cls} {key} — {', '.join(at)}{hint}" + cause_rule(entries, key)
+    hint = (f" (closed before: {', '.join(closed)})" if closed else "") + (
+        f" (same key and file: {', '.join(beside)})" if beside else "")
+    return f"new: {e['id']} {e['priority']} {cls} {key} — {', '.join(at)}{hint}" + cause_rule(entries, key, root)
 
 
 def ask(root, key, at, by, text, source=None, date=None, priority=None):
@@ -390,11 +400,34 @@ def ask(root, key, at, by, text, source=None, date=None, priority=None):
     return f"question: {e['id']} {priority} — {e['text']}"
 
 
-def cause_rule(entries, key):
-    """The cause-rule line for `key`, or '': its open entries were reported CAUSE_RULE times in all."""
+CAUSE_PHASE = re.compile(r"^\s*- \[[ ~!]\] Phase ([0-9A-Za-z.]+):? Cause: ([a-z0-9, -]+?)(?: @|$)")
+
+
+def cause_phases(root):
+    """{key: phase} for the cause phases ROADMAP.md (next to docs/) still has open ([ ], [~], [!])."""
+    try:
+        text = (Path(root) / "ROADMAP.md").read_text(encoding="utf-8")
+    except OSError:
+        return {}
+    out = {}
+    for line in text.splitlines():
+        m = CAUSE_PHASE.match(line)
+        if m:
+            for k in m.group(2).split(","):
+                out.setdefault(k.strip(), m.group(1))
+    return out
+
+
+def cause_rule(entries, key, root=None, phases=None):
+    """The cause-rule line for `key`, or '': its open entries were reported CAUSE_RULE times in all. A
+    cause phase for the key still open in ROADMAP.md takes its open entries instead: no second one."""
     opened = [e for e in entries if e.get("key") == key and status_kind(e.get("status")) == "open"]
+    phase = (cause_phases(root) if phases is None and root is not None else phases or {}).get(key)
+    if phase and opened:
+        return (f"\ncause phase: Phase {phase} (Cause: {key}) is planned — set "
+                f"{', '.join(str(e.get('id')) for e in opened)} \"planned: phase {phase}\"; no new cause phase")
     reports = sum(len(e.get("seen", [])) for e in opened)
-    if reports < CAUSE_RULE:
+    if phase or reports < CAUSE_RULE:
         return ""
     return (f"\ncause rule: {key} reported {reports}x ({', '.join(str(e.get('id')) for e in opened)}) — plan one "
             f"cause phase for the key (fix the cause, add a guard, close every entry), no phase per entry "
@@ -678,13 +711,14 @@ def main(argv=None):
     elif args.json:
         print(json.dumps(rows, ensure_ascii=False, indent=1))
     elif args.group:
-        groups = {}
+        groups, phases = {}, cause_phases(args.root)
         for e in rows:
             groups.setdefault(e.get("key"), []).append(e)
         for k, es in sorted(groups.items(), key=lambda kv: (-len(kv[1]), kv[0])):
             prios = ", ".join(f"{pr} {sum(1 for e in es if e.get('priority') == pr)}"
                               for pr in ("P1", "P2", "P3") if any(e.get("priority") == pr for e in es))
-            due = " [cause rule]" if cause_rule(es, k) else ""
+            phase = phases.get(k) if any(status_kind(e.get("status")) == "open" for e in es) else None
+            due = f" [cause phase {phase}]" if phase else " [cause rule]" if cause_rule(es, k, phases=phases) else ""
             print(f"{k}: {len(es)} ({prios}) — {', '.join(str(e.get('id')) for e in es)}{due}")
     else:
         for e in rows:
