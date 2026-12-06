@@ -396,6 +396,9 @@ class RegisterTests(unittest.TestCase):
         self.assertEqual([l.split()[:2] for l in out.strip().splitlines()],
                          [["P1", "q27-1"], ["P2", "q27-2"], ["P3", "q28-1"]])
         self.assertEqual(self.run_cli("list", "--count")[1].strip(), "0")  # P1 counts stay findings only
+        # 2026-12-06: `--priority` (and `--key`) ignored with --questions: 28 counted instead of 11 P1.
+        self.assertEqual(self.run_cli("list", "--questions", "--priority", "P1", "--count")[1].strip(), "1")
+        self.assertEqual(self.run_cli("list", "--questions", "--key", "csv-codes", "--count")[1].strip(), "1")
         self.assertEqual(self.run_cli("set", "q27-1", "--status", "answered: phase 31")[0], 0)
         self.assertEqual(self.run_cli("set", "q27-2", "--status", "fixed: 3f9c2a1")[0], 1)
         self.assertEqual(self.run_cli("list", "--questions", "--count")[1].strip(), "2")

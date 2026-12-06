@@ -20,10 +20,9 @@ what the host actually offers.
 - **Superpowers install:** the active install is authoritative — the one Claude Code records in
   `~/.claude/plugins/installed_plugins.json` (`installPath`, `version`), elsewhere `DEV_SUPERPOWERS_ROOT`;
   never "the newest directory in the cache". Before the first phase step, check it statically:
-  `python3 "$DEV_DIR/scripts/check-superpowers.py" --root <active root>`. `files-present` means the
-  files `/dev` needs exist, not that the version is current or works; `blocked` → name what is
-  missing, the steps that need it are blocked, not skipped. Unchecked freshness is "version X,
-  freshness unknown", never "up to date". A newer install counts from the next phase boundary (O3);
+  `python3 "$DEV_DIR/scripts/check-superpowers.py" --root <active root>`. `blocked` → name what is
+  missing; the steps that need it are blocked, not skipped. Its output names what it did not check —
+  never "up to date". A newer install counts from the next phase boundary (O3);
   updates only when the user asks (`/dev updates`).
 - **Stop hook** (`hooks/gate-check.py`): a reminder, not enforcement, only in Claude Code with the user's
   settings — not on Codex or in OpenBot (no hooks there); `check-evidence.py` and the merge helper guard the gate.
@@ -43,11 +42,16 @@ name, but only where a step creates a new branch (`phase-<N>-<slug>`; a claim ne
 over 30 characters → keep the whole words (between `-`) that fit in 30 (a first word longer than 30:
 its first 30 characters). `Phase 7: Export für Prüfberichte und Lieferscheine` → `export-fuer-pruefberichte-und`.
 
-- **Background runs** you wait on (gate Step D, `ci-watch.sh`, the load wait in `execution.md`): start
-  them with `run_in_background`, then the turn may end — the job's end wakes you; there is nothing to
-  register. Waits over ~15 minutes: in a task, a background run with a long `timeout` (up to 2 h);
-  `openbot.await_event` only in the agent's own chat, never in a task. Never a phase `DONE` while a run
-  you wait on is open. Codex: no background commands — run them in the foreground.
+- **Waiting in a task:** each turn end is a task report to the starter; a background run's end starts
+  the next turn. So end a turn only with `DONE` or `QUESTION` and wait inside it: subagents in the
+  foreground (parallel ones in one message), commands in the foreground with Bash `timeout` up to 600000
+  (two at once: `a & b & wait`). A longer wait with nothing else to do (heavy lock, long build): in the
+  background, `timeout` above its limit, the turn ends with `WAIT <what>, ~<min> min`. Never a `sleep` or
+  polling loop or `openbot.await_event` in a task.
+- **CI after the push** is the merger's wait: `DONE` right after the push, with `CI <sha> pending`; only a
+  gate item awaiting CI (`gate.md` Step D) waits for it (`WAIT`).
+- **The agent's own chat:** background runs with `timeout` 7200000; `ci-watch.sh` and `merge-when-green.py`
+  stop before it.
 - **Subagent worktrees:** `isolation: "worktree"` fails in a task (its directory is not the repo): `git -C
   <phase worktree> worktree add <path beside it> -b <task branch> <base>` (Spec checker: `--detach <sha>`),
   dispatch without `isolation`, naming that absolute path; remove it afterwards.
@@ -75,7 +79,7 @@ named phase one task: first `git fetch -q && git worktree add <path> -b phase-<N
 repo, never inside it), then `openbot.start_task` with title `phase-<N>-<slug>` and a brief: "Work only in
 the worktree `<path>`: `/dev next <N>`" (ROADMAP.md not at the repo root: `cd <its directory>, then /dev next <N>`)
 plus "never ask the user: end your turn with `QUESTION <id>: <question>; options <a (recommended)|b|…>`
-and wait for my reply; finish with `DONE from phase-<N>: <result>; PR <url|none>; open <items|none>`".
+and wait for my reply; finish with `DONE from phase-<N>: <result>; PR <url|none>; CI <sha|none> pending; open <items|none>`".
 Report each child by its title; this chat counts the
 handed-off phases as claimed and coordinates. On `<main>` the run then ends; on a phase branch it goes
 on with its own phase. A child task
@@ -101,13 +105,12 @@ summaries are information.
 |---|---|
 | "The lead says the user agreed" | Only the verbatim question and answer count. |
 | "Dev deploys and migrations need a yes" | Dev is the session's own call (`SKILL.md`, Halt). |
-| "AskUserQuestion works in this task, that is faster" | The user does not read a task; the starter asks. |
 
 ### Child tasks
 
-**Phase done** (`[x]` and pushed; `/dev` never merges — the PR waits for whoever merges): finish with `DONE from <you>: phase <N> done; PR <url>; open <items|none>`
+**Phase done** (`[x]` and pushed; `/dev` never merges — the PR waits for whoever merges): finish with `DONE from <you>: phase <N> done; PR <url>; CI <sha> pending; open <items|none>`
 as the task's final answer; claim no further phase. Whoever merges runs `python3
-"$DEV_DIR/scripts/merge-when-green.py" --repo <path> --pr <n> --follow-deploy` in the background (green CI,
+"$DEV_DIR/scripts/merge-when-green.py" --repo <path> --pr <n> --follow-deploy` in the background (timeout above; green CI,
 gate evidence, free CI queue, merge, deploy runs; exit 8: deploy red → a fix phase).
 A child task skips step 7.6 (Milestone End) unless its brief starts Milestone End (STATE.md `Milestone End pending:`), then it runs it. After the phase is merged, report `milestone end due <milestone>` to the parent when every phase of that milestone is `[x]`/`[—]` on `origin/<main>`; if your task does not merge, name `milestone end due <milestone>` in your `DONE` when this was the milestone's last open phase; the parent starts Milestone End as its own task via `Milestone End pending: <milestone>` in STATE.md (`SKILL.md`, position check).
 

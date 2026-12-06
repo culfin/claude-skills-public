@@ -1174,3 +1174,33 @@ def test_explicit_missing_ci_config_refuses(tmp_path):
     d.mkdir()
     r, log, _ = run(d, extra_env={"DEV_CI_CONFIG": str(d / "missing.json")})
     assert r.returncode == 2 and not merged(log), r.stdout
+
+
+def _parser_defaults():
+    import importlib.util
+    spec = importlib.util.spec_from_file_location("mwg_defaults", SCRIPT)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod.build_parser().parse_args(["--repo", ".", "--pr", "1", "--follow-deploy"])
+
+
+def test_default_limits_fit_one_background_run():
+    # OpenBot 2026-12-06: a background Bash run ends after at most 2 h; the old defaults (120 + 90 min) did not
+    # fit, so a lead's merge watcher was killed before the deploy ended.
+    a = _parser_defaults()
+    assert a.max_min + a.deploy_max_min + a.poll / 60 <= 115
+
+
+def test_pending_ci_says_what_it_waits_for(tmp_path):
+    # A lead saw no line for ~15 min while the helper waited; every wait names its reason.
+    r, log, _ = run(tmp_path, checks=("PENDING", "PENDING", "SUCCESS"))
+    assert r.returncode == 0, r.stderr
+    assert "waiting: CI pending on" in r.stdout
+    assert r.stdout.count("waiting: CI pending on") == 1  # once per reason, not every poll
+
+
+def test_repo_slug_gets_a_clear_message(tmp_path):
+    r = subprocess.run([sys.executable, str(SCRIPT), "--repo", "acme/shop", "--pr", "7"], capture_output=True,
+                       text=True, timeout=30, cwd=tmp_path)
+    assert r.returncode == 2
+    assert "local checkout path" in r.stdout + r.stderr and "acme/shop" in r.stdout + r.stderr

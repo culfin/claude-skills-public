@@ -116,7 +116,7 @@ Only the chat the user reads asks the user; child tasks ask their starter (`runt
 ## The run
 
 A run over several phases starts with the bundled round (`befragung.md`); `/dev next <N>` and a child
-task skip it. **OpenBot:** a background run wakes you when it ends; register nothing.
+task skip it. **OpenBot task:** each turn end is a report — wait inside the turn (`runtime.md`).
 **The run halts only for:**
 
 - clarification questions only the user can answer (`befragung.md`);

@@ -363,9 +363,15 @@ class DevDocsTests(unittest.TestCase):
         r = " ".join(text("runtime.md").split())
         self.assertNotIn("orca", r.lower())
         self.assertIn("## OpenBot", r)
-        self.assertIn("the job's end wakes you; there is nothing to register", r)
-        self.assertIn("`openbot.await_event` only in the agent's own chat, never in a task", r)
-        self.assertIn("a background run with a long `timeout` (up to 2 h)", r)
+        # OpenBot runs 04.-06.12.2026: every turn end of a task is a task report (838 seen); 66 % of the
+        # reports were "I'm waiting …", and 590 foreground sleep loops polled the task's own background output.
+        self.assertIn("each turn end is a task report to the starter; a background run's end starts the next turn", r)
+        self.assertIn("So end a turn only with `DONE` or `QUESTION` and wait inside it", r)
+        self.assertIn("the turn ends with `WAIT <what>, ~<min> min`", r)
+        self.assertIn("Never a `sleep` or polling loop or `openbot.await_event` in a task", r)
+        self.assertIn("**CI after the push** is the merger's wait: `DONE` right after the push, with `CI <sha> pending`", r)
+        self.assertIn("background runs with `timeout` 7200000", r)
+        self.assertIn("an OpenBot task starts none and finishes with `CI <sha> pending`", " ".join(text("ci.md").split()))
         self.assertIn("### Child tasks", r)
         hint = text("SKILL.md").split("**Context hint.**", 1)[1].split("\n\n", 1)[0]
         self.assertIn('As a child task: `runtime.md`, "Child tasks" instead.', hint)
@@ -688,7 +694,7 @@ class DevDocsTests(unittest.TestCase):
         self.assertIn("`installPath` in `~/.claude/plugins/installed_plugins.json`", e)
         self.assertNotIn("First explicit `/dev` run", s)
         self.assertIn("`/dev next <N>` and a child task skip it", s)
-        self.assertIn("**OpenBot:** a background run wakes you when it ends; register nothing.", s)
+        self.assertIn("**OpenBot task:** each turn end is a report — wait inside the turn (`runtime.md`).", s)
         self.assertIn("`## Position` is written only at a halt, pause or hand-off", s)
         self.assertNotIn("Each step overwrites", s)
         self.assertIn("push gate and completion commit together (except: `ci.md`)", s)
