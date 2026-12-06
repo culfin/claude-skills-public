@@ -26,7 +26,7 @@ step needs.
 | Command or step | File | When |
 |---|---|---|
 | `/dev`, `/dev next` | this file | Session Start |
-| `/dev next <N>`; `/dev parallel [<N> …]` | `next.md`; for `parallel` also `runtime.md` | On the command |
+| `/dev next <N>`; `/dev parallel [<N> …]` | `next.md`; OpenBot lead (the agent's own chat): `openbot-lead.md` | On the command |
 | `/dev init` | `roadmap-creation.md` | Roadmap Creation (writes and commits ROADMAP.md, STATE.md) |
 | `/dev status`, `skip`, `add`, `reorder`, `pause`, `review` (Pre-Release Review); Milestone End | `commands.md` | On the command |
 | "stop", "drop it", "cancel", "do something else" in a `[~]`/`[!]` phase | `commands.md` | Phase Interruption, at once |
@@ -105,7 +105,7 @@ Beyond dev, the user decides:
 - anything that touches secrets, keys or credentials
 
 Procedure: stop, say in one sentence what would happen and what cannot be undone,
-propose, get approval. A plan that describes the step is not approval. An approval must
+propose, get approval (OpenBot: the card in `openbot-lead.md`). A plan that describes the step is not approval. An approval must
 name the action: "looks fine" to another question is none. A production deploy or release approval
 comes with a rollback plan (trigger, steps, time to restore), stated before asking.
 
@@ -154,9 +154,8 @@ cause phases"; `/dev next <N>`: N still runs).
 ### 2–3. Pre-Phase and pre-skill handoff
 
 1. **CI status first:** every SHA under `## CI` in `.dev/phase-*.md` and in `docs/gates/phase-*.md` of this milestone's phases; any SHA there → read `ci.md` for status and repairer: own `red`/`timeout` SHAs → repair before this phase starts. Of their `## Traps` (older: `## Minor (deferred)`), read only the items whose files this phase touches, as traps for this phase.
-2. **On `<main>`** (`git branch --show-current`) claim nothing there. OpenBot mode: hand Phase N off as
-   `/dev parallel <N>` does (`runtime.md`, "Parallel phase"), report the child task and end the run
-   as coordinator. Otherwise `git fetch -q && git switch -c phase-<N>-<slug> --no-track
+2. **On `<main>`** (`git branch --show-current`) claim nothing there. OpenBot mode: hand Phase N off as a
+   task (`openbot-lead.md`) and end the run as coordinator. Otherwise `git fetch -q && git switch -c phase-<N>-<slug> --no-track
    origin/<main>` (slug: `runtime.md`), then claim there; push it only as `git push -u origin HEAD:refs/heads/<branch>`.
    Mark phase `[~]` in ROADMAP.md with `@claim:<current branch>@<today>`. New phase: create `.dev/phase-<N>.md` with `Branch: <current branch>`, `## Position` and `Phase base: <git rev-parse HEAD>`; a `[!]` phase without one stays `[!]`, its file per `next.md`, `phase file missing:`. Takeover: replace the claim and only the `Branch:` line; `Phase base:` stays. Commit them at once as `roadmap: claim Phase N` on this branch, push it (refspec above) if the repo has a remote — never a PR or commit to `<main>` for a claim: `state-check.py` reads claims from every recent branch.
 3. Resolve pre-skills: `defaults.phase-types.<@type>.pre` from the frontmatter (post-skills: `.post`); an unknown type → empty lists (reported once, "Parse phases"). Built-in phase types and `@gate:`: `gate.md`.
