@@ -1,8 +1,7 @@
 # Onboarding and first run
 
-The first run decides whether someone comes back. The aim is not to teach the
-product but to get the person to the first moment where it is useful to them,
-with as little in the way as possible. Empty states themselves are specified in
+Aim: get the person to the first moment the product is useful to them, with as
+little in the way as possible — not to teach the product. Empty states themselves are specified in
 `states.md#empty`; copy rules are in `ux-writing.md#empty-states-and-onboarding-copy`.
 
 ## Define the first useful moment
@@ -66,5 +65,4 @@ before the person has any context for them.
 - Retention after one and four weeks as the downstream signal.
 
 Instrument these when the flow ships, not afterwards. Every larger product
-change is also an onboarding change: walk through the first run again,
-because nobody else on the team still sees it.
+change is also an onboarding change: walk through the first run again.

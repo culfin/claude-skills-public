@@ -3,9 +3,6 @@
 **Question:** Where does this code do the wrong thing for an input, state or order of events that
 can really occur?
 
-Work through the lenses below. For each, look for the concrete input that breaks the code — if you
-cannot construct one, it is not a finding.
-
 ## Lenses
 
 1. **Assumptions.** What must be true for this line to work — non-empty, already loaded, unique,

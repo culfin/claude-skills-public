@@ -5,7 +5,7 @@ With a plan (`@plan:`); `execution.md` Setup applies.
 ## Ledger
 
 `<workspace>/progress.md`, first line `# SDD ledger — plan: <plan file>`. Every task transition gets a
-line the moment it happens (memory does not survive compaction):
+line the moment it happens:
 
 ```
 Task 2: dispatched (worktree /abs/path, branch task-2, BASE 3f9c2a1)
@@ -19,8 +19,7 @@ Task 5: built inline — <reason>   (main session; limits: `gate.md` Path)
 **Resume** reads the ledger, then `git worktree list` and the task branches: `complete` → skip.
 `dispatched`, `reviewed`, `fix round` or `interrupted` with its worktree or branch still there →
 continue from that state — review its commits, or redispatch into that same worktree (as in fix rounds
-4–5 below) — never a second fresh dispatch (two branches for one task). Worktree and
-branch gone → dispatch fresh.
+4–5 below) — never a second fresh dispatch. Worktree and branch gone → dispatch fresh.
 
 ## Planned phase — waves
 
@@ -31,19 +30,16 @@ branch gone → dispatch fresh.
    unknown or duplicate id) → fix the JSON from the plan; never guess the order.
 3. Per task: `bash "$SDD/scripts/task-brief" <plan> <N>` writes the brief. The dispatch carries the
    brief path ("read this first — it is your requirements"), interfaces from earlier tasks, your
-   rulings, and the report path `…/task-<N>-report.md` — absolute paths, because the workspace is
-   git-ignored and does not exist inside a task worktree.
+   rulings, and the report path `…/task-<N>-report.md` — absolute paths (task worktrees lack the git-ignored workspace).
 
-**Per wave.** Before it starts, the phase's own work is committed — a task worktree starts from a
-commit, and uncommitted changes are not in it (changes that are not the phase's stay untouched).
-Record the wave's BASE (`git rev-parse HEAD` on the phase branch).
+**Per wave.** Before it starts, commit the phase's own work (task worktrees start from a commit; changes
+not the phase's stay untouched). Record the wave's BASE (`git rev-parse HEAD` on the phase branch).
 
 - **More than one task in the wave:** dispatch each implementer with `isolation: "worktree"` (an OpenBot task: `runtime.md`, "Subagent worktrees").
   If the worktree does not start from the phase branch's HEAD (host-dependent), the implementer first
-  creates its task branch from BASE (given in the dispatch) — else the review package fails. A
+  creates its task branch from BASE (given in the dispatch). A
   single-task wave, or a host without worktree isolation, runs serially in the current tree.
-- **Load brake** (an OpenBot task: one check, then the wave in one message in the foreground): one Agent call per message, with `bash "$DEV_DIR/scripts/load-ok.sh"` before each —
-  load changes only between messages. Exit 1 → one background `bash "$DEV_DIR/scripts/load-ok.sh" --wait`
+- **Load brake** (an OpenBot task: one check, then the wave in one message in the foreground): one Agent call per message, with `bash "$DEV_DIR/scripts/load-ok.sh"` before each. Exit 1 → one background `bash "$DEV_DIR/scripts/load-ok.sh" --wait`
   (polls ≤ 10 min; its end wakes you; no foreground `sleep`); exit 1 again →
   run the rest serially in the current tree. A serial task's BASE is HEAD before its
   dispatch (ledger line).
@@ -72,7 +68,7 @@ commits are. After each round, a scoped re-review:
 task's acceptance criteria verbatim: a fix that weakens one (a looser value, a dropped case) is a finding.
 **Still open after round 5 — rule, don't stall:** stop dispatching for it and rule on each open
 finding, spec first: ledger `Task <N>: parked — <finding> — Ruling: <decision> — <why> — <cost if
-wrong>` (the gate's Step A sees that code again; Step B triages the finding); the task then merges as `complete`. A ruling a later task builds on goes into that task's dispatch. Then the run goes on;
+wrong>`; the task then merges as `complete`. A ruling a later task builds on goes into that task's dispatch. Then the run goes on;
 it halts only when every way forward would be a guess, or for "Halt on Irreversible Actions". An implementer or
 reviewer naming a weakness of the task's own tests (one that cannot fail, tests a parameter instead
 of the default) starts a fix round — never `minor`. No RED evidence (new tests failing first) in a
@@ -81,8 +77,8 @@ starts one too. Minor findings go to the ledger as `Task <N>: minor (deferred): 
 
 **Merge after the wave,** once every task in it is reviewed clean or parked: bring the task branches into the
 phase branch one by one in plan order (`git merge --no-ff <task branch>`, or cherry-pick its commits)
-and run the unit tests after each merge, so a red run names the task that broke it — that task goes
+and run the unit tests after each merge; a task whose merge turns them red goes
 back into its fix loop. A conflict → `git merge --abort`, and run that task again serially on top of
 the merged state (same brief, same review loop). Then remove the task worktrees (`git worktree remove
-<path>`) and delete merged task branches with `git branch -d` (it refuses unmerged work); an unmerged
+<path>`) and delete merged task branches with `git branch -d`; an unmerged
 branch stays and is named in the ledger.

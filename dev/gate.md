@@ -26,6 +26,7 @@ python3 "$DEV_DIR/scripts/gate-tier.py" --base <phase base> --type <@type> --tas
 the parent of its `roadmap: claim` commit; a `Phase head:` line: `state-old-format.md`). `*.md` files count only towards sensitive paths,
 not size. Line 1 is `small` or `large`, the `- …` lines are the reasons; copy both into the checklist
 header. Exit 2 means git failed — fix the base ref, never guess a tier. `@gate: full` forces large (`--gate full`).
+A sensitive path the script missed → rerun the tier with `--gate full`, name the path in the gate summary; never argue the tier.
 
 ## Phase Types
 
@@ -85,7 +86,7 @@ Appended to the phase file (`state.md`) at `[~]` → `[!]`.
 - **A checkmark carries its evidence and the state it ran on:**
   `- [x] Typecheck + lint + tests — 0 errors, 412 passed @3f9c2a1b7d04`. Tick it right after the
   check with `python3 "$DEV_DIR/scripts/check-evidence.py" mark "<item>" "<evidence>"`. No evidence, no
-  checkmark — "should pass" and "I checked that earlier" are not evidence. **Test items name how
+  checkmark. **Test items name how
   many tests ran,** per suite (`unit 412 passed, e2e 18 passed`), or `no tests configured`: a runner
   that found no tests exits green too.
 - A trigger that does not fire → the item is not listed.
@@ -100,7 +101,7 @@ Appended to the phase file (`state.md`) at `[~]` → `[!]`.
   as long as a checked `Fix review` carries the current state.
   Typecheck + lint + tests, Production Build, E2E Tests, Similar-bugs scan, Fix
   review and their Second opinion items are always rerun on the final state. If the scope or the acceptance criteria
-  change, rerun the affected reviews: they answered a different question.
+  change, rerun the affected reviews.
 - **A command whose output was not read has not run.** A pipe (`| tail`, `2>/dev/null`) can
   swallow the exit status; when in doubt, rerun without it.
 
@@ -193,8 +194,7 @@ same analyzer file, or an equivalent tool), never the implementer on its own cha
   or red run is unclear, the fix agent follows `superpowers:systematic-debugging`.
 - **Fix review** — afterwards, rerun only the analyses that had a critical finding, with the
   requirement (a weakened criterion is critical), only on the fix diff against the wave's `@state`, untracked files included:
-  `git diff <@state of the wave> $(python3 "$DEV_DIR/scripts/check-evidence.py" id)` (two trees, so
-  files untracked at the wave do not show as deleted). Add `- [ ] Fix review` (and
+  `git diff <@state of the wave> $(python3 "$DEV_DIR/scripts/check-evidence.py" id)`. Add `- [ ] Fix review` (and
   `- [ ] Similar-bugs scan` if a defect was fixed) now; tick Fix review with the merged result.
 - A Fix review with a new critical finding starts the next round. Two analyses disagree → the
   requirement's wording decides; it does not → ask the user (once per run). **The limit counts attempts per
@@ -241,6 +241,8 @@ Permanent, in `docs/gates/phase-<N>.md` before the gate commit:
 - Known pre-existing failures: <none | test, evidence it fails on the base, follow-up>
 ```
 
+**Pre-existing failure** — only with proof: the **same** failure (same test, same cause) on the unchanged base, in a separate worktree, never by resetting the user's tree; this change neither causes nor hides it; its own tests pass. Record it — *completed with a known pre-existing failure*, never "all green". It never excuses a failing required CI run.
+
 ## Evidence check and Gate commit
 
 **Evidence check:** `python3 "$DEV_DIR/scripts/check-evidence.py" check --before-commit` must
@@ -252,15 +254,4 @@ items: only the Fix review). It checks consistency, not truth — reading the ev
 - First `git branch --show-current` and `git status --porcelain`. Wrong branch → stop and ask.
 - Stage the phase's paths explicitly, `.dev/phase-<N>.md`, `docs/gates/phase-<N>.md` and `docs/quality/` included,
   never `git add -A` or `git add .`. Changes to files the phase did not touch (a parallel session, tools rewriting files) stay out; unclear → ask.
-- Push and `ci-watch.sh` (`ci.md`): a phase's gate commit goes out with its completion commit.
-
----
-
-## Rationalizations — the Excuses Used to Bypass the Gate
-
-If one of these thoughts comes up, that is the signal to **do** the step.
-
-| Thought | Reality |
-|---|---|
-| "The tier script said small, but this touches auth — fine, it said small" | If it missed a sensitive path, rerun the tier with `--gate full` and note the missed path in the gate summary; never argue the tier. |
-| "The error was already there before" | Then prove it: the **same** failure (same test, same cause) on the unchanged base, in a separate worktree, never by resetting the user's tree; this change neither causes nor hides it; its own tests pass. Record it — *completed with a known pre-existing failure*, never "all green". It never excuses a failing required CI run. |
+- Push and `ci-watch.sh` (`ci.md`, steps 1–2).

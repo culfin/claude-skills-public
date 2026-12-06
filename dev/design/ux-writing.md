@@ -1,7 +1,6 @@
 # UX writing
 
-Interface text is part of the design, not filler added at the end. Draft real
-copy with the layout; lorem ipsum hides length problems and unclear flows.
+Draft real copy with the layout, never lorem ipsum.
 Product UI copy is calm and plain. No hype, no exclamation marks in routine
 messages, no jokes in error states.
 

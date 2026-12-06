@@ -34,7 +34,7 @@ strategy, trade-offs, architecture diagrams, findings, decision lists, legal rea
 
 ### Show screen — the Procedure
 
-Wherever **"Show screen"** appears in this skill, this is exactly what is meant — automatically, without asking:
+**"Show screen"** anywhere in this skill means exactly this, without asking:
 
 1. **Write the fragment** (a building block from `companion-screens.md`, no `<html>`/`<head>`) with the `Write`
    tool into `${TMPDIR:-/tmp}/dev-screens/<repo name>/src/<name>.html` — outside the repo, a new name per
@@ -49,7 +49,7 @@ Wherever **"Show screen"** appears in this skill, this is exactly what is meant 
    who does not see the task: its `QUESTION` names `Screen: <page path>`, and the starter shows
    that page before asking the user.
 
-A screen shows the state **after** the change, never the one before — it is the confirmation surface.
+A screen shows the state **after** the change, never the one before.
 **Real screens** of the running app come from Playwright (a dev server as in `runtime.md`); save the shots into the screen's `src/` folder.
 Not here: Claude Code Artifacts and `/design` publish to claude.ai (external storage) — only on the user's
 explicit word.

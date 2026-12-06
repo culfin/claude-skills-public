@@ -30,7 +30,7 @@ Owner decisions: <verbatim with date | none>
 ```
 
 **A report's first line decides.** `QUESTION` → `--status question --question "<line>"`; ask the owner
-(`openbot.ask_user`, recommended first; a `Screen:` page via `openbot.html_render`), relay the answer
+with options as `runtime.md` says (open questions repeated on "what now?" too; a `Screen:` page via `openbot.html_render`), relay the answer
 verbatim with date (`openbot.message_task`), `--status running --no-question`. `WAIT` → `--status wait`,
 no message. `DONE … context full` → a new task, same worktree, `/dev next <N> on <branch>`. `DONE … PR` →
 `--pr <url> --status merging`, merge. A `Prototype:`/`URL:` link → `--note`; name it at each

@@ -11,7 +11,7 @@ The interview replaces only the conversation of `superpowers:brainstorming`; siz
 2. **Gather facts yourself.** Anything that code, configuration or documentation can answer is
    looked up — never ask the user. A running search is an open prerequisite: only
    the questions that depend on it wait.
-3. **Decision tree.** First list the phase's decisions as a tree, each with the decisions hanging off it. The **frontier** is every open decision whose prerequisites are
+3. **Decision tree.** First list the phase's decisions as a tree of dependent decisions. The **frontier** is every open decision whose prerequisites are
    settled. Each round asks the whole frontier, then recompute it.
    The tree visits each **checklist area** that applies — a decision from the user, a looked-up fact
    with its source, or "n/a: <why>":
@@ -41,8 +41,7 @@ The interview replaces only the conversation of `superpowers:brainstorming`; siz
    A question with a UI/UX side shows its screen or prototype **before the `AskUserQuestion` call** (`companion.md`).
    **Core-rule phase** (`SKILL.md` 4a): the first question shows the `Domain model:` — Current and
    Intended side by side — and asks whether Intended is what the user means: "matches" or "differs"
-   with the difference in their words, neither marked "(Recommended)": Intended is your draft, a
-   recommendation invites a click-through. It asks about the rule, never a solution. Record the answer as `Confirmed: <who>, <date>`.
+   with the difference in their words, neither marked "(Recommended)". It asks about the rule, never a solution. Record the answer as `Confirmed: <who>, <date>`.
 5. **The user ends the interview, never you.** When the frontier looks empty, ask via `AskUserQuestion`
    with the decisions as a short list in the question, one line per checklist area, each area that
    rests only on an assumption marked: "Done, write the spec" or "Keep asking" (an area may be named).
@@ -67,10 +66,9 @@ Foreseeable questions of a multi-phase run are asked once, up front, instead of 
 
 1. Read only the remaining phases' lines in ROADMAP.md, their `Decisions:` lines included —
    never their specs or plans. Collect the decisions that will clearly be needed and that only
-   the user can make — with the same filter as above: facts are looked up, not asked.
-2. Ask them in one round: up to four independent questions per `AskUserQuestion` call, recommendation
-   first with "(Recommended)", each labelled with its phase. More than four → further calls right
-   away, still before the first phase starts. Questions with a UI/UX side follow procedure step 4.
+   the user can make; facts are looked up (step 2 above).
+2. Ask them in one round as in procedure step 4 (up to four per call), each labelled with its phase,
+   all calls before the first phase starts.
 3. Record each answer in ROADMAP.md on the phase's `Decisions:` line (`state.md`) — unclaimed phases
    and the own only; phases another session claimed get no question and no line.
 4. Nothing foreseeable → no round. Later questions are asked when they

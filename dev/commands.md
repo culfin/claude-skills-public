@@ -7,7 +7,7 @@
 1. **Read STATE.md** — show Blockers & Risks (if any) at the top, then `Register: P1 <n> open`
    (`quality-register.py list --priority P1 --count`) and the keys `list --group key` marks `[cause rule]`,
    then `## Position` and `## Handoff` of the phase file of a phase this branch claims (`state.md`).
-2. **Show full roadmap** — in the chat only (screens are for the user interface): blockers
+2. **Show full roadmap** — in the chat only: blockers
    first, then per milestone `### Milestone 2: UI Shell (1/3)` and a table `# | Phase | Type | Status
    | Spec | Plan` (status done/next/pending/claimed by <branch>), then requirements.
 3. **OpenBot mode:** `openbot-lead.md` (register, worktree "Overview and clean-up").
@@ -64,13 +64,12 @@ All phases `[x]` or `[—]`; it starts on its own after the last phase (`SKILL.m
 
 **Triggered by:** User says "drop it", "do something else", "stop", "cancel" or similar during an active `[~]` or `[!]` phase.
 
-**Behavior:**
 1. **Stop current work immediately,** including background implementers (TaskStop or the host's stop); record each as `interrupted` in the ledger (`execution.md`).
 2. **AskUserQuestion** (single-select):
    - **Pause phase** (Recommended) — Pause Session (above), keep phase `[~]`/`[!]`, resume later with `/dev next`
    - **Skip phase** — mark `[—]` with reason, move to next phase
    - **Do something else** — Pause Session, then handle the user's new request outside `/dev`
-3. Pause and "something else": the phase file's `## Handoff` records what was in progress; status and checked gate items stay intact.
+3. Both keep the phase status and checked gate items.
 4. "Something else": do NOT resume on your own — only an explicit `/dev` or `/dev next` does.
 
 ---
@@ -108,7 +107,7 @@ AskUserQuestion: Add phase (Recommended) or Add milestone.
 **Milestone:** name, `Goal:` (one sentence: what users can do after it), `Done when:` (checkable) and at most ~6 phases plus its quality phase — more: propose a split, each part with its own goal → append to ROADMAP.md → commit. Milestones written before keep their form.
 A phase that would fix register entries follows "Quality and cause phases" (below).
 
-With `defaults.flow: lean` in the frontmatter: before the edit, apply `lean.md` "Cut" and "Acceptance criteria" — a phase over ~500 expected changed lines is proposed as several phases, each with 2–6 Given/When/Then criteria.
+With `defaults.flow: lean` in the frontmatter: before the edit, apply `lean.md` "Cut" and "Acceptance criteria".
 
 After the commit: show the updated roadmap in the chat, the new phase/milestone marked "new".
 
@@ -152,7 +151,7 @@ After the commit: show the updated roadmap in the chat, the moved phase marked "
 **Precondition:** wait for and repair the release's CI SHAs (the SHAs in the gate files of all milestones since the last release tag) as in Milestone End step 0, then continue.
 
 1. **Mandatory Parallel Block** — as Milestone End step 2 (Bug hunt, Performance review, Security review; full mode, capable tier), but each over the **entire codebase**. Security review must be green before release.
-2. **Mandatory: Dead-code scan** (`analyzers/dead-code.md`, full mode) — comprehensive scan of the entire codebase. Fix findings, then re-run typecheck + lint (`gate.md`, "Project Commands per Stack").
+2. **Mandatory: Dead-code scan** (`analyzers/dead-code.md`, full mode, entire codebase). Fix findings, then re-run typecheck + lint (`gate.md`, "Project Commands per Stack").
 3. **Design polish**, by platform (`$TECH_STACKS`):
    - **Web:** run `vibepolish` in launch-audit mode (findings only, no fixes) over the whole app (motion and fonts on marketing pages: `tech-stack-triggers.md`, "Motion — which source wins", and `analyzers/design-detector.md` step 3); then the design pass (`design/INDEX.md`) over the whole app — uncertain findings (triage: `design/INDEX.md`) only after the user approves them.
    - **Native (Apple/Android):** read the `## Checklist` section of the matching platform file (`design/platform-apple.md` or `design/platform-android.md`) and review the app against it.
@@ -168,6 +167,4 @@ After the commit: show the updated roadmap in the chat, the moved phase marked "
 
 **Triggered by:** `/dev check`
 
-**→ Read `dev-check.md` in this skill directory for the full flow.**
-
-Precondition: see `dev-check.md`.
+**→ Read and follow `dev-check.md`** (precondition included).

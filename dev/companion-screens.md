@@ -2,28 +2,25 @@
 
 The procedure ("Show screen") is in `companion.md`. This file covers what a screen looks like. Every
 building block is a **content fragment** (no `<html>`/`<head>`; `scripts/screen-page.py` wraps it in a page
-with the styles below). Write it with the `Write` tool, never via `cat`/heredoc; a new screen is a new file.
+with the styles below). Write it with the `Write` tool, never via `cat`/heredoc.
 
 The examples (one project's PDF export) only show the form.
 
 ## Style rules
-
-The ground rule (user interface only, visual first) is in `companion.md`.
 
 - **One statement per screen**; the heading states it.
 - **Colors only via these variables** (they follow the host theme): `var(--success)` done/good,
   `var(--warning)` notice/in progress, `var(--error)` critical/blocker, `var(--accent)`
   current/recommended; surfaces `var(--bg-secondary)`, lines `var(--border)`.
 - **The recommended option** visibly carries "Recommended" and **the same label** as the option in
-  `AskUserQuestion` — the answer is given in the question dialog; the screen only displays.
+  `AskUserQuestion`.
 - **Real content** instead of placeholders wherever it changes the decision: real field names, real
   values, real texts from the project.
 
 ### Building block: UI decision
 
-Every question with a UI/UX side. Options as cards with a mockup, recommendation marked, names as in
-`AskUserQuestion`. In an `@type: ui` phase, generate the option variants per `design/INDEX.md`'s
-"4a ui: show variants" row (Emil Kowalski's prototype approach) instead of inventing layouts ad hoc.
+Every question with a UI/UX side: options as cards with a mockup. In an `@type: ui` phase, generate the option variants per `design/INDEX.md`'s
+"4a ui: show variants" row instead of inventing layouts ad hoc.
 
 ```html
 <h2>Where does the PDF export live?</h2>
@@ -63,7 +60,7 @@ Only if the project supports mobile and/or dark mode. Dark is rendered in the mo
 colors — independent of the page's system theme.
 
 ```html
-<h2>Result header: desktop light, mobile dark (show every combination the project has)</h2>
+<h2>Result header: desktop light, mobile dark</h2>
 <div style="display:grid;grid-template-columns:2fr 1fr;gap:16px;align-items:start">
   <div class="mockup" style="background:#ffffff;color:#1a1a1a"><div class="mockup-header" style="background:#f0f0f0;color:#1a1a1a">Desktop · light</div><div class="mockup-body"><div style="display:flex;justify-content:space-between"><strong>Soft lens OD/OS</strong><span style="border:1px solid #1a1a1a;padding:2px 10px;border-radius:4px">PDF</span></div></div></div>
   <div class="mockup" style="background:#1b1d22;color:#e8e8e8;max-width:220px"><div class="mockup-header" style="background:#2a2d34;color:#e8e8e8">Mobile · dark</div><div class="mockup-body"><strong>Soft lens OD/OS</strong><div style="margin-top:8px;border:1px solid #e8e8e8;padding:6px;text-align:center;border-radius:4px">Export PDF</div></div></div>
@@ -73,7 +70,7 @@ colors — independent of the page's system theme.
 ### Building block: Before/After
 
 After a visual fix or UI change: the same view before and after, side by side — two mockups or two
-real screenshots (next to the fragment, referenced by file name), never two box diagrams.
+real screenshots, never two box diagrams.
 
 ```html
 <h2>Export button now sits next to the result, not in the menu</h2>
@@ -91,8 +88,7 @@ real screenshots (next to the fragment, referenced by file name), never two box 
 
 ### Building block: Real screen
 
-Review or acceptance with real data: a screenshot of the running app (taken e.g. with Playwright
-into the screen's `src/` folder, referenced by file name), with numbered markers on what is wrong or worth
+Review or acceptance with real data: a screenshot of the running app with numbered markers on what is wrong or worth
 checking and a one-line caption per marker. No prose section below the image.
 
 ```html

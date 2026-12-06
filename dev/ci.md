@@ -1,7 +1,5 @@
 # CI — background watch and repair
 
-Read when the router in `SKILL.md` points here.
-
 ## CI in background
 
 If `.github/workflows/` exists, CI checks the gate commit while `/dev` goes on:

@@ -10,8 +10,7 @@ Read only the row you need. The order is fixed — take the first source that ex
 A framework or library decision quotes the doc it relies on (path or URL + line) or is marked `UNVERIFIED`.
 A subagent does the reading and returns findings or a ≤ 40-line digest. Nothing reachable →
 say so (`skipped: <reason>` on a gate item); never answer from memory as if it were the docs.
-"—" = that step does not exist for the technology. Context7 ids are given where one is known to
-resolve; otherwise resolve the id by name.
+"—" = no such step for the technology; Context7 "by name" = resolve the id by name.
 
 | Technology | 1 Bundled | 2 Official access | 3 `llms.txt` / official site | 4 Context7 |
 |---|---|---|---|---|

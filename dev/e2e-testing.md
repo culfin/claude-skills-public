@@ -3,13 +3,11 @@
 No flow touched → the `E2E Tests` item is left out of the checklist, not ticked.
 
 **What this step must prove:** the user flows this phase touched work end to end on the candidate —
-through the real UI or the real public interface, with the assertions that matter to a user. The
-tool is secondary; what counts is which flows and assertions actually ran.
+through the real UI or the real public interface, with the assertions that matter to a user.
 
 **Step 1: Name the flows and assertions.** From the spec (or the acceptance criteria in the phase file), list the
 user flows the phase changed or added and, per flow, the assertions that prove it works (e.g.
-"valid checkout completes", "invalid field shows its message", "form submits with the keyboard").
-This list is what the step is measured against.
+"invalid field shows its message").
 
 **Step 2: Pick the level that can actually exercise them.**
 
@@ -24,8 +22,7 @@ This list is what the step is measured against.
 | Hybrid (web app + API) | browser tests for UI parts, integration tests for API parts | — |
 
 A **substitute** for the preferred tool counts only if it runs the same flows with the same
-assertions against the same candidate (e.g. Cypress instead of Playwright, a Playwright CLI run instead
-of the Playwright MCP). Record which substitute ran and which flows/assertions it covered. A unit
+assertions against the same candidate (e.g. Cypress instead of Playwright). Record which substitute ran and which flows/assertions it covered. A unit
 suite, a build or a screenshot is never a substitute for a UI flow.
 
 **Step 3: Find the project's infrastructure.**
@@ -38,8 +35,7 @@ suite, a build or a screenshot is never a substitute for a UI flow.
 regressions. For every flow from step 1: which test covered it, and its result.
 
 **Step 5: Missing coverage.** A changed flow without a test gets one now — written from the
-requirement, seen failing once against a deliberately broken implementation, then green (as the
-Spec checker requires).
+requirement, seen failing once against a deliberately broken implementation, then green.
 
 **No infrastructure for the needed level** (no browser runner, no UI test target): that is not a
 pass and not a skip. Either set up the smallest runner that can cover the flows (with the user's
@@ -48,8 +44,8 @@ record in the phase file which flows are unverified and why.
 
 **Failures:**
 - Caused by the phase → fix, rerun.
-- Believed to be pre-existing → only with the proof from `gate.md` ("The error was already there
-  before"), with the tests of this phase's flows passing. Flaky without proof is not pre-existing.
+- Believed to be pre-existing → only with the proof from `gate.md` ("Pre-existing failure"), with the
+  tests of this phase's flows passing. Flaky without proof is not pre-existing.
 - After fixes: rerun the failing tests on the new candidate.
 - A failed Playwright run (local or CI artifact) that left a trace `.zip` → `stack/INDEX.md`, row
   `playwright`, before guessing from the error text; the skill missing → say so and read the report instead.
