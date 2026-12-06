@@ -20,7 +20,7 @@ If `.github/workflows/` exists, CI checks the gate commit while `/dev` goes on:
    the push before it. `<main>` comes into the branch only on a conflict (`gh pr view <pr> --json mergeable`
    → `CONFLICTING`) or when the merge itself refuses a branch that is behind; `BEHIND` alone is no reason.
 2. After the push, start `bash "$DEV_DIR/scripts/ci-watch.sh" <gate sha>` with `run_in_background` (its end wakes
-   you, `runtime.md`); the gate SHA goes into the phase file right after the gate commit:
+   you; an OpenBot task starts none and finishes with `CI <sha> pending`, `runtime.md`); the gate SHA goes into the phase file right after the gate commit:
    ```markdown
    ## CI
    - <sha>

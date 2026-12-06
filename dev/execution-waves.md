@@ -42,7 +42,7 @@ Record the wave's BASE (`git rev-parse HEAD` on the phase branch).
   If the worktree does not start from the phase branch's HEAD (host-dependent), the implementer first
   creates its task branch from BASE (given in the dispatch) — else the review package fails. A
   single-task wave, or a host without worktree isolation, runs serially in the current tree.
-- **Load brake:** one Agent call per message, with `bash "$DEV_DIR/scripts/load-ok.sh"` before each —
+- **Load brake** (an OpenBot task: one check, then the wave in one message in the foreground): one Agent call per message, with `bash "$DEV_DIR/scripts/load-ok.sh"` before each —
   load changes only between messages. Exit 1 → one background `bash "$DEV_DIR/scripts/load-ok.sh" --wait`
   (polls ≤ 10 min; its end wakes you; no foreground `sleep`); exit 1 again →
   run the rest serially in the current tree. A serial task's BASE is HEAD before its

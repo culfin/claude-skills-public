@@ -2,11 +2,13 @@
 """Wait until a PR is green and CI capacity is free, then merge it (engineering decides the merge;
 this script only waits, so nobody polls by hand).
 
-  python3 merge-when-green.py --repo DIR --pr N [--poll 60] [--max-min 120] [--gap 30] [--ci-config FILE]
+  python3 merge-when-green.py --repo DIR --pr N [--poll 60] [--max-min 70] [--gap 30] [--ci-config FILE]
       [--no-pr-ci] [--phase-file REL_PATH] [--evidence-script PATH] [--dry-run] [--rl-backoff 60]
-      [--follow-deploy [--deploy-max-min 90] [--deploy-settle 300]]
+      [--follow-deploy [--deploy-max-min 40] [--deploy-settle 300]]
 
 --repo is a local checkout path (a directory), not `owner/name`; owner/name comes from its `origin` URL.
+The default limits (70 + 40 min, polls included) fit one background run of a host whose runs end after 2 h; a wait
+says its reason once (`waiting: …`) and again when it changes.
 All GitHub traffic is REST (`gh api`, never GraphQL: its 5000/h quota is shared by every session on the
 machine): PR head/base/mergeable_state from pulls/N, CI from commits/SHA/check-runs (paginated) plus
 commits/SHA/status, merge via `PUT pulls/N/merge` with the first method the repo allows (repos/O/R:
@@ -219,7 +221,7 @@ def capacity_ok():
     if q is not None and q[1] <= QUEUE_MAX_AGE:
         if q[0] == 0:
             return True
-        say(f"{q[0]} job(s) waiting for a runner ({CFG['queueVar']})")
+        waiting(f"capacity — {q[0]} job(s) waiting for a runner ({CFG['queueVar']})")
         return False
     c = capacity()
     if c is None:
@@ -227,7 +229,7 @@ def capacity_ok():
     thr, busy = c
     if busy <= thr:
         return True
-    say(f"busy {busy} > limit {thr}" + (f" ({CFG['queueVar']} stale or missing)" if q is None or q[1] > QUEUE_MAX_AGE else ""))
+    waiting(f"capacity — busy {busy} > limit {thr}" + (f" ({CFG['queueVar']} stale or missing)" if q is None or q[1] > QUEUE_MAX_AGE else ""))
     return False
 
 
@@ -809,29 +811,44 @@ def evidence(repo, pr, sha, phase_file, script, base_ref):
         shutil.rmtree(tmp, ignore_errors=True)
 
 
-def main():
+WAITING = None  # the reason last printed by waiting()
+
+
+def waiting(reason):
+    """Name what the helper waits for, once per reason (a lead reads the output only when it ends)."""
+    global WAITING
+    if reason != WAITING:
+        WAITING = reason
+        say(f"waiting: {reason}")
+
+
+def build_parser():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--repo", required=True)
     ap.add_argument("--pr", type=int, required=True)
     ap.add_argument("--poll", type=float, default=60)
-    ap.add_argument("--max-min", type=float, default=120)
+    ap.add_argument("--max-min", type=float, default=70)
     ap.add_argument("--gap", type=float, default=30, help="seconds between the two capacity checks")
     ap.add_argument("--empty-suite-grace-min", type=float, default=10,
                     help="minutes before a third-party app's empty non-completed check suite is ignored")
     ap.add_argument("--ci-config", help="capacity config (JSON); default $DEV_CI_CONFIG or ~/.config/dev/ci.json")
     ap.add_argument("--follow-deploy", action="store_true", help="after the merge, wait for the merge commit's deploy runs")
-    ap.add_argument("--deploy-max-min", type=float, default=90)
+    ap.add_argument("--deploy-max-min", type=float, default=40)
     ap.add_argument("--deploy-settle", type=float, default=300, help="seconds without a new run before a green deploy counts")
     ap.add_argument("--phase-file")
     ap.add_argument("--evidence-script", default=os.path.join(os.path.dirname(os.path.abspath(__file__)), "check-evidence.py"))
     ap.add_argument("--no-pr-ci", action="store_true", help="repo whose PRs run no CI: zero check runs count as green if no workflow triggers on pull requests")
     ap.add_argument("--dry-run", action="store_true")
     ap.add_argument("--rl-backoff", type=float, default=60, help="first backoff (s) on a rate limit without reset header")
-    a = ap.parse_args()
+    return ap
+
+
+def main():
+    a = build_parser().parse_args()
     global EMPTY_SUITE_GRACE_MIN
     EMPTY_SUITE_GRACE_MIN = a.empty_suite_grace_min
     if not os.path.isdir(a.repo):
-        say("--repo is not a directory")
+        say(f"--repo must be the local checkout path (a directory), not owner/name: {a.repo}")
         return 2
     a.evidence_script = os.path.abspath(os.path.expanduser(a.evidence_script))
     if not os.path.isfile(a.evidence_script):
@@ -890,6 +907,7 @@ def run(a, slug):
             say("CI red")
             return 4
         if s != "green":
+            waiting(f"CI {s} on {sha[:7]}")
             if expired("CI not green"):
                 return 5
             time.sleep(a.poll)

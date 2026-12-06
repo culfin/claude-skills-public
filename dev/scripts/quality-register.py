@@ -8,7 +8,7 @@
     quality-register.py set QID --status "answered: phase N | dropped: <reason>"
     quality-register.py list [--all] [--priority P1] [--class C] [--key K] [--file PATH]
                              [--group key] [--count] [--json]
-    quality-register.py list --questions [--all] [--count] [--json]
+    quality-register.py list --questions [--all] [--priority P] [--key K] [--count] [--json]
     quality-register.py check [--fix]
     quality-register.py verify [--apply]
 
@@ -694,7 +694,9 @@ def main(argv=None):
         return 1 if problems else 0
     if args.questions:
         qs, _ = load(args.root, questions=True)
-        rows = sorted((q for q in merge_dupes(qs) if args.all or status_kind(q.get("status")) == "open"),
+        rows = sorted((q for q in merge_dupes(qs) if (args.all or status_kind(q.get("status")) == "open")
+                       and (not args.priority or q.get("priority") == args.priority)
+                       and (not args.key or q.get("key") == args.key)),
                       key=lambda q: (str(q.get("priority", "P9")), -len(q.get("seen", [])), str(q.get("id"))))
         if args.count:
             print(len(rows))
