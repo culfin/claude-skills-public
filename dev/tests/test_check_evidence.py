@@ -718,6 +718,40 @@ class EvidenceTests(unittest.TestCase):
                                           encoding="utf-8")
         self.assertFalse(any("Criticals" in p for p in ce.check(self.root, dev / "phase-7.md")))
 
+    def test_slim_gate_extra_round_with_owner_approval(self):
+        # 2026-12-06 RED (real run): the owner approved a third round, but `mark` refused it, so no @state
+        # gate commit and no evidence for merge-when-green. Each round past 2 needs its own approval:
+        # the owner's words with date, or the approve button of an `openbot.ask_ui` card with date.
+        i = self.sid()
+        f = self.root / "STATE.md"
+        ok3 = 'round 3: 0 critical; criticals: C1 fixed; approved round 3: "ja, noch eine Runde" 2026-12-06'
+        self.state(["<!-- gate: slim -->", f"- [x] Spec checker — 1 critical @{i}", "- [ ] Fix review"])
+        self.assertIn("round 3", ce.mark(self.root, f, "Fix review", ok3))
+        self.assertEqual(self.run_check(), [])
+        card4 = (ok3.replace("round 3: 0", "round 4: 0", 1)
+                 + '; approved round 4: card "Slim gate: fourth fix round, phase 7" 2026-12-07')
+        self.state(["<!-- gate: slim -->", f"- [x] Spec checker — 1 critical @{i}", f"- [x] Fix review — {card4} @{i}"])
+        self.assertEqual(self.run_check(), [])
+        # Without its own approval the limit stays: round 4 with only round 3's approval, a wrong round number,
+        # no date, an empty quote, a bad date.
+        for bad in (ok3.replace("round 3: 0", "round 4: 0", 1),
+                    'round 3: 0 critical; criticals: C1 fixed; approved round 4: "ja" 2026-12-06',
+                    'round 3: 0 critical; criticals: C1 fixed; approved round 3: "ja"',
+                    'round 3: 0 critical; criticals: C1 fixed; approved round 3: "" 2026-12-06',
+                    'round 3: 0 critical; criticals: C1 fixed; approved round 3: "ja" 2026-13-40'):
+            self.state(["<!-- gate: slim -->", f"- [x] Spec checker — 1 critical @{i}", f"- [x] Fix review — {bad} @{i}"])
+            problems = self.run_check()
+            self.assertTrue(any("at most 2 fix rounds" in p for p in problems), (bad, problems))
+            self.state(["<!-- gate: slim -->", f"- [x] Spec checker — 1 critical @{i}", "- [ ] Fix review"])
+            with self.assertRaises(ValueError) as e:
+                ce.mark(self.root, f, "Fix review", bad)
+            self.assertIn("approved round", str(e.exception))
+        # The approved round still has to name every critical.
+        self.state(["<!-- gate: slim -->", f"- [x] Spec checker — 1 critical @{i}", "- [ ] Fix review"])
+        with self.assertRaises(ValueError) as e:
+            ce.mark(self.root, f, "Fix review", 'round 3: 0 critical; approved round 3: "ja" 2026-12-06')
+        self.assertIn("criticals", str(e.exception))
+
     def test_default_gate_has_no_round_limit_in_the_script(self):
         # Without the slim marker nothing changes: rounds are counted per finding by gate.md, not here.
         i = self.sid()

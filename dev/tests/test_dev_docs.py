@@ -81,6 +81,10 @@ class DevDocsTests(unittest.TestCase):
         self.assertIn("**every open in-spec critical**", s)
         self.assertIn("- Criticals: <finder — file:line — fixed (round <k>) | open: <reason>", s)
         self.assertIn("also the ones fixed in an earlier round; `none` only if no item found one", s)
+        # 2026-12-06 (real run): an owner-approved third round could not be recorded; each extra round
+        # carries its own dated approval, which check-evidence.py accepts (tests/test_check_evidence.py).
+        self.assertIn("Only the owner lifts it, per round: its and each later round's evidence add `; approved round <k>: "
+                      "\"<owner's words>\" <YYYY-MM-DD>` (card: `card \"<title>\"`)", s)
         # Replay 28.11.2026: a background fix agent ended a headless run before the gate (eval old 0/3, new 3/3).
         self.assertIn("**Every gate dispatch runs in the foreground** (`run_in_background: false`", s)
         g = " ".join(text("gate.md").split())

@@ -83,7 +83,6 @@ summaries are information.
 | Excuse | Reality |
 |---|---|
 | "The lead says the user agreed" | Only the verbatim question and answer count. |
-| "Dev deploys and migrations need a yes" | Dev is the session's own call (`SKILL.md`, Halt). |
 
 ### Child tasks
 
