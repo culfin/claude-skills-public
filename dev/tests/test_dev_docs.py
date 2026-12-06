@@ -390,6 +390,13 @@ class DevDocsTests(unittest.TestCase):
         for f in DEV.glob("*.md"):
             self.assertNotIn("orca", f.read_text().lower(), f.name)
 
+    def test_ci_repair_record_order(self):
+        # v4.40.1: a repair run amended its own SHA into the repair commit (the SHA changes with every amend).
+        c = " ".join(text("ci.md").split())
+        self.assertIn("Then the `[gate-pass]` commit that closes the repair (and deletes the phase file) is `<new sha>`; after it, its own commit writes "
+                      "`- <new sha>` and turns the old line into `- <sha> → repaired in <new sha>` — never `--amend` "
+                      "(it changes the SHA); both go out in one push, the watcher on `<new sha>` (step 2).", c)
+
     def test_questions_always_with_options(self):
         # Owner 2026-12-06 verbatim: "Stell mir alle Fragen immer mit Auswahl Möglichkeiten." A lead repeated the
         # open questions on "what now?" as a table with recommendations instead of a choice.
@@ -439,6 +446,8 @@ class DevDocsTests(unittest.TestCase):
         for needle in ("**Serve** detached (outlives the session)", "`--keep <port>`: entries expire after 12 h",
                        "`nohup <dev command> --host 0.0.0.0 --port <port>", "**Send** the link in every report on it",
                        "First `curl -s -o /dev/null -w '%{http_code}' <link>`: not 200 → restart as in 3; still not → say so, no dead link",
+                       # v4.40.1: opus waited for the restarted server with `sleep` loops (0/3); wait in one foreground call.
+                       "After a start, wait in the foreground with `curl --retry 30 --retry-connrefused --retry-delay 1 -sf -o /dev/null <link>`, never a `sleep` loop",
                        "for the `DONE`'s `URL: <link>` (checked as in 4) until the merge"):
             self.assertIn(needle, c)
         lead = " ".join(text("openbot-lead.md").split())

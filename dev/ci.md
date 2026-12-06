@@ -65,5 +65,6 @@ the commit closing the repair deletes it again. Open a short checklist in
 - [ ] Gate commit
 ```
 
-Then a new `[gate-pass]` commit, a new watcher, a new line `- <new sha>`, and the old line becomes
-`- <sha> → repaired in <new sha>`. The repair checklist stays as the record.
+Then the `[gate-pass]` commit that closes the repair (and deletes the phase file) is `<new sha>`; after it, its own commit writes
+`- <new sha>` and turns the old line into `- <sha> → repaired in <new sha>` — never `--amend` (it changes
+the SHA); both go out in one push, the watcher on `<new sha>` (step 2). The repair checklist stays as the record.

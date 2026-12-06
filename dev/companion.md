@@ -69,6 +69,8 @@ more steps. Smaller (a component, a card, variants side by side, one state): a s
 4. **Send** the link in every report on it, plus what to click (each tab or step, back, the states), then
    ask as in step 4 above; a child task's `QUESTION` names `Prototype: <link>`. First `curl -s -o
    /dev/null -w '%{http_code}' <link>`: not 200 → restart as in 3; still not → say so, no dead link.
+   After a start, wait in the foreground with `curl --retry 30 --retry-connrefused --retry-delay 1 -sf -o
+   /dev/null <link>`, never a `sleep` loop.
 5. **Accepted:** wire it into the real implementation — keep its components, real loads and writes
    for the sample data, the real route for the prototype route; never rebuild. It goes on serving the built
    views for the `DONE`'s `URL: <link>` (checked as in 4) until the merge. Remove the prototype route or flag and the sample
