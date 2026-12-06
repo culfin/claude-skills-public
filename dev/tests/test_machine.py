@@ -113,3 +113,21 @@ def test_port_take_keep_renews_a_prototype_port_after_expiry(tmp_path):
         assert st["ports"][str(port)]["holder"] == "proto-7"
         other = m(tmp_path, "port", "take", "p", "--holder", "someone-else", "--keep", str(port))
         assert other.returncode == 4 and "proto-7" in other.stderr
+
+
+def test_an_unknown_command_names_every_valid_one(tmp_path):
+    # Report 06.12.2026: tasks guessed `claim` and `heavy status`.
+    for args in (("claim", "p"), ("port", "claim", "p"), ("heavy", "check", "p")):
+        r = m(tmp_path, *args)
+        assert r.returncode == 2, args
+        for cmd in ("port take", "port free", "heavy lock", "heavy unlock", "heavy status", "status"):
+            assert cmd in r.stderr, (args, cmd)
+
+
+def test_heavy_status_shows_the_heavy_locks_only(tmp_path):
+    lo = free_range()
+    assert m(tmp_path, "port", "take", "p", "--holder", "a", "--from", str(lo), "--to", str(lo + 5)).returncode == 0
+    assert "no heavy run" in m(tmp_path, "heavy", "status").stdout
+    assert m(tmp_path, "heavy", "lock", "p1", "--holder", "a").returncode == 0
+    out = m(tmp_path, "heavy", "status").stdout
+    assert "heavy p1: a" in out and "port" not in out

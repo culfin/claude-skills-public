@@ -20,6 +20,10 @@ git ls-files --others --exclude-standard   # new, untracked files
 
 Deduplicate all three outputs into `$CHECK_SCOPE`, fixed for the whole run — later fixes do not change it.
 
+**After a merge of `<main>`** (`ci.md`, step 1; the phase is `[x]`): `$CHECK_SCOPE` = the code files the merge
+commit changed against both parents (`comm -12 <(git diff --name-only HEAD^1 HEAD | sort) <(git diff
+--name-only HEAD^2 HEAD | sort)`), no question; tier `gate-tier.py --base HEAD^1`.
+
 If `$CHECK_SCOPE` is empty: AskUserQuestion — "No changes found since the last commit. Continue anyway?" (Yes / No).
 - **Yes**: all scope-dependent steps run in full-codebase mode.
 - **No**: stop, no action.

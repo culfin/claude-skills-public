@@ -44,7 +44,8 @@ UI files but no checked `Design check` in the gate record → back to the task.
 default limits, `run_in_background`, `timeout` 7200000. Never `gh pr merge`, not after an abort either:
 start the helper again. Exit **0** → `openbot.close_task`, `--status closed`, stop its link's server (`kill $(lsof -ti tcp:<port>)`), clean-up (below), start a
 queued phase; all phases of the milestone `[x]`/`[—]` on `origin/<main>` → a `milestone-end` task: "append
-`Milestone End pending: <milestone>` to STATE.md, then `/dev`". **4** → `message_task` "CI red on <sha>:
+`Milestone End pending: <milestone>` to STATE.md, then `/dev`". **3** (conflict) → `message_task` "conflict
+with <main>: bring in origin/<main>, resolve it (ci.md, step 1), then DONE", `--status repair`. **4** → `message_task` "CI red on <sha>:
 repair per ci.md, then DONE", `--status repair`. **5** → again; twice → tell the owner what blocks.
 **6** → `message_task` with its lines. **8** → close the task, `--status deploy-red`, a task `/dev debug
 <run url>`. **9** → `ci-watch.sh <merge sha>` with `DEV_CI_BRANCH=<main>` in the background; red → as 8.

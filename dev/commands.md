@@ -130,7 +130,9 @@ Register work is planned only as these two phases, never one phase per entry or 
   settles the cause, its fix and the guard (lint, test, check) that keeps it out. Criteria: the guard red on
   the old code, green now; every entry of the key closed. `[ ]` phases that only patch that key: offer to
   fold them in (`/dev skip`).
-- **Closing** (`SKILL.md` 7.3): each fixed entry `fixed: <sha>`; one left `open`, its reason under `## Traps`.
+- **Criteria** (4a): one per entry of `quality-register.py list --planned <N>` — the register is the source,
+  not the `Decisions:` line or a brief (an entry planned later is in it, not there).
+- **Closing** (`SKILL.md` 7.3): each entry of `list --planned <N>` fixed → `fixed: <sha>`; one left `open`, its reason under `## Traps`.
 
 ---
 

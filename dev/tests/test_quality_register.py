@@ -75,6 +75,55 @@ class RegisterTests(unittest.TestCase):
         self.add(key="form-state-reset", by="phase 17")
         self.assertEqual(len(self.entries()), 3)
 
+    def test_a_new_finding_at_a_new_location_keeps_its_text(self):
+        # Report 06.12.2026: same key and file, other line and text — the new finding was lost.
+        self.add()
+        code, out, _ = self.add(at=("src/forms/rate-form.tsx:120",), by="phase 17", date="2026-12-05",
+                                text="submit button has no busy state")
+        self.assertEqual(code, 0)
+        self.assertTrue(out.startswith("repeat: 14-1 (seen 2x)"), out)
+        self.assertIn("text added", out)
+        [e] = self.entries()
+        self.assertEqual(e["at"], ["src/forms/rate-form.tsx:88", "src/forms/rate-form.tsx:120"])
+        self.assertEqual(e["text"], "error text not linked to its input — also src/forms/rate-form.tsx:120: "
+                                    "submit button has no busy state")
+        # The same location again only counts, whatever the wording.
+        _, out, _ = self.add(at=("src/forms/rate-form.tsx:120",), by="phase 18", text="busy state missing")
+        self.assertNotIn("text added", out)
+        self.assertIn("(seen 3x)", out)
+        self.assertNotIn("busy state missing", self.entries()[0]["text"])
+        # The same text at a new location only joins the location.
+        self.add(at=("src/forms/rate-form.tsx:130",), by="phase 19")
+        [e] = self.entries()
+        self.assertEqual(e["text"].count("error text not linked"), 1)
+        self.assertEqual(len(e["at"]), 3)
+
+    def test_a_union_merge_keeps_both_branches_added_texts(self):
+        self.add()
+        base = self.entries()[0]
+        ours = dict(base, at=base["at"] + ["src/forms/rate-form.tsx:120"],
+                    text=base["text"] + " — also src/forms/rate-form.tsx:120: no busy state")
+        theirs = dict(base, at=base["at"] + ["src/forms/rate-form.tsx:140"],
+                      text=base["text"] + " — also src/forms/rate-form.tsx:140: focus lost after submit")
+        self.file.write_text("\n".join(json.dumps(e) for e in (ours, theirs)) + "\n")
+        self.assertEqual(self.run_cli("check", "--fix")[0], 0)
+        [e] = self.entries()
+        self.assertEqual(e["text"], "error text not linked to its input — also src/forms/rate-form.tsx:120: no busy "
+                                    "state — also src/forms/rate-form.tsx:140: focus lost after submit")
+
+    def test_list_planned_filters_a_phases_entries(self):
+        self.add()
+        self.add(cls="W", key="dup-rounding", at=("src/x.ts:1",))
+        self.add(cls="S", key="naming-style", at=("src/y.ts:1",))
+        self.run_cli("set", "14-2", "--status", "planned: phase 23")
+        self.run_cli("set", "14-3", "--status", "planned: phase 230")
+        _, out, _ = self.run_cli("list", "--planned", "23")
+        self.assertEqual([l.split()[2] for l in out.strip().splitlines()], ["14-2"])
+        self.assertEqual(self.run_cli("list", "--planned", "phase 230", "--count")[1].strip(), "1")
+        # A fixed entry is no longer planned.
+        self.run_cli("set", "14-2", "--status", "fixed: 3f9c2a1")
+        self.assertEqual(self.run_cli("list", "--planned", "23", "--count")[1].strip(), "0")
+
     def test_closed_entries_do_not_absorb_a_new_report(self):
         self.add()
         self.assertEqual(self.run_cli("set", "14-1", "--status", "fixed: 3f9c2a1")[0], 0)

@@ -17,6 +17,10 @@ If `.github/workflows/` exists, CI checks the gate commit while `/dev` goes on:
    out once, when its checks are green — never commit by commit: every push to an open PR cancels the run of
    the push before it. `<main>` comes into the branch only on a conflict (`gh pr view <pr> --json mergeable`
    → `CONFLICTING`) or when the merge itself refuses a branch that is behind; `BEHIND` alone is no reason.
+   **Bringing in `<main>`** (`git merge origin/<main>`; a pushed branch is never rebased): sources of a
+   generated or native artifact changed (native module, codegen) → rebuild it before any test. Gate
+   committed and code files that differ from both parents → `/dev check` on them (`dev-check.md`) right
+   after the merge commit, before the push and `DONE`; else the merge helper exits 6.
 2. After the push, start `bash "$DEV_DIR/scripts/ci-watch.sh" <gate sha>` with `run_in_background` (its end wakes
    you; an OpenBot task starts none and finishes with `CI <sha> pending`, `runtime.md`); the gate SHA goes into the phase file right after the gate commit:
    ```markdown

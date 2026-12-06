@@ -610,6 +610,21 @@ def test_failed_branch_update_exits_1(tmp_path):
     assert r.returncode == 1 and not merged(log)
 
 
+def test_a_conflict_with_the_base_exits_3_before_waiting_for_ci(tmp_path):
+    # Report 06.12.2026: after each merge into main the next parallel phase PR was often dirty; the merge
+    # answered 405 and the helper ended with exit 1, so the lead could not tell a conflict from a failure.
+    # A dirty PR gets no pull_request CI run: waiting for CI would only run into --max-min.
+    r, log, _ = run(tmp_path, checks=("PENDING",), extra_state={"mergeable_seq": ["dirty"]})
+    assert r.returncode == 3, r.stdout + r.stderr
+    assert not merged(log) and "conflict" in r.stdout
+
+
+def test_a_merge_refused_for_a_conflict_exits_3(tmp_path):
+    r, log, _ = run(tmp_path, extra_state={"merge_status": 405, "mergeable_seq": ["clean", "clean", "dirty"]})
+    assert r.returncode == 3, r.stdout + r.stderr
+    assert not merged(log) and "conflict" in r.stdout
+
+
 def test_rest_merge_other_failure_exits_1(tmp_path):
     r, log, _ = run(tmp_path, extra_state={"merge_status": 405})
     assert r.returncode == 1 and not merged(log)

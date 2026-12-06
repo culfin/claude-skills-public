@@ -45,7 +45,8 @@ in the simple whitelisted forms (check_triggers), or whose `push` may run on a P
 exactly the base branch, or only `tags:`/`tags-ignore:`) exits 7. Any existing check run is judged as
 without the flag (red stays red, pending pending). The branch is kept (no --delete-branch). --dry-run does all but the merge.
 
-Exit codes: 0 merged (or dry-run ok; with --follow-deploy: deploy green or none), 1 the REST merge itself failed, 2 usage, 4 CI red, 5 CI or capacity not ready within
+Exit codes: 0 merged (or dry-run ok; with --follow-deploy: deploy green or none), 1 the REST merge itself failed, 2 usage,
+3 merge conflict with the base branch (mergeable_state dirty, checked first and after a refused merge), 4 CI red, 5 CI or capacity not ready within
 --max-min or GitHub rate limited until then ("rate limited"), 6 evidence check failed or PR head/base not fetchable, 7 variable, runner list, PR head or (--no-pr-ci) a workflow file unreadable (never merges blind), 8 a deploy run of
 the merge commit red, 9 deploy runs not finished within --deploy-max-min.
 The merge is pinned: the head SHA seen green is the one evidence-checked and the one passed
@@ -893,6 +894,9 @@ def run(a, slug):
             say("cannot read the PR head -> no merge")
             return 7
         sha, base, mstate, base_sha = info
+        if mstate == "dirty":  # no pull_request CI runs on a conflict; waiting never resolves it
+            say(f"merge conflict with {base} (mergeable_state dirty) -> the branch must bring in {base} and resolve it")
+            return 3
         s = ci_state(slug, sha, a.no_pr_ci, base_sha, base)
         if s == "unsafe":
             return 7
@@ -1023,6 +1027,12 @@ def run(a, slug):
                 return 5
             time.sleep(a.poll)
             continue
+        if r.status == 405:
+            now = pr_info(slug, a.pr)
+            if now and now[2] == "dirty":
+                say(f"merge refused: conflict with {now[1]} (mergeable_state dirty) -> the branch must bring in "
+                    f"{now[1]} and resolve it")
+                return 3
         say(f"merge failed (HTTP {r.status}): {(r.err or r.body).strip()}")
         return 1
 
