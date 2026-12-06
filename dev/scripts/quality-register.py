@@ -6,7 +6,7 @@
     quality-register.py add --class Q --priority P1|P2|P3 --by "phase N" --text QUESTION [--at …] [--key K]
     quality-register.py set ID [--status "open | planned: phase N | fixed: <sha> | dropped: <reason>"] [--branch B]
     quality-register.py set QID --status "answered: phase N | dropped: <reason>"
-    quality-register.py list [--all] [--priority P1] [--class C] [--key K] [--file PATH]
+    quality-register.py list [--all] [--priority P1] [--class C] [--key K] [--file PATH] [--planned N]
                              [--group key] [--count] [--json]
     quality-register.py list --questions [--all] [--priority P] [--key K] [--count] [--json]
     quality-register.py check [--fix]
@@ -21,8 +21,8 @@ Why JSON lines in one file: the gate, Milestone End and status read it by script
 grouping by cause), every entry is one line, so a parallel phase branch adds lines without touching
 others, and `docs/quality/.gitattributes` (`register.jsonl merge=union`, written by `add`) merges two
 branches' additions without a conflict. An entry both branches changed then exists twice with one id;
-every reader merges those, `check` notes them and `check --fix` (and every `add`/`set`) stores the merge: locations and reports
-united, the furthest status kept (fixed > dropped > planned > open). People read it through `list`.
+every reader merges those, `check` notes them and `check --fix` (and every `add`/`set`) stores the merge: locations, reports and
+added texts united, the furthest status kept (fixed > dropped > planned > open). People read it through `list`.
 
 Entry fields:
     id        "<phase>-<n>" — the phase that first reported it, on its own branch (its phase file names
@@ -64,7 +64,8 @@ Owner questions (class Q) are no findings: `add --class Q` writes them to docs/q
 one (`list --questions`, P1 first) and sets each `answered: phase <N>` (commands.md).
 
 `add` dedupes: an open or planned entry with the same key, the same priority and a location in the same
-file is the same finding — new locations join its `at`, the reporting phase joins `seen` (once per phase),
+file is the same cause — new locations join its `at` (other wording joins `text` as "— also <loc>: <text>",
+so no finding is lost; a known location only counts), the reporting phase joins `seen` (once per phase),
 no new entry. Not the same finding: one of another priority (a note never hides in, or raises, a P1
 entry) and an entry planned for the reporting phase itself (that phase is fixing it; its gate reports
 something new, which closing the phase must not mark fixed) — `new: … (same key and file: <id>)`.
@@ -74,7 +75,8 @@ for the key instead of a fix per entry (commands.md, "Quality and cause phases")
 to docs/) already has an open `Phase <N>: Cause: <key>`, it prints `cause phase: Phase <N> … set <ids>
 "planned: phase <N>"` for the key's open entries instead — never a second cause phase. `list` shows open
 and planned entries, P1 first; `--group key` counts them per cause key, most first, and marks the keys
-the cause rule hits (`[cause rule]`) or an open cause phase takes (`[cause phase <N>]`).
+the cause rule hits (`[cause rule]`) or an open cause phase takes (`[cause phase <N>]`). `--planned N`
+shows the entries "planned: phase N": the source of that phase's criteria.
 
 `verify` (Milestone End, before the quality phase is planned) checks every open and planned entry
 against the code: no file of its `at` exists any more → `gone:` (`--apply` sets `dropped: code
@@ -113,6 +115,7 @@ DATE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 Q_AT = re.compile(r"^[^\s:][^:]*(?::\d+(?:-\d+)?)?$")  # a question may name a whole file
 RANK = {"fixed": 3, "dropped": 2, "planned": 1, "open": 0}
 CAUSE_RULE = 3
+ALSO = " — also "  # `add` joins another finding of the same cause and file to `text`
 FIELDS = ("id", "key", "class", "priority", "at", "text", "seen", "status")
 
 
@@ -155,6 +158,9 @@ def merge_dupes(entries):
             out.append(e)
             continue
         a = out[index[i]]
+        if isinstance(a.get("text"), str) and isinstance(e.get("text"), str):  # texts `add` appended on each branch
+            parts = a["text"].split(ALSO)
+            a["text"] = ALSO.join(parts + [p for p in e["text"].split(ALSO) if p not in parts])
         for loc in e.get("at", []):
             if loc not in a.setdefault("at", []):
                 a["at"].append(loc)
@@ -333,12 +339,17 @@ def add(root, cls, key, at, by, text, source=None, guard=None, date=None, priori
         # A note is no repeat of a P1 entry, and the phase fixing a planned entry reports something new.
         if (status_kind(e.get("status")) in ("open", "planned") and e.get("priority") == PRIORITY[cls]
                 and e.get("status") != f"planned: {by}"):
-            e["at"] += [a for a in at if a not in e["at"]]
+            fresh = [a for a in at if a not in e["at"]]
+            # A new location with other wording is a new finding of that cause: keep its text.
+            added = fresh and " ".join(text.split()).lower() not in " ".join(str(e.get("text", "")).split()).lower()
+            if added:
+                e["text"] = f"{e.get('text', '')}{ALSO}{', '.join(fresh)}: {text.strip()}"
+            e["at"] += fresh
             if by not in {s.get("by") for s in e.get("seen", [])}:
                 e.setdefault("seen", []).append({"by": by, "date": date})
             save(root, entries)
             return (f"repeat: {e['id']} (seen {len(e['seen'])}x) {e['priority']} {e['class']} {key} — "
-                    f"{', '.join(e['at'])} [{e['status']}]") + cause_rule(entries, key, root)
+                    f"{', '.join(e['at'])} [{e['status']}]" + (" (text added)" if added else "")) + cause_rule(entries, key, root)
     closed = [e["id"] for e in same if status_kind(e.get("status")) not in ("open", "planned")]
     beside = [e["id"] for e in same if status_kind(e.get("status")) in ("open", "planned")]
     e = {"id": next_id(entries, origin_of(by), root, by, "\n".join([key, *sorted(at), text.strip()])),
@@ -611,10 +622,12 @@ def verify(root, apply=False):
     return lines
 
 
-def select(entries, every=False, priority=None, cls=None, key=None, file=None):
+def select(entries, every=False, priority=None, cls=None, key=None, file=None, planned=None):
     out = []
     for e in merge_dupes(entries):
         if not every and status_kind(e.get("status")) not in ("open", "planned"):
+            continue
+        if planned and e.get("status") != "planned: phase " + re.sub(r"^phase\s+", "", planned.strip(), flags=re.I):
             continue
         if priority and e.get("priority") != priority or cls and e.get("class") != cls or key and e.get("key") != key:
             continue
@@ -650,6 +663,7 @@ def main(argv=None):
     ls.add_argument("--class", dest="cls")
     ls.add_argument("--key")
     ls.add_argument("--file")
+    ls.add_argument("--planned", metavar="N", help='entries "planned: phase N" (a phase\'s criteria)')
     ls.add_argument("--group", choices=["key"])
     ls.add_argument("--count", action="store_true")
     ls.add_argument("--json", action="store_true")
@@ -707,7 +721,7 @@ def main(argv=None):
                 at = f" {', '.join(q['at'])}" if q.get("at") else ""
                 print(f"{q.get('priority')} {q.get('id')} x{len(q.get('seen', []))}{at} — {q.get('text')} [{q.get('status')}]")
         return 0
-    rows = select(entries, args.all, args.priority, args.cls, args.key, args.file)
+    rows = select(entries, args.all, args.priority, args.cls, args.key, args.file, args.planned)
     if args.count:
         print(len(rows))
     elif args.json:

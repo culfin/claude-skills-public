@@ -6,7 +6,8 @@
   python3 machine.py port free <port> --holder <name>
   python3 machine.py heavy lock <project> --holder <name> [--wait-min 0]
   python3 machine.py heavy unlock <project> --holder <name>
-  python3 machine.py status
+  python3 machine.py heavy status          the heavy locks only
+  python3 machine.py status                ports and heavy locks
 
 A heavy run is a full test suite, a release build, a container build. At most one per project and
 $DEV_HEAVY_MAX per machine (default 2). `heavy lock` exits 5 while that limit is reached; with --wait-min
@@ -16,7 +17,7 @@ crashed session blocks nobody for long; renew by taking again with the same hold
 its entry (a prototype the owner still opens) keeps its port with --keep <port>: taken even though it
 listens, exit 4 when another holder has it.
 State: $DEV_MACHINE_HOME/state.json (default ~/.claude/dev-machine), guarded by a file lock.
-Exit codes: 0 ok, 2 usage, 3 no free port, 4 not the holder, 5 heavy limit reached, 6 state.json unreadable
+Exit codes: 0 ok, 2 usage (an unknown command lists the valid ones), 3 no free port, 4 not the holder, 5 heavy limit reached, 6 state.json unreadable
 (kept as it is).
 """
 import argparse
@@ -147,6 +148,16 @@ def heavy_unlock(a) -> int:
     return 0
 
 
+def heavy_status(_a) -> int:
+    with state() as st:
+        now = time.time()
+        for k, e in sorted(st["heavy"].items()):
+            print(f"heavy {k}: {e['holder']} ({int((now - e['at']) / 60)} min)")
+        if not st["heavy"]:
+            print("no heavy run")
+    return 0
+
+
 def status(_a) -> int:
     with state() as st:
         now = time.time()
@@ -159,8 +170,18 @@ def status(_a) -> int:
     return 0
 
 
+COMMANDS = "port take, port free, heavy lock, heavy unlock, heavy status, status"
+
+
+class Parser(argparse.ArgumentParser):
+    def error(self, message):
+        if "invalid choice" in message:
+            message += f" — machine.py commands: {COMMANDS}"
+        super().error(message)
+
+
 def main(argv=None) -> int:
-    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap = Parser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = ap.add_subparsers(dest="kind", required=True)
     port = sub.add_parser("port").add_subparsers(dest="op", required=True)
     take = port.add_parser("take")
@@ -184,6 +205,7 @@ def main(argv=None) -> int:
     unlock.add_argument("project")
     unlock.add_argument("--holder", required=True)
     unlock.set_defaults(fn=heavy_unlock)
+    heavy.add_parser("status").set_defaults(fn=heavy_status)
     sub.add_parser("status").set_defaults(fn=status)
     a = ap.parse_args(argv)
     try:

@@ -1052,6 +1052,34 @@ class DevDocsTests(unittest.TestCase):
             if "tests" not in p.relative_to(DEV).parts:
                 self.assertNotRegex(p.read_text(), r"(?i)\bterminal\b", str(p.relative_to(DEV)))
 
+    def test_package_g_merge_main_conflicts_criteria_locators(self):
+        # Report of a large web project, 06.12.2026: a dirty parallel phase PR ended the merge helper with exit 1;
+        # after bringing in main the helper exited 6 until a `/dev check` record was written; a native module
+        # built from older sources turned a parity test red; a Quality phase took its criteria from the brief,
+        # not from the register; tasks guessed machine.py commands; loose text locators broke the deploy E2E.
+        flat = lambda f: " ".join(text(f).split())
+        ci = flat("ci.md")
+        self.assertIn("**Bringing in `<main>`** (`git merge origin/<main>`; a pushed branch is never rebased)", ci)
+        self.assertIn("sources of a generated or native artifact changed (native module, codegen) → rebuild it "
+                      "before any test", ci)
+        self.assertIn("code files that differ from both parents → `/dev check` on them (`dev-check.md`) right "
+                      "after the merge commit, before the push and `DONE`; else the merge helper exits 6", ci)
+        self.assertIn("**After a merge of `<main>`**", flat("dev-check.md"))
+        lead = flat("openbot-lead.md")
+        self.assertIn("**3** (conflict) → `message_task` \"conflict with <main>: bring in origin/<main>, resolve it "
+                      "(ci.md, step 1), then DONE\", `--status repair`", lead)
+        for code in ("**4**", "**5**", "**6**", "**8**", "**9**"):
+            self.assertIn(code, lead)
+        cmd = flat("commands.md")
+        self.assertIn("**Criteria** (4a): one per entry of `quality-register.py list --planned <N>`", cmd)
+        self.assertIn("not the `Decisions:` line or a brief", cmd)
+        self.assertIn("`machine.py` commands: `port take`, `port free`, `heavy lock`, `heavy unlock`, "
+                      "`heavy status`, `status`", flat("runtime.md"))
+        e2e = flat("e2e-testing.md")
+        self.assertIn("**Locators** (the deploy E2E is the last gate): role and accessible name first", e2e)
+        self.assertIn("`getByText` only with `exact: true` inside a narrowed region", e2e)
+        self.assertIn("**Red only under load**", e2e)
+
     def test_word_budget(self):
         # Keep /dev lean: hot path read on every phase (models.md included since v4), whole skill not above v2.
         def words(f):

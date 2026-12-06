@@ -37,6 +37,12 @@ regressions. For every flow from step 1: which test covered it, and its result.
 **Step 5: Missing coverage.** A changed flow without a test gets one now — written from the
 requirement, seen failing once against a deliberately broken implementation, then green.
 
+**Locators** (the deploy E2E is the last gate): role and accessible name first (`getByRole('button', { name:
+'Save' })`, `getByLabel`); `getByText` only with `exact: true` inside a narrowed region (a landmark, dialog or
+test id). A loose text locator breaks once a live region, toast or heading repeats the visible text.
+**Red only under load** (CI, parallel workers): reproduce with CI's worker count and `--repeat-each`; wait on
+what the user sees (web-first `expect`), never a fixed timeout.
+
 **No infrastructure for the needed level** (no browser runner, no UI test target): that is not a
 pass and not a skip. Either set up the smallest runner that can cover the flows (with the user's
 agreement if it adds dependencies), or the E2E checkbox stays open and the phase stays `[!]` —
