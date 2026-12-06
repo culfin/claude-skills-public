@@ -38,7 +38,7 @@ branch gone → dispatch fresh.
 commit, and uncommitted changes are not in it (changes that are not the phase's stay untouched).
 Record the wave's BASE (`git rev-parse HEAD` on the phase branch).
 
-- **More than one task in the wave:** dispatch each implementer with `isolation: "worktree"`.
+- **More than one task in the wave:** dispatch each implementer with `isolation: "worktree"` (an OpenBot task: `runtime.md`, "Subagent worktrees").
   If the worktree does not start from the phase branch's HEAD (host-dependent), the implementer first
   creates its task branch from BASE (given in the dispatch) — else the review package fails. A
   single-task wave, or a host without worktree isolation, runs serially in the current tree.

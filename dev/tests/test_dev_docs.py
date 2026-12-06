@@ -401,7 +401,8 @@ class DevDocsTests(unittest.TestCase):
         # context-full follow-up child started from main without the old branch's 9 commits;
         # `/dev parallel 3` on <main> also handed off Phase 4; Orca words survived outside runtime.md.
         r = " ".join(text("runtime.md").split())
-        self.assertIn("no route to it → write the question into `## Handoff`", r)
+        # 2026-12-06: the named-lead route (`lead: <name>`, SendMessage) was never used in OpenBot runs; struck.
+        self.assertNotIn("`lead: <name>`", r)
         self.assertIn("context full on <branch>; PR <url|none>; open next <step>, CI <sha|none>", r)
         self.assertIn("`/dev next <N> on <branch>`", r)
         # A context-full child's successor reuses its worktree, no remove-and-re-add.
@@ -521,7 +522,7 @@ class DevDocsTests(unittest.TestCase):
                        "Production deploys, releases", "Only the chat the user reads asks the user"):
             self.assertIn(needle, halt)
         ask = text("runtime.md").split("### Asking for the user", 1)[1].split("### Child tasks", 1)[0]
-        for needle in ("**Task**", "`openbot.message_task`", "`QUESTION <id>:", "`lead: <name>`", "your turn's final answer is the reply to it",
+        for needle in ("**Task**", "`openbot.message_task`", "`QUESTION <id>:", "your turn's final answer is the reply to it",
                        "**verbatim**", "`Decisions:`", "summaries are information", "never a session by name"):
             self.assertIn(needle, ask)
         self.assertNotIn("A relayed yes is not the user's yes", text("runtime.md"))
@@ -952,6 +953,19 @@ class DevDocsTests(unittest.TestCase):
                       "after each fix round that changes UI files, not only in Step D", g)
         self.assertIn("a part the owner cuts off (several parts, or one entry on its own) stays "
                       "`Phase <N>.<k>: Quality: …`", flat("commands.md"))
+
+    def test_openbot_small_fixes(self):
+        # OpenBot runs 04.-06.12.2026: `isolation: "worktree"` failed 79 times in tasks (their directory is the
+        # agent's, not the repo); screens told the owner to answer "in the terminal"; the Stop hook never runs there.
+        r = " ".join(text("runtime.md").split())
+        self.assertIn("**Subagent worktrees:** `isolation: \"worktree\"` fails in a task (its directory is not the repo)", r)
+        self.assertIn("worktree add <path beside it> -b <task branch> <base>` (Spec checker: `--detach <sha>`), dispatch without `isolation`", r)
+        for f in ("gate.md", "execution-waves.md"):
+            self.assertIn('(an OpenBot task: `runtime.md`, "Subagent worktrees")', text(f), f)
+        self.assertIn("not on Codex or in OpenBot (no hooks there); `check-evidence.py` and the merge helper guard the gate", r)
+        for p in DEV.rglob("*.md"):
+            if "tests" not in p.relative_to(DEV).parts:
+                self.assertNotRegex(p.read_text(), r"(?i)\bterminal\b", str(p.relative_to(DEV)))
 
     def test_word_budget(self):
         # Keep /dev lean: hot path read on every phase (models.md included since v4), whole skill not above v2.

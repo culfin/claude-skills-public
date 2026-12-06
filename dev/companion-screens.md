@@ -27,7 +27,7 @@ Every question with a UI/UX side. Options as cards with a mockup, recommendation
 
 ```html
 <h2>Where does the PDF export live?</h2>
-<p class="subtitle">Answer in the terminal — the options have the same names there.</p>
+<p class="subtitle">Answer in the chat — the options have the same names there.</p>
 <div class="cards">
   <div class="card" style="border:2px solid var(--accent)">
     <div class="card-image"><div class="mockup"><div class="mockup-header">Result header</div><div class="mockup-body">
@@ -106,13 +106,4 @@ checking and a one-line caption per marker. No prose section below the image.
   <li style="color:var(--error)">Total shows 0.0399999 instead of 0.04</li>
   <li style="color:var(--warning)">The table does not say why a day has 0 h</li>
 </ol>
-```
-### Building block: Waiting
-
-When the next step happens only in the terminal — prevents a stale screen from staying up.
-
-```html
-<div style="display:flex;align-items:center;justify-content:center;min-height:60vh">
-  <p class="subtitle">Continue in the terminal …</p>
-</div>
 ```
