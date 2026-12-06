@@ -1,6 +1,6 @@
 # /dev debug — Debugger
 
-Bug investigation via `/dev debug [<description>]`; returns to phase execution once the fix is verified.
+Bug investigation via `/dev debug [<description>]`.
 
 **Method:** invoke `superpowers:systematic-debugging` and follow its phases — root cause before fix, one hypothesis at a time, 3 failed fixes → question the architecture, instrumentation at component boundaries, defense-in-depth after the cause is found. This file adds only the rules and steps below; where they differ from the skill, this file wins (`sources.md` O17) — its strong wording does not override a `/dev` rule.
 
@@ -25,4 +25,4 @@ Bug investigation via `/dev debug [<description>]`; returns to phase execution o
 4. **Similar bugs:** run the similar-bugs scan (`analyzers/similar-bugs.md`) on the fix; show the twins to the user, fix them or note them for later.
 5. **Commit and return:** commit the specific files (never `git add -A`) as `fix: <what>` with `Root cause: <cause>` in the body. Called from a `/dev` phase → return to phase execution (`[~]` resumes).
 
-**Done when:** red command green, mechanism understood, build and tests green, similar-bugs scan ran, report written. "Seems to work" is not verified.
+**Done when:** red command green, mechanism understood, build and tests green, similar-bugs scan ran, report written.

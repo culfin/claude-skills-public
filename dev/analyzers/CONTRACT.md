@@ -29,8 +29,7 @@ what is wrong with the change, not to confirm it.
 
 1. **Sweep.** Before judging anything, run the analyzer's **sweep probes** (the `Sweep` section of
    its file) over the scope with `grep`/`rg` and collect every hit as a candidate — mechanically,
-   including hits that look harmless. Lenses tell you where to think; the sweep makes sure you look
-   at every line of the risky kinds, not only the ones that caught your eye.
+   including hits that look harmless.
 2. **Judge each candidate** with the evidence rule below: construct the input or sequence that
    breaks it, or dismiss it with a reason.
 3. **Then the lenses** — for what no probe can find.
@@ -47,8 +46,7 @@ Report the sweep in the `Checked:` line: probes run, candidates found, candidate
   finding — drop it or state it as an open question.
 - **Follow the data, not the file.** A value that is safe in the changed file may be unsafe where
   it came from or where it goes. Open the caller and the callee before judging.
-- **Say what you checked, not only what you found.** A short list of the lenses or paths you
-  covered makes "no findings" meaningful.
+- **Say what you checked** (lenses, paths) in `Checked:`, not only what you found.
 - **"No findings" is a valid result.** Never invent findings to have something to report.
 - **Stay in your lane.** Report what your analyzer file asks for. A strong finding outside it may
   be listed once under "Outside scope", without detail work.

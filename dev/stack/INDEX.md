@@ -10,9 +10,8 @@ A missing checkout or missing bundled docs → the gate item is ticked `skipped:
 
 ## 1. Detection → `$TECH_STACKS`
 
-Indicator cells are parsed by `scripts/detect-stack.py`: backticked tokens only — `x` in dependencies,
-`glob` with `text`, `dir/`, `**/dir/`, other globs; "(no web stack above)"; in "Also" "counts as
-<group>" and "implies `<id>`". A row it cannot parse makes it exit 2.
+`scripts/detect-stack.py` parses the indicator cells (token syntax: its docstring) and the "Also"
+phrases "counts as <group>" and "implies `<id>`"; a row it cannot parse makes it exit 2.
 
 | Indicator | Stack id | Also |
 |---|---|---|

@@ -60,8 +60,7 @@ button is UI), or large; those go to the owner now in one question, recommendati
 | ui: web UI changed | `analyzers/design-detector.md` | run |
 | ui/pre-release: content that jumps as it loads (web) | `$DEV_DESIGN_DIR/emil/skills/fix-layout-shift/CATALOG.md` | subagent |
 
-"4a landing" (taste): the subagent reads `SKILL.md`. If `references/` sits beside it (taste 2.5 and
-later) it then reads, and nothing else under the skill folder (no `assets/`, no other reference):
+"4a landing" (taste): the subagent reads `SKILL.md`. If `references/` sits beside it, it then reads, and nothing else under the skill folder (no `assets/`, no other reference):
 `$DEV_DESIGN_DIR/taste/skills/taste-skill/references/motion.md` in full (motion comes from here),
 `$DEV_DESIGN_DIR/taste/skills/taste-skill/references/layout-v4.md` sections 1–5, `$DEV_DESIGN_DIR/taste/skills/taste-skill/references/copy.md` in full,
 `$DEV_DESIGN_DIR/taste/skills/taste-skill/references/system.md` "Type" and "Colour", `$DEV_DESIGN_DIR/taste/skills/taste-skill/references/sections.md` section 1 and the

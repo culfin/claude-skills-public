@@ -1,8 +1,7 @@
 # Lean flow
 
-Read only when the ROADMAP.md frontmatter sets `defaults.flow: lean`; without it this file does not
-apply. It adds to `SKILL.md`, `commands.md` and `next.md`; everything not named here runs as usual (claim,
-branch, phase file, gate, PR).
+Read only when the ROADMAP.md frontmatter sets `defaults.flow: lean`. It adds to `SKILL.md`,
+`commands.md` and `next.md`; everything not named here runs as usual.
 
 ```yaml
 defaults:
@@ -31,7 +30,7 @@ phases of at most ~500 lines, each mergeable on its own:
 - Only `[ ]` phases are cut; `[~]`, `[!]`, `[x]` and `[—]` stay as they are.
 
 One `AskUserQuestion`: the cut (Recommended), with the phase list and their size estimates, or keep
-it as one phase. A hint, never a ban: the user's choice stands; record it on the phase's
+it as one phase. The user's choice stands; record it on the phase's
 `  - Decisions:` line.
 
 ## Acceptance criteria
@@ -62,21 +61,20 @@ for any phase (`gate.md`). The builder writes a test per criterion first, named 
 - **One session builds and gates one phase.** No hand-off inside a phase: the context hint applies
   only at the phase end, never between 4c tasks.
 - **After step 7 the run ends** with "Phase N done — `/clear`, then `/dev next`" (child task:
-  report done to the starter, `runtime.md`). The next phase starts in a fresh context with the phase
-  file, its criteria and `Decisions:` line, not in this session's history.
+  report done to the starter, `runtime.md`).
 
 ## Builder: Codex
 
 When Codex builds (table above), it replaces the Claude implementer in 4c; this session keeps
-planning and the gate, so Claude reviews Codex.
+planning and the gate.
 
 1. Write the brief as for the implementer (`execution.md`: the small phase's
    `.superpowers/sdd/phase-…` file, or the plan) and add the test command. The worktree must be clean
    at the phase HEAD.
 2. Run in the background (its end wakes you), `--out` under `$TMPDIR`:
    `bash "$DEV_DIR/scripts/codex-build.sh" --brief <file> --head <HEAD sha> --out <file> --roadmap <path>`
-   `--roadmap` is the phase's own ROADMAP.md relative to the worktree root, the same file `/dev` reads
-   for the phase (`<prefix>ROADMAP.md`; monorepo: `apps/web/ROADMAP.md`); omitted = `ROADMAP.md` at the root.
+   `--roadmap`: the phase's `<prefix>ROADMAP.md` relative to the worktree root (monorepo:
+   `apps/web/ROADMAP.md`); omitted = `ROADMAP.md` at the root.
    Start no other processes in the worktree while it runs: its sweep kills them.
 3. **Exit 0:** Codex's changes are uncommitted in the worktree; `--out` holds `files:`,
    `ignored-new:`, `ignored-changed:`, `hooks-changed:` and its summary with `open:`. Read the diff;

@@ -11,14 +11,14 @@ branch's. Session Start runs as usual; step 6 then takes Phase N instead of the 
   (Pre-Phase step 2, "Takeover").
 - Builds on a phase not yet `[x]` (its line, a line below it or its `Goal:` names that phase) → say
   so; AskUserQuestion: that phase instead (Recommended), Phase N anyway, stop.
-- Otherwise resume or start it as step 8 does. The run ends after Phase N (step 8: one status line,
-  no next phase): one run, one phase.
+- Otherwise resume or start it as step 8 does. The run ends after Phase N (one status line, no next
+  phase).
 
 ---
 
 ## State findings
 
-Session Start, step 1: each finding of `state-check.py check`, handled before ROADMAP.md is read.
+Each finding of `state-check.py check` (Session Start, step 1):
 
 - `size:`, `handoff:`, `archivable:` → offer archiving (Milestone End, step 5 in `commands.md`) in the bundled round; never rewrite without the user's yes.
 - `upstream:` → `git branch --unset-upstream` now, before any push.

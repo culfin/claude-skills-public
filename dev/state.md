@@ -36,7 +36,7 @@ Next: Step B fix dispatch with the build error, then Step D again
 - **Position:** one line — step, next action, date; written only at a halt, pause or hand-off (between
   them commits, ledger and Gate Checklist carry it). Progress is counted from ROADMAP.md, never stored.
 - **Phase base:** `git rev-parse HEAD` at the claim, kept on a takeover; the gate diffs against it. A `[!]` claimed after its merge: base and `Phase head:` per `state-old-format.md`, "Migration".
-- **Domain model:** core-rule phases only (`SKILL.md` 4a): `Current:` with `file:line`, `Intended:` in the owner's words, `Confirmed: <who>, <date>`; the spec quotes it, the Spec checker reads it.
+- **Domain model:** core-rule phases only (`SKILL.md` 4a): `Current:` how the code implements the rule today, with `file:line`; `Intended:` the rule after the phase in the owner's words, including what happens to existing and manually entered data; `Confirmed: <who>, <date>`; the spec quotes it, the Spec checker reads it.
 - **Acceptance criteria:** the draft of a small phase, the requirement the Spec checker and E2E read; the last line `Criteria complete.` marks it finished (`SKILL.md`, Resume logic).
 - **Quality Gate:** read by `check-evidence.py check` without a file argument.
 - **CI:** `- <sha>` per gate commit, never a status: that stays untracked in
@@ -45,7 +45,7 @@ Next: Step B fix dispatch with the build error, then Step D again
   Traps. Approvals are only those recorded in the phase file or ROADMAP.md.
 - **Traps:** what a later phase must know (findings: the register, below). An older `## Minor (deferred)` stays valid, carried like `## Traps`.
 - **`## UI review — approved findings`:** `/dev ui` during the phase appends the approved IDs
-  (`- UI-1`, details in `UI-REVIEW.md`). Each ID is fixed to its criterion
+  (`- UI-1`, details in `UI-REVIEW.md`). Each ID is fixed to its criterion in `UI-REVIEW.md`
   in 4c, or before the gate goes on if the phase is `[!]` (a code change: touched gate checks
   reopen). An ID leaves once `UI-REVIEW.md` says `fixed` or `not fixed: <reason>`; the phase does not
   become `[x]` while one is listed.
@@ -55,7 +55,7 @@ Next: Step B fix dispatch with the build error, then Step D again
 Permanent, one path per record (Milestone End and Pre-Release Review read them):
 
 - `docs/gates/phase-<N>.md` — `## Gate summary — Phase N: <Name>` (`gate.md`); from completion on
-  also its `## CI` SHAs (a later CI repair opens its checklist here) and `## Traps` (older records: `## Minor (deferred)`).
+  also its `## CI` SHAs (a later CI repair opens its checklist here) and `## Traps`.
 - `docs/quality/register.jsonl` — the project's quality register, and `questions.jsonl` the owner's
   open questions; only via `scripts/quality-register.py` (format: its `--help`).
 - `docs/gates/check-<YYYY-MM-DD>-<branch slug>.md` — the Check summary of `/dev check` (`dev-check.md`).

@@ -2,15 +2,9 @@
 
 **Question:** What is wrong with this phase's change as a whole?
 
-One pass over the whole phase diff, prompted for refutation. The per-task reviews already checked
-each task against its brief, so this pass looks at the whole and at what falls between tasks:
-seams, leftovers, things no single task owned.
-
-## Inputs
-
-Besides the contract: the diff as a file (including untracked files), the requirement (the spec
-from `@spec:` or the acceptance criteria in the phase file) and the list of changed files. Never the
-implementer's reasoning.
+One pass over the whole phase diff (inputs: `CONTRACT.md`). Per-task reviews already checked each
+task against its brief; look at the whole and at what falls between tasks: seams, leftovers,
+things no single task owned.
 
 ## Sweep
 

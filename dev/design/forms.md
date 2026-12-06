@@ -1,13 +1,12 @@
 # Forms
 
-Guideline for any screen that collects input, from one search field to a
-multi-step flow. Goal: people finish on the first attempt and never lose what
+For any screen that collects input. Goal: people finish on the first attempt and never lose what
 they typed. Error and empty states around the form live in `states.md`; the
 wording of error messages lives in `ux-writing.md#error-messages`.
 
 ## Ask less
 
-- Every field costs completions. Before adding one, ask whether the answer is
+- Before adding a field, ask whether the answer is
   needed now, can be derived, or can be asked later.
 - Pre-fill what is known (account data, last used value, locale). Where one
   answer dominates, preselect it; a yes/no question should not start empty.

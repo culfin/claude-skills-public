@@ -60,7 +60,6 @@ no `AskUserQuestion`, no stack detection, no file writes. The steps below run on
 1. **Sync, then read ROADMAP.md.** None in the project root: "No ROADMAP.md found. Run `/dev init` to create one." Stop. Otherwise, **before** reading it or any phase file:
    `git fetch -q` and `python3 "$DEV_DIR/scripts/state-check.py" check`; show its findings;
    any finding → handle it per `next.md`, "State findings" — `behind:` first, `migrate:` next.
-   Then read ROADMAP.md.
 2. **Read the state** (`state.md`): STATE.md (missing → create its shared sections, `roadmap-creation.md` step 7) and, for a `[~]`/`[!]` phase claimed by this branch, its `.dev/phase-<N>.md` — position, handoff and checklist come only from there. No marker `<prefix>.dev/.gitkeep` on `origin/<main>` → old format for every phase (`state.md`, "Old format").
 3. **Detect tech stack** once per session: `python3 "$DEV_DIR/scripts/detect-stack.py"` (project root)
    → `$TECH_STACKS` and the groups **web**/**Apple** (`design/INDEX.md` platform rows). No `python3` or
@@ -141,12 +140,11 @@ between 4c tasks, never from the end of 4c to the gate commit (a started gate fi
 ## Phase Execution
 
 Order: milestone start (1) → pre-phase (2–3) → clarify (4a) → plan (4b) → execute (4c) → `[!]` (4d)
-→ gate (5) → post-phase (6) → `[x]` (7) → next phase or halt (8). Commits, ledger and Gate Checklist
-carry the position; `## Position` is written only at a halt, pause or hand-off.
+→ gate (5) → post-phase (6) → `[x]` (7) → next phase or halt (8). `## Position` is written only at a halt, pause or hand-off (`state.md`).
 
 ### 1. Milestone Start Check
 
-First phase of a new milestone → `defaults.skills.milestone-start` as parallel Agent subagents; missing skills → warn, skip.
+First phase of a new milestone → `defaults.skills.milestone-start` as parallel Agent subagents (missing → warn, skip).
 **P1 first:** the register has `[open]` P1 entries (`quality-register.py list --priority P1`) and this
 milestone no `Quality:` phase → plan one as its next phase and start with it (`commands.md`, "Quality and
 cause phases"; `/dev next <N>`: N still runs).
@@ -157,7 +155,7 @@ cause phases"; `/dev next <N>`: N still runs).
 2. **On `<main>`** (`git branch --show-current`) claim nothing there. OpenBot mode: hand Phase N off as a
    task (`openbot-lead.md`) and end the run as coordinator. Otherwise `git fetch -q && git switch -c phase-<N>-<slug> --no-track
    origin/<main>` (slug: `runtime.md`), then claim there; push it only as `git push -u origin HEAD:refs/heads/<branch>`.
-   Mark phase `[~]` in ROADMAP.md with `@claim:<current branch>@<today>`. New phase: create `.dev/phase-<N>.md` with `Branch: <current branch>`, `## Position` and `Phase base: <git rev-parse HEAD>`; a `[!]` phase without one stays `[!]`, its file per `next.md`, `phase file missing:`. Takeover: replace the claim and only the `Branch:` line; `Phase base:` stays. Commit them at once as `roadmap: claim Phase N` on this branch, push it (refspec above) if the repo has a remote — never a PR or commit to `<main>` for a claim: `state-check.py` reads claims from every recent branch.
+   Mark phase `[~]` in ROADMAP.md with `@claim:<current branch>@<today>`. New phase: create `.dev/phase-<N>.md` with `Branch: <current branch>`, `## Position` and `Phase base: <git rev-parse HEAD>`; a `[!]` phase without one stays `[!]`, its file per `next.md`, `phase file missing:`. Takeover: replace the claim and only the `Branch:` line; `Phase base:` stays. Commit them at once as `roadmap: claim Phase N` on this branch, push it (refspec above) if the repo has a remote — never a PR or commit to `<main>` for a claim.
 3. Resolve pre-skills: `defaults.phase-types.<@type>.pre` from the frontmatter (post-skills: `.post`); an unknown type → empty lists (reported once, "Parse phases"). Built-in phase types and `@gate:`: `gate.md`.
 4. Dispatch pre-skills as parallel Agent subagents; 4a gets their output paths and reads only relevant findings.
 
@@ -167,12 +165,12 @@ cause phases"; `/dev next <N>`: N still runs).
 - `[!]` → Quality Gate (step 5) at the first open item of the phase file's Gate Checklist
 - `[~]` with `@plan:` path on disk, or acceptance criteria ending in `Criteria complete.` (small phase; without that line if the phase already has commits) → execution (4c); the ledger says which tasks are done (`execution-waves.md`)
 - `[~]` with `@spec:` path on disk → planning (4b)
-- The phase file has `## UI review — approved findings` → those IDs are part of this phase: fix each to its criterion in `UI-REVIEW.md`, then clear it (`state.md`)
+- The phase file has `## UI review — approved findings` → those IDs are part of this phase (`state.md`)
 - `[~]` with neither, or with criteria lacking that last line → clarification (4a)
 
 **4a. Clarification:** read the phase's `Decisions:` line in ROADMAP.md first; new answers extend it (`state.md`).
 1. **Classify:** a `Quality:` or `Cause:` phase → `commands.md`, "Quality and cause phases" first; `Cause:` is architectural. Architectural if the phase creates a project or subsystem, changes how components interact or interfaces others build on; `@type: migration` always; in doubt, architectural. `@type: docs`: no interview.
-   **Core rule:** the repo's `AGENTS.md` has `## Core rules` and the phase changes how one of them behaves → architectural, and before any question write `Domain model:` into the phase file (`state.md`): *Current* — how the code implements the rule today, with `file:line`; *Intended* — the rule after the phase in the owner's words, including what happens to existing and manually entered data. The interview's first question confirms or corrects it (`befragung.md`); no spec or plan before it is confirmed.
+   **Core rule:** the repo's `AGENTS.md` has `## Core rules` and the phase changes how one of them behaves → architectural, and before any question write `Domain model:` into the phase file (format: `state.md`). The interview's first question confirms or corrects it (`befragung.md`); no spec or plan before it is confirmed.
 2. **Small → write the draft straight into the phase file** as `Acceptance criteria:`
    (format in `state.md`), closed by the line `Criteria complete.` — no approval round. Ask only
    questions whose answer changes what gets built, via `AskUserQuestion`, recommendation first with
@@ -213,7 +211,7 @@ A check already on the Gate Checklist is not run again, even if a post-skill lis
 
 1. **Verify Gate Checklist:** `python3 "$DEV_DIR/scripts/check-evidence.py" check` must exit 0. Any unchecked → STOP, return to it in step 5.
 2. Mark `[x]` in ROADMAP.md (replacing `[!]`, dropping `@claim:`); `@spec:` and `@plan:` present (small phases have neither)
-3. **Gate record:** append the phase file's `## CI` and `## Traps` (older files: `## Minor (deferred)`) to `docs/gates/phase-<N>.md` (it holds the Gate summary); STATE.md stays untouched. Register entries `planned: phase <N>` → `set` each `fixed: <sha>` (`commands.md`, "Closing").
+3. **Gate record:** append the phase file's `## CI` and `## Traps` (older files: `## Minor (deferred)`) to `docs/gates/phase-<N>.md`; STATE.md stays untouched. Register entries `planned: phase <N>` → `set` each `fixed: <sha>` (`commands.md`, "Closing").
 4. Delete `.dev/phase-<N>.md` and the SDD workspace (`execution.md`) after the last fix round and its reviews, Codex's too (`ci.md`).
 5. One commit, `roadmap: complete Phase N — <name>`; push gate and completion commit together (except: `ci.md`)
 6. `git fetch`, then read `git show origin/<main>:<prefix>ROADMAP.md`: every phase of the milestone `[x]`/`[—]` there, this one counted as done → append `Milestone End pending: <milestone name>` below any such lines in STATE.md (a merge keeps all), then Milestone End (`commands.md`)

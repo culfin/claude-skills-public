@@ -23,8 +23,8 @@ Scope: the UI files changed in the phase and the components they render.
    of text; animations respect `prefers-reduced-motion`.
 7. **Media and images.** Meaningful images have alt text; decorative ones are marked as such.
 8. **Target size.** Interactive targets are at least 24×24 CSS px (WCAG 2.2 SC 2.5.8, AA) —
-   anything smaller is a finding. On touch devices, a target between 24×24 and 44×44 is a note,
-   not a finding; the 44×44 figure is a recommendation, not the AA line.
+   anything smaller is a finding. On touch devices, 24×24 up to 44×44 is a note: 44×44 is a
+   recommendation, not the AA line.
 
 ## Platform checklists
 
@@ -36,8 +36,7 @@ belong to.
 ## Platform notes
 
 - **SwiftUI:** `accessibilityLabel`, `accessibilityHint`, grouping with `accessibilityElement`;
-  Dynamic Type. Apple's own guidance recommends hit areas of at least 44×44 pt — keep this as a
-  platform recommendation (note), not the AA finding threshold, which is 24×24.
+  Dynamic Type. Apple's 44×44 pt hit areas are a note, not the finding threshold (check 8).
 - **Web frameworks:** component libraries often get roles right and names wrong — check the
   rendered output, not the component call.
 

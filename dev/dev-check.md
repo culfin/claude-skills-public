@@ -1,12 +1,9 @@
 # `/dev check` — Standalone Quality Gate
 
-This procedure is needed exclusively by `/dev check` and has nothing to do with the phase
-lifecycle. It runs **the same** gate steps (A–D, tier, evidence, commit, CI) as the phase gate, only
-with `$CHECK_SCOPE` in place of the phase-changed files — the step definitions themselves are in `gate.md`.
+Outside the phase lifecycle: **the same** gate steps (A–D, tier, evidence, commit, CI) as the phase gate,
+with `$CHECK_SCOPE` in place of the phase-changed files; the step definitions are in `gate.md`.
 
 ## Procedure
-
-**Triggered by:** `/dev check`
 
 **Precondition:** No active phase.
 - If ROADMAP.md exists and contains a phase with `[~]` or `[!]` claimed by the current branch: stop with "Phase N is still active (`[~]`/`[!]`). Use `/dev next` to complete the quality gate of the running phase."
@@ -21,13 +18,13 @@ git diff --name-only --cached
 git ls-files --others --exclude-standard   # new, untracked files
 ```
 
-Collect all three outputs, deduplicate, and store as `$CHECK_SCOPE`. This list is immutable for the entire run — later fixes do not change it.
+Deduplicate all three outputs into `$CHECK_SCOPE`, fixed for the whole run — later fixes do not change it.
 
 If `$CHECK_SCOPE` is empty: AskUserQuestion — "No changes found since the last commit. Continue anyway?" (Yes / No).
 - **Yes**: all scope-dependent steps run in full-codebase mode.
 - **No**: stop, no action.
 
-**2. Run the Quality Gate** — the steps of `gate.md` with `$CHECK_SCOPE` replacing "phase-changed files":
+**2. Run the Quality Gate:**
 
 | Step | What | Notes |
 |------|------|-------|
@@ -42,9 +39,9 @@ If `$CHECK_SCOPE` is empty: AskUserQuestion — "No changes found since the last
 | — | Check summary | Written to `docs/gates/check-<YYYY-MM-DD>-<branch slug>.md` (see below); skipped if no ROADMAP.md |
 | — | Evidence check | `check-evidence.py` needs a gate checklist; `/dev check` has none. Instead, every result line in the check summary carries its `@state` (from `check-evidence.py id`), and all must be current before the check commit (review results may keep the wave's state when a current Fix review covers the change since) |
 | — | Check-Commit | `chore: dev check [gate-pass]` |
-| — | CI | If `.github/workflows/` exists — `ci-watch.sh` on the check commit as in `ci.md`, its SHA under `## CI` in the check file. `/dev check` has no next phase to go on with, so it waits for the final status and reports it in the post-check summary; `red` or `timeout` → repair as in the gate (its SHA is own); `none` is reported, not green |
+| — | CI | If `.github/workflows/` exists — `ci-watch.sh` on the check commit as in `ci.md`, its SHA under `## CI` in the check file. It waits for the final status and reports it in the post-check summary; `red` or `timeout` → repair as in the gate (its SHA is own); `none` is reported, not green |
 
-Step A runs as one parallel wave of Agent subagents (15-minute timeout). Any step failure stops the run — no Check-Commit is created.
+Any step failure stops the run — no Check-Commit is created.
 
 **3. Check summary format** (`docs/gates/check-<YYYY-MM-DD>-<branch slug>.md`, the slug is the branch name with `/` → `-` — `state.md`):
 
@@ -57,19 +54,17 @@ Step A runs as one parallel wave of Agent subagents (15-minute timeout). Any ste
 - Skipped checks: <none | check — reason>
 ```
 
-Heading uses `entire codebase` instead of `N files` when full-codebase mode was used. A second check that day on that branch appends to the file. Permanent — never removed.
+In full-codebase mode `entire codebase` replaces `N files` (here and in step 4). A second check that day on that branch appends to the file. Permanent — never removed.
 
 **4. Post-check summary** — after the check commit, show a summary of what ran:
 
 - **≥ 3 findings across all checks:** a findings table in the chat — grouped by category (critical / notice), tools that ran, what was fixed. No screen: findings are not user interface (`companion.md`, ground rule). Runs regardless of whether ROADMAP.md exists.
-- **< 3 findings:** chat only — do not echo the check summary again. Show two-line confirmation:
+- **< 3 findings:** chat only, without repeating the check summary — two lines:
 
 ```
 ✓ All checks green — [N critical + M notices fixed]
 Scope: N files | Commit: chore: dev check [gate-pass]
 ```
-
-(`N files` becomes `entire codebase` when full-codebase mode was active.)
 
 **5. Post-check action** — AskUserQuestion after the summary:
 
@@ -80,5 +75,5 @@ Scope: N files | Commit: chore: dev check [gate-pass]
 | Active (at least one `[ ]` phase) | "Done" + "Start next phase" |
 
 - **Done** — no further action
-- **Start next phase** — triggers the same flow as `/dev next`
-- **Start pre-release review** — triggers `/dev review`
+- **Start next phase** — runs `/dev next`
+- **Start pre-release review** — runs `/dev review`

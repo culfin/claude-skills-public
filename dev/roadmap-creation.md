@@ -12,7 +12,7 @@ If ROADMAP.md exists: AskUserQuestion — Overwrite (Recommended) or Cancel.
   - Small (1-3 phases): 1, 2 (Recommended), 3 + Other
   - Medium (4-6 phases): 3, 4 (Recommended), 5 + Other
   - Large (7+ phases): 4, 5, 6+ (Recommended) + Other
-**4. Per milestone** — name, `Goal:` in one sentence and `Done when:` (checkable; free text), at most ~6 phases (more → split into milestones, each its own goal; multiSelect from types), per-phase skills (multiSelect, optional). A phase with migrations is `migration`, never `data` or `backend` — rollback and irreversibility are its own risks.
+**4. Per milestone** — name, `Goal:` in one sentence and `Done when:` (checkable; free text), at most ~6 phases (more → split into milestones, each its own goal; multiSelect from types), per-phase skills (multiSelect, optional). A phase with migrations is `migration`, never `data` or `backend`.
 **5. Triggers** — offer the installed skills (the Skill tool's list; `~/.claude/skills/`,
 `.claude/skills/`) per trigger point, multiSelect: milestone-start, milestone-end, pre-release, and
 pre-/post-phase per type. `/dev` does not search for or install new skills.
@@ -35,28 +35,9 @@ Frontmatter has `defaults.flow: lean` (only if the user asks for it): plan the p
 
 Write ROADMAP.md to project root.
 
-**7. Create STATE.md** — always create alongside ROADMAP.md; it holds only what all phases share
-(`state.md`). Position and per-phase state live in `.dev/phase-<N>.md`, created when a phase is claimed:
-
-```markdown
-# <Project name> — Project State
-
-## Core Value
-
-<one sentence from the project goal>
-
-## Constraints
-
-<from user input at init, or empty>
-
-## Requirements
-
-<from user input, or "Open — defined in the first milestone">
-
-## Blockers & Risks
-
-None.
-```
+**7. Create STATE.md** — always, alongside ROADMAP.md, with the sections of `state.md`, "STATE.md — shared"
+(no `Milestone End pending:` line): Core Value one sentence from the project goal; Constraints from user
+input, or empty; Requirements from user input, or "Open — defined in the first milestone"; Blockers & Risks `None.`
 
 **8. Marker** — create the empty file `.dev/.gitkeep` next to ROADMAP.md: the project uses phase
 files from the start (`state.md`, "Old format").

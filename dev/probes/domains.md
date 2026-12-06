@@ -1,9 +1,8 @@
 # Domain probes — hidden decisions per domain
 
-Read at the interview's decision tree (`befragung.md` step 3) only for the domains the phase touches. Each probe
-names a decision teams tend to leave implicit. Pick the two or three that matter for this phase and put them into
-the tree as questions or as looked-up facts — not a checklist to run through. A project may add its own probes in
-`.dev/probes.md` (same format); read it too when present.
+Read and picked per `befragung.md` step 3. Each probe names a decision teams tend to leave implicit; the chosen
+ones go into the tree as questions or looked-up facts — not a checklist to run through. Project probes:
+`.dev/probes.md`, same format.
 
 ## Multi-tenant, organizations, accounts
 - Can one person own or join several organizations, and does a second one inherit or reset anything (a trial,

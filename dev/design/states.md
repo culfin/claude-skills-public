@@ -1,8 +1,6 @@
 # States: loading, empty, error
 
-Every view that shows data has more than one state. Design all of them before
-calling a screen done; the happy path is the state people see least on their
-first visit. This file is the single home for empty states. Error message
+Design every state of a data view before calling a screen done. This file is the single home for empty states. Error message
 wording follows `ux-writing.md#error-messages`; field-level validation lives
 in `forms.md`.
 
@@ -42,9 +40,6 @@ A screen that only has "success" plus a spinner is unfinished.
   polite live region; `aria-busy` on the updating region).
 
 ## Empty
-
-The empty state is often a new user's first impression of a feature, so it is
-designed, not left over.
 
 - First use: say what will appear here and offer the one action that fills it
   ("Create your first project"). A small preview or illustration is optional,

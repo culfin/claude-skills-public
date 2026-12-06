@@ -390,6 +390,16 @@ class DevDocsTests(unittest.TestCase):
         for f in DEV.glob("*.md"):
             self.assertNotIn("orca", f.read_text().lower(), f.name)
 
+    def test_questions_always_with_options(self):
+        # Owner 2026-12-06 verbatim: "Stell mir alle Fragen immer mit Auswahl Möglichkeiten." A lead repeated the
+        # open questions on "what now?" as a table with recommendations instead of a choice.
+        r = " ".join(text("runtime.md").split())
+        self.assertIn("Who asks the user: the chat the user reads, always with options — AskUserQuestion (OpenBot: "
+                      "`openbot.ask_user`), recommended first with \"(Recommended)\" — never as plain chat text or a "
+                      "table, also when repeating or summing up open questions.", r)
+        lead = " ".join(text("openbot-lead.md").split())
+        self.assertIn("ask the owner with options as `runtime.md` says (open questions repeated on \"what now?\" too", lead)
+
     def test_full_design_check_and_triage(self):
         # Package D, owner 2026-12-06 verbatim: "in zukunft diese vorschläge selber einarbeiten wenn sie sinnvoll
         # sind, mir nur unsichere zur entscheidung vorlegen." Baseline: safe findings 3/3, uncertain ones 0/3

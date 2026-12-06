@@ -10,7 +10,7 @@ this repository, own review) and every skill `/dev` does not reference.
 
 `reads` are paths relative to the source root. `design/INDEX.md`, `stack/INDEX.md` and
 `scripts/check-superpowers.py` there are references the checker resolves to their rows or required paths;
-they belong to `/dev` (they live in this skill) — a reviewer must not expect them inside a candidate. A new use
+they belong to `/dev` — a reviewer must not expect them inside a candidate. A new use
 of a source adds its paths here in the same commit.
 
 | id | kind | location | reads | overrides |

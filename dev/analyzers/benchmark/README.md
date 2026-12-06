@@ -45,10 +45,8 @@ its latest run, missing the `grep -m1` abort that an earlier run had found. **Si
 more than the difference between the two** — treat one run as a smoke test, and repeat a case
 before concluding that a change to an analyzer made it better or worse.
 
-Two changes came directly out of these runs: the **sweep** step in `CONTRACT.md` (probe for risky
-constructs first, then judge every hit), and the rule in `performance.md` to compute the work as a
-number before calling anything fast. Both cases are now tuned, not blind — new defects are the
-honest test.
+The sweep (`CONTRACT.md`) and `performance.md`'s arithmetic rule came out of these runs, so these
+cases are tuned, not blind — new defects are the honest test.
 
 ## Adding a case
 

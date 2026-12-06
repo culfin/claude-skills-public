@@ -1,8 +1,7 @@
 # Density critique
 
-A procedure for critiquing one screen (a draft, mockup, or screenshot) for how
-much it shows and how well that matches what the person is trying to do. It
-judges information, not visual style. Run it per screen, not per product.
+Critiques one screen (draft, mockup, or screenshot): how much it shows and how
+well that fits the person's task. It judges information, not visual style. Run it per screen, not per product.
 
 ## Before you start
 
@@ -51,8 +50,8 @@ Does the layout support how people skim rather than read?
   are formatted the same way in every row.
 - Text is chunked: headings, short paragraphs, lists. Dense prose blocks in a
   task UI are a finding.
-- Tables: check how many columns carry the task. If a few columns do most of
-  the work, the rest are candidates for a detail view or column picker.
+- Tables: if a few columns carry the task, the rest are candidates for a
+  detail view or column picker.
 
 ## Dimension 4: progressive disclosure
 
@@ -75,8 +74,7 @@ passes:
 ### <Dimension>
 Observation: <what is on screen, neutral and factual>
 Problem: <what fails and why it matters for the primary task; "none" if pass>
-Fix: <one concrete change, e.g. "move the shipping status column to position 2
-      and drop the internal ID column into the detail view"; "none" if pass>
+Fix: <one concrete change, e.g. "move the status column to position 2"; "none" if pass>
 Rating: pass | minor | major
 ```
 

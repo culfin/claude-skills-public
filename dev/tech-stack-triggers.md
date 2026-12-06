@@ -1,25 +1,23 @@
 # Tech stack and security triggers
 
-`5c` in the index files = the gate's review wave (Step A). **Detection** (`$TECH_STACKS`) is
-`scripts/detect-stack.py` over section 1 of `stack/INDEX.md`, once per session; `detect-stack.py
---triggers --step <4a|4c|gate> --type <@type> [--ui]` prints only the lines of this file and the section-2
-rows of `stack/INDEX.md` that match the stacks, the step and the type; `--ui` (the phase builds or changes
-UI) adds the `ui` lines to any type but `landing`. This file says which files and
-stacks trigger a source or review; when each review runs (tier, phase type) and how a missing source
+`5c` in the index files = the gate's review wave (Step A). `$TECH_STACKS` = `scripts/detect-stack.py`
+over section 1 of `stack/INDEX.md`, once per session; with `--triggers` (SKILL.md router) it prints only
+the lines here and section-2 rows matching stacks, step and type; `--ui` (UI work) adds the `ui` lines
+to any type but `landing`. This file says which files and stacks trigger a source or review; when each review runs (tier, phase type) and how a missing source
 is closed is `gate.md` (Step A, Evidence rules) alone.
 
 ## Where Tech Skills Auto-Trigger
 
 **Stack sources — one rule for all three steps.** For every id in `$TECH_STACKS`, take the section-2
-rows of `stack/INDEX.md` (printed with `--triggers`) and load only those whose trigger matches: step 4a → as context before
+rows of `stack/INDEX.md` and load only those whose trigger matches: step 4a → as context before
 designing; step 4c → handed to the implementer with the task that meets the trigger; step 5c → as a
 read-only review of the changed files (one "Tech-Stack Review: <stack id>" item per id). `subagent`
 rows come back as findings or a ≤ 40-line digest. Current API facts → `stack/docs.md`, one row.
 The matrices below list what the index does not cover (skills, design, analyzers); Next.js keeps
 its own item and fallback ("Next.js" below) — its bundled-docs index row is the same source, not a second review.
 
-**Next.js — where the knowledge comes from** (`nextjs` in `$TECH_STACKS`). Next.js ships its
-documentation with the package (16.3 and later), version-matched to what the project runs. A subagent reads
+**Next.js — where the knowledge comes from** (`nextjs` in `$TECH_STACKS`). Next.js 16.3+ ships
+version-matched docs in the package. A subagent reads
 `node_modules/next/dist/docs/index.md` of the `next` the project resolves (in a monorepo: the
 app's own) and from there only the pages that match the changed files or the planned routes; it
 returns findings or a ≤ 40-line digest, never the docs themselves. No bundled docs (older Next.js,

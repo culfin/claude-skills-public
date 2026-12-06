@@ -24,8 +24,7 @@ either there is nothing to do — return "no findings".
 
 Use the contract format, **one row per pattern**: `Where` lists every confirmed location
 (`file:line, file:line, …`), `Evidence` names the pattern and the trace for one of them. Under
-`Checked:`, list each pattern with the probes used and the number of hits reviewed — so that "no
-findings" shows how hard it was looked for.
+`Checked:`, list each pattern with the probes used and the number of hits reviewed.
 
 ## Critical when
 
