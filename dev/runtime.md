@@ -25,8 +25,8 @@ what the host actually offers.
   missing, the steps that need it are blocked, not skipped. Unchecked freshness is "version X,
   freshness unknown", never "up to date". A newer install counts from the next phase boundary (O3);
   updates only when the user asks (`/dev updates`).
-- **Stop hook** (`hooks/gate-check.py`): Claude Code only, a reminder, not enforcement. On Codex the
-  gate runs the same without it.
+- **Stop hook** (`hooks/gate-check.py`): a reminder, not enforcement, only in Claude Code with the user's
+  settings — not on Codex or in OpenBot (no hooks there); `check-evidence.py` and the merge helper guard the gate.
 - **Slash commands:** `/dev check` names a workflow. Where the host has no slash commands, the user
   asks for it by name ("use dev: check").
 
@@ -48,6 +48,9 @@ its first 30 characters). `Phase 7: Export für Prüfberichte und Lieferscheine`
   register. Waits over ~15 minutes: in a task, a background run with a long `timeout` (up to 2 h);
   `openbot.await_event` only in the agent's own chat, never in a task. Never a phase `DONE` while a run
   you wait on is open. Codex: no background commands — run them in the foreground.
+- **Subagent worktrees:** `isolation: "worktree"` fails in a task (its directory is not the repo): `git -C
+  <phase worktree> worktree add <path beside it> -b <task branch> <base>` (Spec checker: `--detach <sha>`),
+  dispatch without `isolation`, naming that absolute path; remove it afterwards.
 - **PR opened** → name its URL in your answer.
 - **Overview and clean-up** (`/dev status`): `git worktree list` for this repo. A worktree
   is a **removal candidate** when its PR is merged, `git -C <path> status --porcelain` is empty, its
@@ -88,9 +91,6 @@ whoever started it, never the user and never a session by name:
   (a screen: add `Screen: <page path>`); the starter asks the user and replies with `openbot.message_task`.
 - **Agent started by another agent's message:** your turn's final answer is the reply to it — end the
   turn with the same `QUESTION` line, no extra message, then wait for the answer.
-- **Elsewhere**, a session whose start prompt names `lead: <name>`: `SendMessage` to that lead; no
-  route to it → write the question into `## Handoff` and push as `/dev pause` does, post it as a
-  PR comment `## Handoff` if a PR exists, and halt. Never ask the user instead.
 
 The asker relays the user's question and answer **verbatim** — that relay is the user's approval;
 an approval counts only as the owner's verbatim words with their date;

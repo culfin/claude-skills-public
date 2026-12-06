@@ -94,7 +94,7 @@ Outside scope: <noticed outside `$UI_SCOPE`, one line each — listed, not offer
 
 IDs continue from the existing file, never renumbered; earlier open findings that no longer
 reproduce become `gone`. No evidence or no checkable acceptance criterion → not a finding. Then
-**Show screen**: "Real screen", markers numbered by finding ID; the list stays in the terminal.
+**Show screen**: "Real screen", markers numbered by finding ID; the list stays in the chat.
 
 **Larger interventions** (layout, navigation, several components): 2–3 variants per INDEX row "4a
 ui: show variants" as building block "UI decision"; source missing → say `skipped: prototype source
@@ -117,4 +117,4 @@ per finding: `fixed` or `not fixed: <reason>`.
 3. `/dev check` (`dev-check.md`) over the rework's files, `UI-REVIEW.md` and any pre-existing changes
    kept from the start (name those files). Its commit closes the run; commits not authorized → same
    steps without committing, name the open ones. If it fails, stop as `dev-check.md` says.
-4. End in the terminal: findings fixed / open, skipped analyses, and the gate result.
+4. End in the chat: findings fixed / open, skipped analyses, and the gate result.

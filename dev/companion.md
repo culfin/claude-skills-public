@@ -22,10 +22,10 @@ strategy, trade-offs, architecture diagrams, findings, decision lists, legal rea
 | States of a view (empty, loading, error, filled), desktop/mobile, light/dark | **Screen** |
 | A whole page, several tabs or views, a flow over steps (large draft) | **Prototype** (below) |
 | Real screenshots of the running app for review or acceptance, before/after of a visual change | **Screen** |
-| Roadmap, status, plans, specs, architecture, data model, trade-offs, findings, test results, confirmations | **Terminal** |
+| Roadmap, status, plans, specs, architecture, data model, trade-offs, findings, test results, confirmations | **Chat** |
 
 **Test before every screen:** would the user understand this better by *seeing the interface* than by
-reading it? If the honest answer is "it is text in a nicer box" → terminal.
+reading it? If the honest answer is "it is text in a nicer box" → chat.
 
 ### Mandatory Triggers in `/dev` — always, automatically
 
@@ -35,7 +35,7 @@ reading it? If the honest answer is "it is text in a nicer box" → terminal.
 | **Review or acceptance of views with real data** | Screenshots of the running app, annotated with markers where something is wrong | Building block "Real screen" |
 | **Visual fix or UI change done** | The view before and after, side by side | Building block "Before/After" |
 
-**When a question has a UI/UX side:** when the answer becomes visible — layout, navigation, a user's flow through views, forms, feedback (error, loading, empty), rendering across sizes and themes. Not: data model, library choice, naming — then no screen, question in the terminal only.
+**When a question has a UI/UX side:** when the answer becomes visible — layout, navigation, a user's flow through views, forms, feedback (error, loading, empty), rendering across sizes and themes. Not: data model, library choice, naming — then no screen, question in the chat only.
 
 ### Show screen — the Procedure
 

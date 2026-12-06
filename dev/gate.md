@@ -154,7 +154,7 @@ the acceptance criteria (C1, C2, …) and returns a verdict table first —
 required, (c) implemented but probably wrong, (d) acceptance criterion without a test. (a), (c), (d)
 are critical, (b) is a note. For each (d) it writes the test and **sees it red once** (break the
 checked code, test red, restore, test green) and returns the test as a patch with that evidence.
-Dispatch it with `isolation: "worktree"`, the phase HEAD sha and, as a second file, `git diff HEAD` plus untracked files: its
+Dispatch it with `isolation: "worktree"` (an OpenBot task: `runtime.md`, "Subagent worktrees"), the phase HEAD sha and, as a second file, `git diff HEAD` plus untracked files: its
 worktree may start from `<main>` or in another checkout, so it first runs `git checkout --detach <sha>`,
 then applies only that second file.
 Its patch saved: `git worktree remove --force <path>`, `git branch -D` its own agent branch only. Simplicity never removes a

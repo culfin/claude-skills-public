@@ -42,7 +42,7 @@ All phases `[x]` or `[—]`; it starts on its own after the last phase (`SKILL.m
    milestone from ROADMAP.md and old gate summaries from STATE.md to `docs/roadmap-archive/`;
    `docs/gates/` stays), commit `roadmap: archive <milestone>`.
    `check` still reports `size:` → offer to move the STATE.md sections it names there too.
-6. **Show summary** — in the terminal: milestone name + goal at the top, completed phases with highlights of their `docs/gates/` summaries (critical findings/fixes), then the **retrospective**: goal reached? — each `Done when:` item (else the `Goal:`) met or not, with its evidence, open questions (`list --questions`) included; finding patterns — the largest keys of `list --group key` and what this milestone added; next goal — one sentence for the next milestone. If the milestone changed the user interface, additionally **Show screen** with real screenshots of the changed views (building block "Real screen" or "Before/After"). Before proposing a deploy, add its rollback plan.
+6. **Show summary** — in the chat: milestone name + goal at the top, completed phases with highlights of their `docs/gates/` summaries (critical findings/fixes), then the **retrospective**: goal reached? — each `Done when:` item (else the `Goal:`) met or not, with its evidence, open questions (`list --questions`) included; finding patterns — the largest keys of `list --group key` and what this milestone added; next goal — one sentence for the next milestone. If the milestone changed the user interface, additionally **Show screen** with real screenshots of the changed views (building block "Real screen" or "Before/After"). Before proposing a deploy, add its rollback plan.
 7. Remove this milestone's `Milestone End pending:` line from STATE.md (the others stay), then AskUserQuestion: Next milestone (Recommended), Pre-release review (if configured), Pause.
 
 ---
@@ -93,7 +93,7 @@ fix, then back to the `[~]` phase).
 2. Update ROADMAP.md: `[—]` + `<!-- skipped: <reason> -->`
 3. A phase file of the skipped phase on this branch: delete it.
 4. Commit.
-5. **Show the updated roadmap in the terminal**, with the skipped phase marked `[—]` and the reason.
+5. **Show the updated roadmap in the chat**, with the skipped phase marked `[—]` and the reason.
 6. Return to Session Start.
 
 ---
@@ -110,7 +110,7 @@ A phase that would fix register entries follows "Quality and cause phases" (belo
 
 With `defaults.flow: lean` in the frontmatter: before the edit, apply `lean.md` "Cut" and "Acceptance criteria" — a phase over ~500 expected changed lines is proposed as several phases, each with 2–6 Given/When/Then criteria.
 
-After the commit: show the updated roadmap in the terminal, the new phase/milestone marked "new".
+After the commit: show the updated roadmap in the chat, the new phase/milestone marked "new".
 
 Warn if adding to a completed milestone.
 
@@ -141,7 +141,7 @@ Register work is planned only as these two phases, never one phase per entry or 
 
 Only `[ ]` phases can move, each with its indented `  - Decisions:` line (and `  - Criteria:` block, `defaults.flow: lean`). `[x]`, `[!]`, `[~]`, `[—]` stay. If <2 movable: "Nothing to reorder." AskUserQuestion: which phase → which position → Edit → commit.
 
-After the commit: show the updated roadmap in the terminal, the moved phase marked "moved".
+After the commit: show the updated roadmap in the chat, the moved phase marked "moved".
 
 ---
 
