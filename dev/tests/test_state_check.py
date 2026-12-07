@@ -932,6 +932,18 @@ class StateCheckTests(unittest.TestCase):
         self.assertIn("already in docs/gates/phase-1.md: '## Quality Gate — Phase 1: A' "
                       "(removed from STATE.md, not appended again)", out)
 
+    def test_migrate_substring_in_the_target_itself_is_appended_not_dropped(self):
+        gates = self.root / "docs/gates"
+        gates.mkdir(parents=True)
+        (gates / "phase-1.md").write_text("- 1a2b3c4 — Phase 1 A: success? no: failure on rerun\n")
+        (self.root / "STATE.md").write_text("# S\n\n- 1a2b3c4 — Phase 1 A: success\n")
+        rc, out = self.migrate()
+        self.assertIn("moved: '- 1a2b3c4 — Phase 1 A: success' → docs/gates/phase-1.md (7 words; appended to the "
+                      "existing file)", out)
+        self.assertEqual((gates / "phase-1.md").read_text(), "- 1a2b3c4 — Phase 1 A: success? no: failure on rerun\n\n"
+                         "- 1a2b3c4 — Phase 1 A: success\n")
+        self.assertEqual((self.root / "STATE.md").read_text(), "# S\n")
+
     def test_migrate_untagged_note_counts_parts_already_there(self):
         (self.root / "STATE.md").write_text("# State\n\n## Gate-Summary — Phase 4: Erste\n- a\n")
         self.migrate()

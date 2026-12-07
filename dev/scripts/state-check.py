@@ -330,7 +330,7 @@ def gate_targets(slines, sections_, existing):
         old = existing(plain)
         for a, b, t in items:
             own = gate_chunk(slines, range(a, b))
-            if t and (split or (old is not None and own.strip() not in old)):
+            if t and (split or (old is not None and _lines_text(own) not in _lines_text(old))):
                 out[a] = f"docs/gates/phase-{pid}-m{t}.md"
             else:
                 out[a] = plain
@@ -910,7 +910,7 @@ def migrate(root, dry_run=False, today=None, branch=None):
                 continue
         go.append(move)
         old = existing(target)
-        extra = "; appended to the existing file" if old and chunk.strip() not in old else ""
+        extra = "; appended to the existing file" if old and _lines_text(chunk) not in _lines_text(old) else ""
         print(f"{'would move' if dry_run else 'moved'}: '{head}' → {target} ({words(chunk)} words{extra})")
         parts.setdefault(target, [mbranch, []])[1].append(chunk)
         if gate and not GATE_MILESTONE.match(gate.group(3)):
@@ -946,7 +946,8 @@ def migrate(root, dry_run=False, today=None, branch=None):
                 old = f"Branch: {mbranch}"
             elif target.startswith("docs/roadmap-archive/"):
                 old = f"# STATE.md — archived {today.isoformat()}"
-        new = [c for c in chunks if c.strip() not in old]  # already there: a rerun, not appended again
+        # already there as whole lines: a rerun, not appended again (a mere substring is no copy: appended)
+        new = [c for c in chunks if _lines_text(c) not in _lines_text(old)]
         if new:
             f.write_text("\n\n".join(([old] if old else []) + new) + "\n", encoding="utf-8")
     taken = {i for idx, *_ in moves for i in idx}
