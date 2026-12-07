@@ -18,6 +18,10 @@ TODAY = datetime.date(2026, 10, 7)
 
 ROADMAP = """---
 project: demo
+defaults:
+  second-opinion: codex
+  flow: lean
+  builder: codex
 ---
 # Roadmap
 
@@ -85,7 +89,7 @@ class StateCheckTests(unittest.TestCase):
         self.assertIn("## Diary", found[0])
 
     def test_large_roadmap_lists_completed_milestones_as_archivable(self):
-        self.write(claim3="@claim:main@2026-10-06", roadmap=ROADMAP + "\n## Notes\n" + "word " * 8100)
+        self.write(claim3="@claim:main@2026-10-06", roadmap=ROADMAP + "\n## Notes\n" + "word " * 5100)
         found = self.check()
         self.assertTrue(any(f.startswith("size: ROADMAP.md") for f in found))
         arch = [f for f in found if f.startswith("archivable:")]
@@ -695,6 +699,178 @@ class StateCheckTests(unittest.TestCase):
         self.assertEqual(r.returncode, 0, r.stderr)
         self.assertIn(".dev/phase-3.md", r.stdout)
         self.assertEqual((self.root / "STATE.md").read_text(), self.LEGACY)
+
+    # --- standard frontmatter, size and `align` (one layout for every project) ---
+
+    OLD_FM = ("---\nproject: shop\ngoal: Opticians reorder lenses in two clicks\n"
+              "phase-types:\n  backend: [scan-similar-bugs, requesting-code-review]\n  ui:\n"
+              "    - requesting-code-review\n    - playwright-cli   # browser checks\n"
+              "skills:\n  pre-release: [security-audit]\n"
+              "defaults:\n  second-opinion: codex\n  # slim since the pilot\n  gate: slim\n  builder: claude\n"
+              "commands:\n  test: pnpm vitest run\n---\n")
+
+    def body(self, claim3="@claim:main@2026-10-06"):
+        return ROADMAP.split("---\n", 2)[2].format(claim3=claim3)
+
+    def align(self, dry_run=False):
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf):
+            rc = sc.align(self.root, dry_run=dry_run, today=TODAY)
+        return rc, buf.getvalue()
+
+    def test_standard_frontmatter_is_silent(self):
+        self.assertFalse(any(f.startswith("frontmatter:") for f in self.check()))
+
+    def test_non_standard_frontmatter_is_reported(self):
+        (self.root / "ROADMAP.md").write_text(self.OLD_FM + self.body())
+        found = [f for f in self.check() if f.startswith("frontmatter:")]
+        self.assertEqual(len(found), 1, found)
+        for item in ("flow: missing", "builder: claude", "gate: slim", "top-level phase-types",
+                     "top-level skills", "goal: in frontmatter", "phase-types.backend: plain list",
+                     "/dev init align"):
+            self.assertIn(item, found[0])
+        self.assertNotIn("second-opinion", found[0])
+
+    def test_missing_frontmatter_is_reported(self):
+        (self.root / "ROADMAP.md").write_text(self.body())
+        self.assertIn("frontmatter: not the /dev standard (no frontmatter) — run /dev init align", self.check())
+
+    def test_roadmap_limit_is_5000_words(self):
+        self.assertEqual(sc.ROADMAP_LIMIT, 5000)
+        self.write(claim3="@claim:main@2026-10-06", roadmap=ROADMAP + "\n## Notes\n" + "word " * 4960)
+        self.assertTrue(any(f.startswith("size: ROADMAP.md") for f in self.check()))
+
+    def test_align_sets_the_standard_and_keeps_other_settings(self):
+        (self.root / "ROADMAP.md").write_text(self.OLD_FM + self.body())
+        (self.root / "STATE.md").write_text("# demo — Project State\n## Core Value\n## Constraints\n")
+        rc, out = self.align()
+        self.assertEqual(rc, 0, out)
+        road = (self.root / "ROADMAP.md").read_text()
+        fm = road.split("---\n")[1]
+        self.assertEqual(fm, "project: shop\n"
+                             "defaults:\n  second-opinion: codex\n  flow: lean\n  builder: codex\n"
+                             "  phase-types:\n"
+                             "    backend: { pre: [], post: [scan-similar-bugs, requesting-code-review] }\n"
+                             "    ui: { pre: [], post: [requesting-code-review, playwright-cli] }  # browser checks\n"
+                             "  skills:\n    pre-release: [security-audit]\n"
+                             "commands:\n  test: pnpm vitest run\n")
+        self.assertIn("## Core Value\nOpticians reorder lenses in two clicks\n",
+                      (self.root / "STATE.md").read_text())
+        self.assertEqual(sc.frontmatter_issues(road), [])
+        self.assertIn("# shop — Roadmap\n", road)
+        self.assertIn("- [~] Phase 3 — Login @type:auth @claim:main@2026-10-06", road)
+
+    def test_align_twice_changes_nothing(self):
+        (self.root / "ROADMAP.md").write_text(self.OLD_FM + self.body())
+        self.align()
+        files = {p: (self.root / p).read_text() for p in ("ROADMAP.md", "STATE.md")}
+        rc, out = self.align()
+        self.assertEqual(rc, 0)
+        for p, before in files.items():
+            self.assertEqual((self.root / p).read_text(), before, p)
+        self.assertIn("align: nothing to change", out)
+
+    def test_align_without_frontmatter_writes_the_standard(self):
+        (self.root / "ROADMAP.md").write_text(self.body())
+        self.assertEqual(self.align()[0], 0)
+        road = (self.root / "ROADMAP.md").read_text()
+        self.assertTrue(road.startswith("---\ndefaults:\n  second-opinion: codex\n  flow: lean\n  builder: codex\n---\n"))
+        self.assertEqual(sc.frontmatter_issues(road), [])
+
+    def test_align_dry_run_writes_nothing(self):
+        (self.root / "ROADMAP.md").write_text(self.OLD_FM + self.body() + "\n## Notes\n" + "word " * 5100)
+        before = (self.root / "ROADMAP.md").read_text()
+        rc, out = self.align(dry_run=True)
+        self.assertEqual(rc, 0)
+        self.assertEqual((self.root / "ROADMAP.md").read_text(), before)
+        self.assertFalse((self.root / "docs").exists())
+        self.assertIn("dry run", out)
+
+    BIG = """---
+project: shop
+defaults:
+  second-opinion: codex
+  flow: lean
+  builder: claude
+  gate: slim
+---
+# Roadmap
+
+Intro line.
+
+## Milestone 1: Catalog
+Goal: browse
+- [x] Phase 1 — List @type:ui
+  - Decisions: {d1}
+- [—] Phase 2 — Old idea @type:ui
+
+## Milestone 2: Accounts
+Goal: sign in
+Done when: a user signs in
+- [x] Phase 3 — Login @type:auth
+  - Decisions: {d3}
+  - Criteria:
+    - Given a user, When they sign in, Then they see the start page
+- [~] Phase 4 — Addresses @type:backend @claim:phase-4-addresses@2026-10-06
+- [x] Phase 5 — Logout @type:auth
+- [ ] Phase 6 — Delete account @type:auth
+"""
+
+    def big(self):
+        return self.BIG.format(d1="alpha " * 600, d3="beta " * 5200)
+
+    def test_align_archives_a_large_roadmap_verbatim_and_keeps_phase_state(self):
+        text = self.big()
+        (self.root / "ROADMAP.md").write_text(text)
+        rc, out = self.align()
+        self.assertEqual(rc, 0, out)
+        road = (self.root / "ROADMAP.md").read_text()
+        self.assertLessEqual(sc.words(road), sc.ROADMAP_LIMIT)
+        m1 = (self.root / "docs/roadmap-archive/milestone-1-catalog.md").read_text()
+        m2 = (self.root / "docs/roadmap-archive/milestone-2-accounts.md").read_text()
+        for line in text.split("---\n", 2)[2].splitlines()[4:]:
+            if line.strip() and line not in road:
+                self.assertTrue(line in m1 or line in m2, line)   # every moved line is in an archive, verbatim
+        self.assertIn("## Milestone 1: Catalog\n\nDone: 2 phases (Phase 1 – Phase 2) — details in "
+                      "`docs/roadmap-archive/milestone-1-catalog.md`", road)
+        self.assertIn("Done when: a user signs in\nDone: 2 phases (Phase 3, Phase 5) — details in "
+                      "`docs/roadmap-archive/milestone-2-accounts.md`\n"
+                      "- [~] Phase 4 — Addresses @type:backend @claim:phase-4-addresses@2026-10-06\n"
+                      "- [ ] Phase 6 — Delete account @type:auth\n", road)
+        self.assertIn("# shop — Roadmap\nArchive: finished milestones and phases, verbatim, in `docs/roadmap-archive/`.\n", road)
+        self.assertNotIn("gate:", road.split("---\n")[1])
+        self.assertIn("builder: codex", road)
+        self.assertIn("phases: 2 open unchanged, 4 done archived verbatim", out)
+        # the milestone closes later: the stub merges as before
+        road = road.replace("- [~] Phase 4 — Addresses @type:backend @claim:phase-4-addresses@2026-10-06",
+                            "- [x] Phase 4 — Addresses @type:backend").replace("- [ ] Phase 6", "- [x] Phase 6")
+        (self.root / "ROADMAP.md").write_text(road)
+        self.assertEqual(sc.archive(self.root, "Milestone 2: Accounts", today=TODAY), 0)
+        self.assertIn("Done: 4 phases (Phase 3, Phase 5, Phase 4 – Phase 6) — details in",
+                      (self.root / "ROADMAP.md").read_text())
+
+    def test_align_small_roadmap_archives_nothing(self):
+        (self.root / "ROADMAP.md").write_text(self.BIG.format(d1="a", d3="b"))
+        rc, out = self.align()
+        self.assertEqual(rc, 0)
+        self.assertFalse((self.root / "docs").exists())
+        self.assertIn("- [x] Phase 1 — List", (self.root / "ROADMAP.md").read_text())
+
+    def test_align_refuses_two_phase_type_blocks(self):
+        (self.root / "ROADMAP.md").write_text("---\nphase-types:\n  ui: [a]\ndefaults:\n  phase-types:\n"
+                                              "    backend: [b]\n---\n" + self.body())
+        before = (self.root / "ROADMAP.md").read_text()
+        rc, out = self.align()
+        self.assertEqual(rc, 2)
+        self.assertIn("by hand", out)
+        self.assertEqual((self.root / "ROADMAP.md").read_text(), before)
+
+    def test_cli_align(self):
+        (self.root / "ROADMAP.md").write_text(self.OLD_FM + self.body())
+        r = subprocess.run([sys.executable, str(SCRIPT), "align", "--root", str(self.root)],
+                           capture_output=True, text=True)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertIn("builder: codex", (self.root / "ROADMAP.md").read_text())
 
 
 if __name__ == "__main__":

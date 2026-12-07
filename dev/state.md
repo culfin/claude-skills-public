@@ -72,10 +72,10 @@ Only what every phase shares. The one status line a phase writes here is `Milest
 Milestone End pending: <milestone name>
 ```
 
-- **Core Value, Constraints:** fixed after init unless the user changes them. **Blockers & Risks:**
+- **Core Value, Constraints:** fixed unless the user changes them. **Blockers & Risks:**
   append new, remove resolved.
 - **`Milestone End pending:`** one line per closed milestone, set by the completion that closes it; its Milestone End removes only that line.
-- **Size:** ≤ ~3000 words (`state-check.py`); history goes to commits, `docs/gates/`, `docs/roadmap-archive/`.
+- **Size:** STATE.md ≤ ~3000 words, ROADMAP.md ≤ ~5000 (`state-check.py`); history: commits, `docs/gates/`, `docs/roadmap-archive/`.
 
 **Decisions** live in ROADMAP.md, one indented line under the phase line, for every session:
 `  - Decisions: <answers> (<YYYY-MM-DD>)` — written only under unclaimed phases and the own, never

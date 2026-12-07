@@ -20,7 +20,8 @@ branch's. Session Start runs as usual; step 6 then takes Phase N instead of the 
 
 Each finding of `state-check.py check` (Session Start, step 1):
 
-- `size:`, `handoff:`, `archivable:` → offer archiving (Milestone End, step 5 in `commands.md`) in the bundled round; never rewrite without the user's yes.
+- `frontmatter:`, `size:` of ROADMAP.md → offer `/dev init align` (`roadmap-creation.md`) as its own branch and PR, never inside a phase (OpenBot lead: a task).
+- `size:` of STATE.md, `handoff:`, `archivable:` → offer archiving (Milestone End, step 5 in `commands.md`) in the bundled round; never rewrite without the user's yes.
 - `upstream:` → `git branch --unset-upstream` now, before any push.
 - `behind:` first → `git pull --ff-only` (a dirty or diverged tree: say so and stop).
 - `migrate:` next, before any other finding → `state-old-format.md`, "Migration".
