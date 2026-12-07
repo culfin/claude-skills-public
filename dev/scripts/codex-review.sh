@@ -203,6 +203,9 @@ for t in ${DEV_CODEX_TOOLS-node pnpm npm cargo rustc python3 uv go bun deno}; do
     for sub in bin lib libexec include share; do [[ -d "$d/$sub" ]] && grant "$d/$sub" read; done
 done
 [[ -d "$home/.rustup/toolchains" ]] && grant "$home/.rustup/toolchains" read
+# Noise that read like a blocked review: git's ~/.config/git/ignore (XDG_CONFIG_HOME → scratch) and
+# macOS's system OpenSSL config, which node reads at start.
+[[ -d /System/Library/OpenSSL ]] && grant /System/Library/OpenSSL read
 fs+=', glob_scan_max_depth=3, "/"={"**/.env"="deny", "**/.env.*"="deny"}}'
 
 # run_codex <dir> <log> <codex exec args...>: sets rc and timed_out.
@@ -212,7 +215,7 @@ run_codex() {
     ( cd "$dir" && exec "$bin" exec --ephemeral --ignore-user-config --skip-git-repo-check --color never \
         -c 'default_permissions="dev-review"' -c "permissions.dev-review.filesystem=$fs" \
         -c 'permissions.dev-review.network.enabled=false' \
-        -c "shell_environment_policy.set={TMPDIR=$(q "$scratch"), GIT_CONFIG_GLOBAL=\"/dev/null\"$xdb}" "${codexargs[@]}" \
+        -c "shell_environment_policy.set={TMPDIR=$(q "$scratch"), XDG_CONFIG_HOME=$(q "$scratch"), GIT_CONFIG_GLOBAL=\"/dev/null\"$xdb}" "${codexargs[@]}" \
         "$@" </dev/null >"$log" 2>&1 ) &
     pid=$!
     set +m

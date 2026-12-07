@@ -233,6 +233,7 @@ class CodexReviewTests(unittest.TestCase):
             self.assertEqual(len(env), 1, overrides)
             env = tomllib.loads("x = " + env[0].split("=", 1)[1])["x"]
             self.assertEqual((env["TMPDIR"], env["GIT_CONFIG_GLOBAL"]), (writes[0], "/dev/null"))
+            self.assertEqual(env["XDG_CONFIG_HOME"], writes[0])        # no warning about ~/.config/git/ignore
             if sys.platform == "darwin" and os.path.exists("/usr/bin/xcrun"):
                 # xcrun ignores $TMPDIR: without a writable cache every /usr/bin/git call took 20-45 s.
                 self.assertEqual(env["xcrun_db"], writes[0] + "/xcrun_db")
