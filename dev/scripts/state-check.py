@@ -20,6 +20,8 @@
   project) — or still in an old layout: `phase-types:`/`skills:` at the top level, a phase type holding
   a plain skill list instead of `{ pre: [], post: [] }`, `goal:`/`core_value:` (they belong in
   STATE.md, `## Core Value`). `align` fixes all of it.
+- `archive files:` a milestone links two or more of its own archive files (headed `# <heading> — …`
+  or named with its slug; an older align made a second one): merge them verbatim into one, keep one link.
 - `handoff:` a Handoff (or Session Continuity) heading below line HANDOFF_TOP — a reader that shows
   the first lines of a file never reaches it (one project had it at line 1021).
 - `claimed:` a `[~]`/`[!]` phase claimed by another branch (`@claim:<branch>@<YYYY-MM-DD>`):
@@ -71,7 +73,9 @@ Project rules for `archive` and `align`, in ROADMAP.md's frontmatter (a block, n
 
 Kept phases (with their indented lines) stay under their milestone heading, below the `Done:` line;
 a milestone with only kept phases left is not touched again. The archive file of a milestone is the
-one its `Done:` line names; else `<prefix><slug>.md`, the slug from the whole heading
+one its `Done:` line names; else the existing file under docs/roadmap-archive/ its section links
+(`path` or [text](path)) and that is headed `# <heading> — …` or has the slug in its name (two
+such → exit 2, nothing written); else `<prefix><slug>.md`, the slug from the whole heading
 (`## Milestone 1: Catalog` → `milestone-1-catalog.md`) — without `prefix:`, the prefix the existing
 archive files share before their milestone slug (from `Done:` lines and `# <heading> — archived`
 first lines; mixed → none). After writing, `guards:` lists the repo's test files (git grep, test
@@ -391,6 +395,12 @@ def check(root, main=None, branch=None, today=None):
         if done:
             out.append(f"archivable: {len(done)} completed milestones, {sum(n for _, n in done)} words — "
                        + "; ".join(h for h, _ in done[:5]) + ("; …" if len(done) > 5 else ""))
+    rlines = rtext.splitlines()
+    for heading, s, e, _ in milestones(rtext):
+        own = linked(root, rlines, s + 1, e, heading)
+        if len(own) > 1:
+            out.append(f"archive files: {heading} has {len(own)} ({', '.join(own)}) — merge them verbatim into one, "
+                       "keep one link")
     issues = frontmatter_issues(rtext)
     if issues:
         out.append(f"frontmatter: not the /dev standard ({', '.join(issues)}) — run /dev init align")
@@ -497,6 +507,7 @@ def slug(text):
 
 STUB = re.compile(r"^Done: (\d+) phases? \((.+)\) — details in `([^`]+)`\s*$")
 ARCHIVE_DIR = "docs/roadmap-archive"
+LINK = re.compile(r"(?:`|\]\(<?)(?:\./)?(docs/roadmap-archive/[^`)>\s]+\.md)")
 ARCHIVE_HEAD = re.compile(r"^# (.+?) — (?:done phases, )?archived \d{4}-\d{2}-\d{2}")
 TEST_PATH = re.compile(r"(^|/)(tests?|specs?|__tests__|e2e|guards?)/|(^|/)test_[^/]*$|_test\.\w+$|\.(test|spec)\.\w+$")
 
@@ -568,13 +579,35 @@ def detect_prefix(root, rtext):
     return found.pop() if len(found) == 1 else ""
 
 
-def archive_rel(root, rtext, heading, prior, cfg):
-    """A milestone's archive file: the one its stub names, else <prefix><slug>.md (prefix set or detected)."""
+def linked(root, rlines, s, e, heading):
+    """Existing files under docs/roadmap-archive/ that lines s..e link (`path` or [text](path)) and that
+    belong to the milestone: first line `# <heading> — …`, or its slug in the file name."""
+    out = []
+    for l in rlines[s:e]:
+        for m in LINK.finditer(l):
+            rel = m.group(1)
+            if rel in out or not (Path(root) / rel).is_file():
+                continue
+            with open(Path(root) / rel, encoding="utf-8") as f:
+                first = f.readline().rstrip()
+            if first.startswith(f"# {heading} — ") or first == f"# {heading}" or slug(heading) in Path(rel).stem:
+                out.append(rel)
+    return out
+
+
+def archive_rel(root, rtext, heading, prior, cfg, links=()):
+    """A milestone's archive file: (path, error). The one its stub names, else the one its section links,
+    else <prefix><slug>.md (prefix set or detected); two links → error, never a new file."""
     if prior:
-        return prior[0][1].group(3)
+        return prior[0][1].group(3), None
+    if len(links) == 1:
+        return links[0], None
+    if links:
+        return None, (f"{heading} links {len(links)} archive files ({', '.join(links)}) — keep one link "
+                      "or name its file in a `Done:` line")
     pre = cfg["prefix"] or detect_prefix(root, rtext)
     name = slug(heading)
-    return f"{ARCHIVE_DIR}/{name if name.startswith(pre) else pre + name}.md"
+    return f"{ARCHIVE_DIR}/{name if name.startswith(pre) else pre + name}.md", None
 
 
 def guards(root):
@@ -619,7 +652,10 @@ def archive(root, name, dry_run=False, today=None):
     rlines = rtext.splitlines()
     # A milestone archived before keeps its stub line; a second archive adds to it instead of replacing it.
     prior = [(i, m) for i in range(s + 1, e) if (m := STUB.match(rlines[i]))]
-    rel = archive_rel(root, rtext, heading, prior, cfg)
+    rel, err = archive_rel(root, rtext, heading, prior, cfg, linked(root, rlines, s + 1, e, heading))
+    if err:
+        print(f"archive: {err}; nothing written", file=sys.stderr)
+        return 2
     target = root / rel
     stay = [(a, b) for a, b, _, _ in phase_blocks(rlines, s, e) if is_kept(rlines[a], cfg["keep"])]
     stay_idx = {n for a, b in stay for n in range(a, b)}
@@ -974,7 +1010,10 @@ def archive_done(root, heading, today=None):
             runs.append([pid, pid])
     spans = [f"Phase {a}" if a == b else f"Phase {a} – Phase {b}" for a, b in runs]
     prior = [(n, STUB.match(rlines[n])) for n in range(s + 1, e) if STUB.match(rlines[n])]
-    rel = archive_rel(root, "\n".join(rlines), heading, prior, cfg)
+    rel, err = archive_rel(root, "\n".join(rlines), heading, prior, cfg, linked(root, rlines, s + 1, e, heading))
+    if err:
+        print(f"align: {err}; nothing written")
+        return None
     count = len(found) + sum(int(m.group(1)) for _, m in prior)
     span = ", ".join([m.group(2) for _, m in prior] + spans)
     stub = f"Done: {count} phase{'s' if count != 1 else ''} ({span}) — details in `{rel}`"
@@ -1047,12 +1086,14 @@ def align(root, dry_run=False, today=None):
         before = words(text)
         if words(text) > ROADMAP_LIMIT:
             for heading, _, _, ps in milestones(text):
-                if all(st in DONE for _, st in ps):
-                    archive(tmp, heading, today=today)
+                if all(st in DONE for _, st in ps) and archive(tmp, heading, today=today) == 2:
+                    print(f"align: archive stopped at {heading} (reason above); nothing written")
+                    return 2
             text = (tmp / "ROADMAP.md").read_text(encoding="utf-8")
         if words(text) > ROADMAP_LIMIT:
             for heading, _, _, ps in milestones(text):
-                archive_done(tmp, heading, today=today)
+                if archive_done(tmp, heading, today=today) is None:
+                    return 2
             text = (tmp / "ROADMAP.md").read_text(encoding="utf-8")
         project = next((_value(l) for l in new_fm if l.startswith("project:")), "")
         arch = tmp / "docs/roadmap-archive"

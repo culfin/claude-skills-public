@@ -979,6 +979,100 @@ Done when: a user signs in
         self.assertIn("Done: 3 phases (Phase 0, Phase 1 – Phase 2) — details in `docs/roadmap-archive/m1.md`",
                       (self.root / "ROADMAP.md").read_text())
 
+    def linked(self, name, head="# Milestone 2: Accounts — erledigte Phasen, archived 2026-11-22"):
+        arch = self.root / "docs/roadmap-archive"
+        arch.mkdir(parents=True, exist_ok=True)
+        (arch / name).write_text(head + "\n\n- [x] Phase 0 — Setup @type:auth\n")
+        return arch / name
+
+    def test_align_appends_to_the_archive_file_the_milestone_links(self):
+        own = self.linked("m2-erledigte-phasen.md")
+        text = self.big().replace("Done when: a user signs in\n", "Done when: a user signs in\n"
+                                  "Erledigte Phasen (Decisions): `docs/roadmap-archive/m2-erledigte-phasen.md`\n"
+                                  "Older notes: `docs/archive/notes.md`\n")
+        (self.root / "ROADMAP.md").write_text(text)
+        rc, out = self.align()
+        self.assertEqual(rc, 0, out)
+        self.assertFalse((self.root / "docs/roadmap-archive/milestone-2-accounts.md").exists())
+        self.assertIn("- [x] Phase 3 — Login @type:auth", own.read_text())
+        self.assertTrue(own.read_text().startswith("# Milestone 2: Accounts — erledigte Phasen"))
+        self.assertIn("Done: 2 phases (Phase 3, Phase 5) — details in `docs/roadmap-archive/m2-erledigte-phasen.md`",
+                      (self.root / "ROADMAP.md").read_text())
+        self.assertEqual(self.align()[1].count("milestone-2"), 0)
+
+    def test_archive_appends_to_a_markdown_linked_archive_file(self):
+        own = self.linked("old-base.md", "# Milestone 1: Base — archived 2026-09-01")
+        self.write(claim3="@claim:main@2026-10-06", roadmap=ROADMAP.replace(
+            "## Milestone 1: Base\n", "## Milestone 1: Base\nSee [earlier phases](./docs/roadmap-archive/old-base.md).\n"))
+        self.assertEqual(self.archive_out("Milestone 1")[0], 0)
+        self.assertFalse((self.root / "docs/roadmap-archive/milestone-1-base.md").exists())
+        self.assertIn("- [x] Phase 1 — Database", own.read_text())
+        self.assertIn("details in `docs/roadmap-archive/old-base.md`", (self.root / "ROADMAP.md").read_text())
+
+    def test_links_to_other_archive_files_do_not_count(self):
+        self.linked("key-decisions.md", "# Key decisions — archived 2026-09-01")
+        self.linked("desktop-roadmap.md", "<!-- ROADMAP.md of the desktop branch -->")
+        own = self.linked("m2-done.md")
+        text = self.big().replace("Done when: a user signs in\n", "Done when: a user signs in\n"
+                                  "Rules: `docs/roadmap-archive/key-decisions.md`, done: `docs/roadmap-archive/m2-done.md`\n"
+                                  "<!-- desktop: `docs/roadmap-archive/desktop-roadmap.md` -->\n")
+        (self.root / "ROADMAP.md").write_text(text)
+        self.assertEqual(self.align()[0], 0)
+        self.assertIn("- [x] Phase 3 — Login @type:auth", own.read_text())
+        for name in ("key-decisions.md", "desktop-roadmap.md"):
+            self.assertNotIn("Phase 3", (self.root / "docs/roadmap-archive" / name).read_text())
+        (self.root / "ROADMAP.md").write_text(self.big().replace(
+            "Done when: a user signs in\n", "Done when: a user signs in\nRules: `docs/roadmap-archive/key-decisions.md`\n"))
+        self.assertEqual(self.align()[0], 0)
+        self.assertIn("- [x] Phase 3 — Login", (self.root / "docs/roadmap-archive/milestone-2-accounts.md").read_text())
+
+    def test_two_own_archive_files_stop_archive_and_align_without_a_new_file(self):
+        self.linked("a.md")
+        self.linked("b-milestone-2-accounts.md", "# old notes")
+        line = "Links: `docs/roadmap-archive/a.md`, `docs/roadmap-archive/b-milestone-2-accounts.md`\n"
+        text = self.big().replace("Done when: a user signs in\n", "Done when: a user signs in\n" + line)
+        (self.root / "ROADMAP.md").write_text(text)
+        before = sorted(p.name for p in (self.root / "docs/roadmap-archive").iterdir())
+        err = io.StringIO()
+        with contextlib.redirect_stderr(err):
+            rc, out = self.align()
+        self.assertEqual(rc, 2, out)
+        self.assertIn("nothing written", out)
+        self.assertIn("b-milestone-2-accounts.md", out + err.getvalue())
+        self.assertEqual((self.root / "ROADMAP.md").read_text(), text)
+        self.assertEqual(sorted(p.name for p in (self.root / "docs/roadmap-archive").iterdir()), before)
+        self.linked("m1.md", "# Milestone 1: Base — archived 2026-09-01")
+        self.linked("m1-old.md", "# Milestone 1: Base")
+        self.write(claim3="@claim:main@2026-10-06", roadmap=ROADMAP.replace("## Milestone 1: Base\n",
+                   "## Milestone 1: Base\nSee `docs/roadmap-archive/m1.md` and [old](docs/roadmap-archive/m1-old.md)\n"))
+        with contextlib.redirect_stderr(err):
+            self.assertEqual(self.archive_out("Milestone 1")[0], 2)
+        self.assertIn("m1-old.md", err.getvalue())
+        self.assertFalse((self.root / "docs/roadmap-archive/milestone-1-base.md").exists())
+
+    def test_a_link_to_a_missing_file_does_not_count(self):
+        self.write(claim3="@claim:main@2026-10-06", roadmap=ROADMAP.replace(
+            "## Milestone 1: Base\n", "## Milestone 1: Base\nOld: `docs/roadmap-archive/gone.md`\n"))
+        self.assertEqual(self.archive_out("Milestone 1")[0], 0)
+        self.assertTrue((self.root / "docs/roadmap-archive/milestone-1-base.md").is_file())
+
+    def test_check_names_two_archive_files_of_one_milestone(self):
+        self.linked("m1-erledigte-phasen.md", "# Milestone 1: Base — erledigte Phasen, archived 2026-11-22")
+        self.linked("milestone-1-base.md", "# Milestone 1: Base — done phases, archived 2026-12-07")
+        self.linked("key-decisions.md", "# Key decisions — archived 2026-09-01")
+        road = ROADMAP.replace("## Milestone 1: Base\n", "## Milestone 1: Base\n"
+                               "Done: 1 phase (Phase 0) — details in `docs/roadmap-archive/milestone-1-base.md`\n"
+                               "Erledigte Phasen: `docs/roadmap-archive/m1-erledigte-phasen.md`\n"
+                               "Rules: `docs/roadmap-archive/key-decisions.md`\n")
+        self.write(claim3="@claim:main@2026-10-06", roadmap=road)
+        found = [f for f in self.check() if f.startswith("archive files:")]
+        self.assertEqual(found, ["archive files: Milestone 1: Base has 2 (docs/roadmap-archive/milestone-1-base.md, "
+                                 "docs/roadmap-archive/m1-erledigte-phasen.md) — merge them verbatim into one, "
+                                 "keep one link"])
+        self.write(claim3="@claim:main@2026-10-06", roadmap=road.replace(
+            "Erledigte Phasen: `docs/roadmap-archive/m1-erledigte-phasen.md`\n", ""))
+        self.assertFalse(any(f.startswith("archive files:") for f in self.check()))
+
     def test_guards_are_the_tests_that_read_roadmap_or_archive(self):
         self.guard()
         self.guard("tests/test_archive.py", "glob('docs/roadmap-archive/*.md')")
