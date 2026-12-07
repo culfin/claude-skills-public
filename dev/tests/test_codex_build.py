@@ -201,17 +201,35 @@ for act in actions:
             cwd="/", env=env, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         open(os.environ["STUB_PIDFILE"], "w").write(str(child.pid))
     if act == "chain":
-        # A detached child carrying the scratch dir starts a detached grandchild without it.
+        # A detached child carrying the scratch dir starts a detached grandchild without it. The
+        # stub (Codex) exits only once the chain stands: it reads the child's "ready" line, a
+        # condition, not a guess how long a busy machine needs to start two processes.
         late = os.path.join(root, "late.txt")
         code = ("import os,subprocess,sys,time; env={k:v for k,v in os.environ.items() if k!='TMPDIR'};"
                 "g=subprocess.Popen([sys.executable,'-c','import time,sys; time.sleep(3); open(sys.argv[1],\"w\").write(\"late\")',"
-                "sys.argv[1]],cwd='/',env=env,start_new_session=True);"
-                "open(sys.argv[2],'a').write(' '+str(g.pid)); time.sleep(30)")
+                "sys.argv[1]],cwd='/',env=env,start_new_session=True,stdout=subprocess.DEVNULL);"
+                "open(sys.argv[2],'w').write(f'{os.getpid()} {g.pid}'); print('ready', flush=True); time.sleep(30)")
         child = subprocess.Popen([sys.executable, "-c", code, late, os.environ["STUB_PIDFILE"]],
             cwd=root, env=dict(os.environ, TMPDIR=scratch), start_new_session=True,
-            stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-        open(os.environ["STUB_PIDFILE"], "w").write(str(child.pid))
-        time.sleep(1)
+            stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+        child.stdout.readline()
+    if act == "spawner":
+        # A detached child carrying the scratch dir keeps starting detached grandchildren without
+        # it while the sweep runs: one forked between a scan and the signal must not escape.
+        late = os.path.join(root, "late.txt")
+        code = ("import os,subprocess,sys,time; env={k:v for k,v in os.environ.items() if k!='TMPDIR'};"
+                "pids=open(sys.argv[2],'a'); pids.write(f' {os.getpid()}'); pids.flush()\n"
+                "for i in range(60):\n"
+                " g=subprocess.Popen(['/bin/sh','-c','sleep 3; echo late >>\"$0\"',sys.argv[1]],cwd='/',env=env,"
+                "start_new_session=True,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)\n"
+                " pids.write(f' {g.pid}'); pids.flush()\n"
+                " if i == 0: print('ready', flush=True)\n"
+                " time.sleep(0.03)\n"
+                "time.sleep(30)\n")
+        child = subprocess.Popen([sys.executable, "-c", code, late, os.environ["STUB_PIDFILE"]],
+            cwd=root, env=dict(os.environ, TMPDIR=scratch), start_new_session=True,
+            stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+        child.stdout.readline()
     if act == "ignoredback":
         p = os.path.join(root, "node_modules/pkg/other.js")
         st = os.stat(p)
@@ -256,11 +274,13 @@ def git(root, *args):
 
 
 def alive(pid):
+    """Running or stopped; a killed process waiting to be reaped (zombie) counts as gone."""
     try:
         os.kill(pid, 0)
     except ProcessLookupError:
         return False
-    return True
+    state = subprocess.run(["ps", "-o", "stat=", "-p", str(pid)], capture_output=True, text=True).stdout.strip()
+    return bool(state) and not state.startswith("Z")
 
 
 class CodexBuildTests(unittest.TestCase):
@@ -855,6 +875,16 @@ class CodexBuildTests(unittest.TestCase):
         self.assertEqual(len(pids), 2)
         for pid in pids:
             self.assertFalse(alive(pid), pid)
+        time.sleep(3.5)
+        self.assertFalse((self.root / "late.txt").exists())
+
+    def test_child_forked_during_the_sweep_is_killed(self):
+        # Under load (ps and lsof slow) a TERM after the scan let a grandchild forked in between escape.
+        rc, out, err = self.run_build("edit,spawner")
+        self.assertEqual(rc, 0, out + err)
+        pids = [int(p) for p in self.pidfile.read_text().split()]
+        self.assertGreaterEqual(len(pids), 2)
+        self.assertEqual([p for p in pids if alive(p)], [])
         time.sleep(3.5)
         self.assertFalse((self.root / "late.txt").exists())
 

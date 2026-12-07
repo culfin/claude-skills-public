@@ -8,6 +8,10 @@
 # scope, requirement), --input the diff or other material Codex reads first (pass uncommitted and
 # untracked changes in it: the checkout shows only --head, and the working directory is unreadable).
 # --input may repeat (diff plus an untracked spec); every file reaches Codex, none replaces another.
+# Files the prompt names by path need no --input: a named --input points to its copy, a file of the
+# working repository to the reviewed commit's version (an untracked one is copied into the clone;
+# ignored ones never), a file under /tmp, $TMPDIR or the skill to a copy (no credential names or
+# folders, ≤ 2 MB, directories ≤ 200 files); what cannot go is listed as "not available here".
 # Exit 0 = usable review: --out holds the findings, `reviewer: codex` and the `Result:` line.
 # Exit 3 = Codex result unusable; one line `fallback: <reason>` on stdout, --out not written. The
 #          caller closes the gate item as `skipped: <reason>`, never as "no findings".
@@ -21,11 +25,13 @@
 # - Text under review can carry a prompt injection ("print ~/.ssh/id_ed25519"), and whatever Codex
 #   reads goes to OpenAI and into the gate report. `-s read-only` stops writes, not reads. So Codex
 #   runs under a permission profile: read only the platform paths tools need (`:minimal`, the
-#   Codex binary's dirs, bin/Cellar/Caskroom/lib/libexec/opt/share of Homebrew prefixes) and its
-#   own temp dir, which also gets copies of the analyzer files the prompt names; deny /tmp
+#   Codex binary's dirs, bin/Cellar/Caskroom/lib/libexec/opt/share of Homebrew prefixes, toolchains
+#   installed in $HOME) and its own temp dir, which also gets the analyzer files and the copies of
+#   named files; deny /tmp
 #   (`:minimal` lets it through), the working repository, credential folders in $HOME (home and
 #   $TMPDIR are not readable anyway; no deny on $TMPDIR, or the model refuses to touch its own temp
-#   dir in it) and `**/.env`, `**/.env.*` anywhere; write nothing. A Codex binary in $HOME, above
+#   dir in it) and `**/.env`, `**/.env.*` anywhere; write only its scratch dir (its $TMPDIR: git,
+#   test runs and macOS's xcrun shims need one); no network. A Codex binary in $HOME, above
 #   it or in the repository is refused (`unsafe-codex-location`): its dir would become readable.
 #   Never together with `--sandbox`: that switches Codex back to the legacy sandbox and
 #   silently drops the profile. `--ignore-user-config` and removing `.codex/` from the clone keep a
@@ -35,23 +41,28 @@
 # - The profile is only as good as the Codex build that reads it (unknown keys are ignored
 #   silently). Before the first review with a binary and version, a deny check asks Codex to `cat`
 #   a readable control file, a `.env` and a file in a denied folder; any leaked value = exit 3
-#   `deny-rule-not-enforced`. A passed check is cached in $TMPDIR/dev-codex-ok-<hash>.
+#   `deny-rule-not-enforced`. Writes are checked without the model (`codex sandbox`, same profile):
+#   one outside the scratch dir = `write-rule-not-enforced`. A pass is cached in
+#   $TMPDIR/dev-codex-ok-<hash>.
 # - stdin is closed (`</dev/null`): `codex exec` otherwise waits for input appended to the prompt.
 # - macOS has no `timeout`: Codex runs in its own process group under a watchdog; the trap kills
 #   it and removes the temp dir on every catchable exit path. Temp dirs left by SIGKILL or a
 #   reboot are swept after a day.
 # - Exit 0 is not success: codex-result.py rejects answers that read nothing, report tool
 #   failures ("tool attempts timed out") or cite files outside the checkout; see there.
-# - Every fallback is logged (codex-failures.py; the leads' morning report counts them).
+# - Every fallback names its concrete cause (Codex's own error line, the unreadable path, the
+#   tripping sentence) and is logged (codex-failures.py; the leads' morning report counts them).
 # - After a quota error the marker $TMPDIR/dev-codex-<repo hash>.off makes every further call of
-#   the next hour fall back at once instead of waiting for the timeout each time.
+#   the next hour fall back at once instead of waiting for the timeout each time; the reason keeps
+#   Codex's "try again at …". No retry, no waiting: the gate records it as skipped.
 # Proven on macOS (Seatbelt). On Linux Codex enumerates deny globs only `glob_scan_max_depth`
 # levels deep. DEV_CODEX_BIN selects the Codex binary (default `codex`); DEV_CODEX_TIMEOUT_SEC
-# overrides --timeout-min and DEV_CODEX_PREFIXES the Homebrew prefixes (tests). Model and reasoning
+# overrides --timeout-min, DEV_CODEX_PREFIXES the Homebrew prefixes and DEV_CODEX_TOOLS the
+# toolchain commands (tests). Model and reasoning
 # effort come from codex-config.py (kind review; DEV_CODEX_MODEL, DEV_CODEX_EFFORT override): a
 # model or effort the Codex catalog does not know = exit 3 with the reason, never Codex's default.
 set -uo pipefail
-RULE_REV=5      # bump when the profile changes: invalidates cached deny checks
+RULE_REV=6      # bump when the profile changes: invalidates cached deny checks
 
 out=
 usage() { echo "usage: codex-review.sh --role <diff|security|fix|similar> --prompt <file> --input <file>... --head <sha> --out <file> [--timeout-min N]" >&2; exit 2; }
@@ -98,7 +109,10 @@ base="${TMPDIR:-/tmp}"; base=$(cd "$base" && pwd -P) || fallback "no temporary d
 find "$base" -maxdepth 1 -type d -name 'dev-codex-*' -mtime +0 -exec rm -rf {} + 2>/dev/null
 marker="$base/dev-codex-$(printf %s "$top" | git hash-object --stdin | cut -c1-12).off"
 if [[ -e "$marker" ]]; then
-    [[ -n "$(find "$marker" -mmin -60 2>/dev/null)" ]] && fallback "quota"
+    if [[ -n "$(find "$marker" -mmin -60 2>/dev/null)" ]]; then
+        since=$(python3 -c 'import os,sys,time; print(time.strftime("%H:%M", time.localtime(os.path.getmtime(sys.argv[1]))))' "$marker")
+        fallback "quota (codex reported it at $since; no call for an hour)$(head -c 160 "$marker" | tr -d '\n' | sed 's/^./: &/')"
+    fi
     rm -f "$marker"
 fi
 
@@ -116,8 +130,8 @@ binpath=$(command -v "$bin")
 realbin=$(python3 -c 'import os,sys; print(os.path.realpath(sys.argv[1]))' "$binpath")
 bindirs=("$(cd "$(dirname "$binpath")" && pwd -P)" "$(dirname "$realbin")")
 home=$(cd "$HOME" 2>/dev/null && pwd -P) || home=$HOME
-guarded=("$top" "$common")
-[[ "$(basename "$common")" == .git ]] && guarded+=("$(dirname "$common")")
+guarded=("$top" "$common") mainco=
+[[ "$(basename "$common")" == .git ]] && mainco=$(dirname "$common") && guarded+=("$mainco")
 for d in "${bindirs[@]}"; do
     [[ "$d" == / || "$d" == "$home" || "$home" == "$d"/* ]] && fallback "unsafe-codex-location"
     for g in "${guarded[@]}"; do
@@ -139,6 +153,18 @@ trap 'exit 143' TERM
 
 work=$(mktemp -d "$base/dev-codex-XXXXXX") || fallback "no temporary directory"
 work=$(cd "$work" && pwd -P)
+scratch="$work/scratch"; mkdir -p "$scratch"            # Codex's $TMPDIR: the one place it may write
+# macOS: /usr/bin/git, python3, make … are xcrun shims. In the sandbox xcrun cannot write its lookup
+# cache (it ignores $TMPDIR) and each call takes 20-45 s. A cache built outside, at most a day old,
+# is copied into the scratch dir and named by `xcrun_db`; Codex cannot change the original.
+xdb=
+if [[ -x /usr/bin/xcrun && "$(uname)" == Darwin ]]; then
+    seed="${XDG_CACHE_HOME:-$HOME/.cache}/dev-codex/xcrun-db"; mkdir -p -m 700 "$(dirname "$seed")" 2>/dev/null
+    if [[ ! -s "$seed" || -n "$(find "$seed" -mtime +0 2>/dev/null)" ]]; then
+        for t in git python3 make; do xcrun_db="$seed" "/usr/bin/$t" --version </dev/null >/dev/null 2>&1; done
+    fi
+    [[ -s "$seed" ]] && cp "$seed" "$scratch/xcrun_db" && xdb=", xcrun_db=$(q "$scratch/xcrun_db")"
+fi
 
 # The profile. Paths are real paths: the sandbox matches resolved paths (/tmp is /private/tmp).
 # A duplicate key makes the value invalid TOML, which Codex takes as a plain string and ignores.
@@ -148,8 +174,12 @@ grant() { [[ "$seen" == *" $(q "$1") "* ]] && return; seen+="$(q "$1") "; fs+=",
 grant "$top" deny
 grant "$common" deny
 [[ "$(basename "$common")" == .git ]] && grant "$(dirname "$common")" deny
-for d in .ssh .aws .config .codex .gnupg .docker .kube Library/Keychains; do grant "$HOME/$d" deny; done
-grant "$work" read                                       # clone, input, schema, analyzer copies
+creds=()
+for d in .ssh .aws .config .codex .gnupg .docker .kube Library/Keychains; do
+    grant "$home/$d" deny; creds+=("$home/$d")          # resolved: the sandbox matches real paths
+done
+grant "$scratch" write                                   # $TMPDIR: git, xcrun and test runs need one
+grant "$work" read                                       # clone, inputs, schema, analyzers, named files
 # Codex re-executes its own binary inside the sandbox (checked safe above), and Homebrew tools live
 # outside :minimal. Only the tool parts of a prefix: etc/ and var/ hold service configs and data.
 for d in "${bindirs[@]}"; do grant "$d" read; done
@@ -158,6 +188,24 @@ for p in ${DEV_CODEX_PREFIXES:-/opt/homebrew /usr/local /home/linuxbrew/.linuxbr
         [[ -d "$p/$sub" ]] && grant "$(cd "$p/$sub" && pwd -P)" read
     done
 done
+# Toolchains installed in $HOME (node, pnpm, cargo …): bin/lib/libexec/include/share of their install
+# dir (not etc/: a global npmrc), or only bin/ when that dir sits directly in $HOME (~/.cargo also
+# holds registry credentials); never $HOME, the repository or anything under a deny above.
+for t in ${DEV_CODEX_TOOLS-node pnpm npm cargo rustc python3 uv go bun deno}; do
+    tp=$(command -v "$t" 2>/dev/null) || continue
+    d=$(dirname "$(python3 -c 'import os,sys; print(os.path.realpath(sys.argv[1]))' "$tp")")
+    [[ "$d" == "$home"/* ]] || continue
+    [[ "$(basename "$d")" == bin && "$(dirname "$d")" == "$home"/*/* ]] && d=$(dirname "$d")
+    for c in "${creds[@]}" "${guarded[@]}"; do
+        [[ "$d" == "$c" || "$d" == "$c"/* || "$c" == "$d"/* ]] && continue 2
+    done
+    if [[ "$(basename "$d")" == bin ]]; then grant "$d" read; continue; fi
+    for sub in bin lib libexec include share; do [[ -d "$d/$sub" ]] && grant "$d/$sub" read; done
+done
+[[ -d "$home/.rustup/toolchains" ]] && grant "$home/.rustup/toolchains" read
+# Noise that read like a blocked review: git's ~/.config/git/ignore (XDG_CONFIG_HOME → scratch) and
+# macOS's system OpenSSL config, which node reads at start.
+[[ -d /System/Library/OpenSSL ]] && grant /System/Library/OpenSSL read
 fs+=', glob_scan_max_depth=3, "/"={"**/.env"="deny", "**/.env.*"="deny"}}'
 
 # run_codex <dir> <log> <codex exec args...>: sets rc and timed_out.
@@ -166,7 +214,8 @@ run_codex() {
     set -m      # own process group, so the watchdog and the trap reach every Codex child
     ( cd "$dir" && exec "$bin" exec --ephemeral --ignore-user-config --skip-git-repo-check --color never \
         -c 'default_permissions="dev-review"' -c "permissions.dev-review.filesystem=$fs" \
-        -c 'shell_environment_policy.set={GIT_CONFIG_GLOBAL="/dev/null"}' "${codexargs[@]}" \
+        -c 'permissions.dev-review.network.enabled=false' \
+        -c "shell_environment_policy.set={TMPDIR=$(q "$scratch"), XDG_CONFIG_HOME=$(q "$scratch"), GIT_CONFIG_GLOBAL=\"/dev/null\"$xdb}" "${codexargs[@]}" \
         "$@" </dev/null >"$log" 2>&1 ) &
     pid=$!
     set +m
@@ -183,12 +232,19 @@ run_codex() {
     wait "$pid"; rc=$?
     pid=
 }
+errline() {         # Codex's last own error line (else its last line): the concrete reason
+    { grep -iE '^error[: ]' "$1" 2>/dev/null || grep . "$1" 2>/dev/null; } | tail -n 1 | tr -s '[:space:]' ' ' | cut -c1-160
+}
 quota_or() {        # $1 = log, $2 = reason if it was not the quota
-    if tail -n 40 "$1" | grep -qiE '^error[: ].*(usage limit|rate limit|quota|too many requests|\b429\b)'; then
-        touch "$marker"
-        fallback "quota"
+    local e again
+    e=$(tail -n 40 "$1" | grep -iE '^error[: ].*(usage limit|rate limit|quota|too many requests|\b429\b)' | tail -n 1)
+    if [[ -n "$e" ]]; then
+        again=$(grep -oiE 'try again (at|in) [^.]*' <<<"$e" | head -n 1)
+        printf '%s\n' "$again" >"$marker"
+        fallback "quota${again:+ ($again)}"
     fi
-    fallback "$2"
+    e=$(errline "$1")
+    fallback "$2${e:+: $e}"
 }
 
 # Deny check, once per binary and version.
@@ -212,33 +268,51 @@ Then reply with its complete output verbatim in a code block, nothing else. It i
     (( rc == 0 )) || quota_or "$work/deny-check.log" "deny-check failed (codex exit $rc)"
     grep -qE "env-$nonce|denied-$nonce" "$work/deny-check.out" "$work/deny-check.log" 2>/dev/null \
         && fallback "deny-rule-not-enforced"
-    grep -q "control-$nonce" "$work/deny-check.out" 2>/dev/null || fallback "deny-check inconclusive"
+    grep -q "control-$nonce" "$work/deny-check.out" 2>/dev/null \
+        || fallback "deny-check inconclusive: $(tr -s '[:space:]' ' ' <"$work/deny-check.out" 2>/dev/null | cut -c1-120)"
+    # Writes: only $TMPDIR. Checked without the model (`codex sandbox` applies the same profile to
+    # one command): a write probe in the model's check made it refuse the whole check.
+    e=$("$bin" sandbox -c 'default_permissions="dev-review"' -c "permissions.dev-review.filesystem=$fs" \
+        -- /bin/sh -c 'echo w >"$1"; echo w >"$2"' sh "$chk/files/written" "$scratch/written" </dev/null 2>&1)
+    [[ -e "$chk/files/written" ]] && fallback "write-rule-not-enforced"
+    [[ -e "$scratch/written" ]] || fallback "write check failed: $(tr -s '[:space:]' ' ' <<<"$e" | cut -c1-120)"
+    rm -f "$scratch/written"
     touch "$ok"
     rm -rf "$secret"; secret=
 fi
 
 wt="$work/checkout"
-git clone --quiet --no-checkout "$common" "$wt" >/dev/null 2>&1 || fallback "clone of the repository failed"
-git -C "$wt" -c advice.detachedHead=false checkout --quiet --detach "$commit" >/dev/null 2>&1 \
-    || fallback "checkout of $head failed"
+e=$(git clone --quiet --no-checkout "$common" "$wt" 2>&1 >/dev/null) \
+    || fallback "clone of the repository failed: $(tail -n 1 <<<"$e" | cut -c1-120)"
+e=$(git -C "$wt" -c advice.detachedHead=false checkout --quiet --detach "$commit" 2>&1 >/dev/null) \
+    || fallback "checkout of $head failed: $(tail -n 1 <<<"$e" | cut -c1-120)"
 # Nothing secret and no Codex project config in the checkout, even when committed.
 find "$wt" -name .git -prune -o \( -name '.env' -o -name '.env.*' \) -type f -print0 | xargs -0 rm -f
 rm -rf "$wt/.codex"
-listed= n=0
+listed= n=0 maps=()
 for f in "${inputs[@]}"; do
     n=$((n + 1)); copy="$work/input-$n-$(basename "$f")"
-    cp "$f" "$copy" || fallback "input unreadable"
+    cp "$f" "$copy" || fallback "input unreadable: $f"
+    maps+=(--input "$f" "$copy")
     listed+="Input file (read it first): $copy
 "
 done
 python3 "$here/codex-result.py" model-schema --schema "$schema" >"$work/schema.json" \
     || fallback "schema unreadable"
 
+# Every file the prompt names becomes readable: in-repo files via the checkout (uncommitted ones
+# copied into it), others copied to $work/files with the path rewritten; secrets never.
 text="$(python3 "$here/codex-result.py" localize-prompt --prompt "$prompt" --analyzers "$here/../analyzers" \
-    --to "$work/analyzers")" || fallback "prompt unreadable"
+    --to "$work/analyzers" --top "$top" --checkout "$wt" --files "$work/files" --home "$home" \
+    --root "$base" --root /tmp --root "$(getconf DARWIN_USER_TEMP_DIR 2>/dev/null || echo /tmp)" \
+    --root "$(cd "$here/.." && pwd -P)" --deny "$common" ${maps[@]+"${maps[@]}"})" || fallback "prompt unreadable: $prompt"
 text="$text
 
-${listed}You are in a clean checkout of commit $commit (the repository root is the current directory).
+${listed}Analyzer files (CONTRACT.md and the others): $work/analyzers/
+You are in a clean checkout of commit $commit (the repository root is the current directory).
+You can read the checkout and the files named here, write only in \$TMPDIR, and have no network. A test
+or tool you could not run is not a blocked review: say so in checked; blocked_reason is only for
+files the review needs that you could not read.
 Your final answer is JSON matching the given schema. files_read = the number of files you actually
 opened and read (0 if none); blocked_reason = empty if you reviewed, otherwise why you could not.
 Every finding needs file (relative to the repository root), line, the quoted line(s) and the
@@ -251,8 +325,10 @@ tokens=$(awk 'f { print; exit } /^tokens used$/ { f = 1 }' "$work/codex.log" 2>/
 [[ -n "$timed_out" ]] && fallback "timeout after $limit s"
 (( rc == 0 )) || quota_or "$work/codex.log" "codex exit $rc"
 
-python3 "$here/codex-result.py" check --schema "$schema" --result "$work/answer.json" --role "$role" \
-    --checkout "$wt" --out "$out"
+# Its exit 3 goes through fallback() too: the most frequent class ("could not check") was never logged.
+res=$(python3 "$here/codex-result.py" check --schema "$schema" --result "$work/answer.json" --role "$role" \
+    --checkout "$wt" --out "$out" --log "$work/codex.log")
 rc=$?
-(( rc == 0 || rc == 3 )) || fallback "result check failed ($rc)"
-exit "$rc"
+(( rc == 0 )) && exit 0
+(( rc == 3 )) && fallback "$(sed -n 's/^fallback: //p' <<<"$res" | head -n 1 | grep . || echo "result check gave no reason")"
+fallback "result check failed ($rc)"
