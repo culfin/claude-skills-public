@@ -695,7 +695,7 @@ class StateCheckTests(unittest.TestCase):
     # wrote `Gate-Summary` and German section names.
     RESTART = ("# Stand\n\n## Gate-Summary — Phase 4 (M3): Audit-Ansicht\n- Tier: large\n- M3 vier\n\n"
                "## Gate-Summary — Phase 2.1 (M3): Datenquelle\n- M3 zwei-eins\n\n## Blocker & Risiken\nKeine.\n\n"
-               "## Gate-Summary — Phase 4 (M2): eye_office (+ 4a Hebung)\n- M2 vier\n\n"
+               "## Gate-Summary — Phase 4 (M2): Kassenexport (+ 4a Hebung)\n- M2 vier\n\n"
                "### Unterabschnitt\n- gehört zu M2 vier\n")
 
     def moved_to(self, out, head, target):
@@ -715,7 +715,7 @@ class StateCheckTests(unittest.TestCase):
         self.assertNotIn("M3 vier", m2)
         # a number that occurs once keeps the plain name
         self.assertIn("- M3 zwei-eins", (gates / "phase-2.1.md").read_text())
-        self.assertTrue(self.moved_to(out, "## Gate-Summary — Phase 4 (M2): eye_office (+ 4a Hebung)",
+        self.assertTrue(self.moved_to(out, "## Gate-Summary — Phase 4 (M2): Kassenexport (+ 4a Hebung)",
                                       "docs/gates/phase-4-m2.md"), out)
         self.assertEqual((self.root / "STATE.md").read_text(), "# Stand\n\n## Blocker & Risiken\nKeine.\n")
         # a rerun (STATE.md conflict, old STATE.md taken) picks the same files and adds nothing twice
@@ -734,7 +734,7 @@ class StateCheckTests(unittest.TestCase):
         self.assertEqual((gates / "phase-15.md").read_text(),
                          "## Gate summary — Phase 15: Solar + Farbe\n- Tier: small\n")
         self.assertTrue((gates / "phase-4-m2.md").read_text().startswith(
-            "## Gate summary — Phase 4 (M2): eye_office (+ 4a Hebung)\n- M2 vier\n"))
+            "## Gate summary — Phase 4 (M2): Kassenexport (+ 4a Hebung)\n- M2 vier\n"))
         self.assertTrue((gates / "phase-4-m3.md").read_text().startswith(
             "## Gate summary — Phase 4 (M3): Audit-Ansicht\n"))
         # text between "Gate-Summary" and "Phase" is kept: the old heading follows verbatim
@@ -904,13 +904,42 @@ class StateCheckTests(unittest.TestCase):
         gates = self.root / "docs/gates"
         files = {p.name: p.read_text() for p in gates.iterdir()}
         # an older STATE.md whose M2 summary was written differently (an earlier gate run)
-        old = "## Gate-Summary — Phase 4 (M2): eye_office (+ 4a Hebung)\n- M2 vier, erster Lauf\n"
+        old = "## Gate-Summary — Phase 4 (M2): Kassenexport (+ 4a Hebung)\n- M2 vier, erster Lauf\n"
         (self.root / "STATE.md").write_text("# Stand\n\n" + old)
         rc, out = self.migrate()
         self.assertEqual({p.name: p.read_text() for p in gates.iterdir()}, files)
-        self.assertIn("kept: '## Gate-Summary — Phase 4 (M2): eye_office (+ 4a Hebung)' (a different version is in "
+        self.assertIn("kept: '## Gate-Summary — Phase 4 (M2): Kassenexport (+ 4a Hebung)' (a different version is in "
                       "docs/gates/phase-4-m2.md — compare them and merge by hand)", out)
         self.assertEqual((self.root / "STATE.md").read_text(), "# Stand\n\n" + old)
+
+    def test_migrate_already_there_means_whole_lines(self):
+        # the characters occur in a record, but not as the lines STATE.md has: not "already there"
+        gates = self.root / "docs/gates"
+        gates.mkdir(parents=True)
+        (gates / "phase-10.md").write_text("## Quality Gate — Phase 1: A\n- Result: passed only after 3 reruns\n"
+                                           "- 1a2b3c4 — Phase 1 A: success? no: failure on rerun\n")
+        state = ("# State\n\n## Quality Gate — Phase 1: A\n- Result: pass\n\n## CI\n"
+                 "- 1a2b3c4 — Phase 1 A: success\n")
+        (self.root / "STATE.md").write_text(state)
+        rc, out = self.migrate()
+        self.assertFalse(any(l.startswith("already in") for l in out), out)
+        one = (gates / "phase-1.md").read_text()
+        self.assertIn("## Quality Gate — Phase 1: A\n- Result: pass\n", one)
+        self.assertIn("- 1a2b3c4 — Phase 1 A: success\n", one)
+        # trailing blanks do not hide a whole-line match
+        (self.root / "STATE.md").write_text("# State\n\n## Quality Gate — Phase 1: A  \n- Result: pass\n")
+        rc, out = self.migrate()
+        self.assertIn("already in docs/gates/phase-1.md: '## Quality Gate — Phase 1: A' "
+                      "(removed from STATE.md, not appended again)", out)
+
+    def test_migrate_untagged_note_counts_parts_already_there(self):
+        (self.root / "STATE.md").write_text("# State\n\n## Gate-Summary — Phase 4: Erste\n- a\n")
+        self.migrate()
+        (self.root / "STATE.md").write_text(
+            "# State\n\n## Gate-Summary — Phase 4: Erste\n- a\n\n## Gate-Summary — Phase 4: Zweite\n- b\n")
+        rc, out = self.migrate()
+        self.assertIn("note: 2 gate summaries of Phase 4 name no milestone → both in docs/gates/phase-4.md; "
+                      "check whether they belong to different milestones", out)
 
     def test_german_session_continuity_counts_as_handoff(self):
         (self.root / "STATE.md").write_text("# Stand\n" + "x\n" * 90 + "## Session-Kontinuität\nWeiter mit Phase 3.\n")

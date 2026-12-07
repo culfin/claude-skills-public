@@ -33,7 +33,8 @@ for a status check (from then on, for that base), every check counts as before, 
 or Claude can still add a run to its suite, so this stays). Every check counts only for checks that were reported, so the
 check names a refused merge gives (`Required status check "e2e" is expected.`) are kept for that base and must be
 reported and pass too (until then: pending). A merge refused for a status check again, with nothing new to wait for
-(every check it names reported and green, or none named) -> exit 10: GitHub requires a check this helper cannot see
+(every check it names reported and green, or none named), and once more after a poll for the same head
+(GitHub's view may lag behind a check that just finished) -> exit 10: GitHub requires a check this helper cannot see
 come (a workflow its path filter or trigger skips, a check bound to another app, a rule the token cannot read).
 Order: CI checks green -> evidence check (the [<dir>/].dev/phase-<N>.md files the PR itself adds or changes vs. its
 merge base, on the head; a finished phase whose file the PR deletes, a docs/gates/check-*.md record or a '(CI repair)'
@@ -558,6 +559,7 @@ PLAIN_RULES = {"pull_request", "required_status_checks", "non_fast_forward", "de
                "max_file_path_length"}
 DISTRUST = set()  # base refs whose required checks proved incomplete (a merge refused for a status check)
 NAMED = {}  # base ref -> check names GitHub gave when it refused a merge for a status check (must be reported)
+STALE_REFUSAL = {}  # base ref -> (head sha, names) of a refusal that gave nothing new to wait for
 SAID = set()  # messages said once per run (tell)
 CI_WHY = ""  # what a pending ci_state() waits for
 
@@ -629,7 +631,7 @@ def refusal(r):
     except (ValueError, AttributeError):
         msg = r.body or ""
     msg = str(msg).strip() or (r.err or "").strip()
-    return msg, set(re.findall(r'status checks?\s+"([^"]+)"', msg, re.I))
+    return msg, set(re.findall(r'status checks?\s+\\?"([^"\\]+)\\?"', msg, re.I))
 
 
 def _named_missing(runs, statuses, base_ref):
@@ -727,7 +729,7 @@ def ci_state(slug, sha, no_pr_ci=False, base_sha=None, base_ref=None):
     tell(f"required checks of {base_ref or 'the base branch'}: {source} -> every check counts")
     runs = pages(f"{base}/check-runs?filter=latest", "check_runs")
     suites = pages(f"{base}/check-suites", "check_suites")
-    st = api(f"{base}/status")
+    st = api(f"{base}/status?per_page=100")
     try:
         if runs is None or suites is None or st.rc:
             return "pending"
@@ -1189,6 +1191,7 @@ def run(a, slug):
             msg, names = refusal(r)
             new = names - NAMED.get(now[1], set())
             if now[1] not in DISTRUST or new:
+                STALE_REFUSAL.pop(now[1], None)
                 DISTRUST.add(now[1])  # the rules showed less than GitHub enforces: from now on every check counts
                 NAMED.setdefault(now[1], set()).update(names)  # ... and these must be reported, too
                 say(f"merge refused for a status check ({msg[:160]}) -> waiting for every check"
@@ -1197,7 +1200,17 @@ def run(a, slug):
                     return 5
                 time.sleep(a.poll)
                 continue
-            # every reported check and every check GitHub named passed, and it still refuses: waiting cannot fix it
+            # every reported check and every check GitHub named passed, and it still refuses. GitHub's own view may
+            # lag a few seconds behind a check that just finished: one more poll for the same head and names first.
+            if STALE_REFUSAL.get(now[1]) != (sha, frozenset(names)):
+                STALE_REFUSAL[now[1]] = (sha, frozenset(names))
+                say(f"merge refused again for a status check ({msg[:160]}) although every reported check passed "
+                    "-> one more try after a poll (GitHub may not have caught up yet)")
+                if expired("CI not green"):
+                    return 5
+                time.sleep(a.poll)
+                continue
+            # the same refusal twice in a row, a poll apart: waiting cannot fix it
             say(f"merge refused again for a status check ({msg[:200]}) although every reported check"
                 + (f" and {', '.join(sorted(names))}" if names else "") + f" passed on {sha[:7]} -> no merge, nothing forced. "
                 "GitHub requires a check that does not come: a workflow its path filter or trigger skips, a check "

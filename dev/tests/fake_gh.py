@@ -22,7 +22,8 @@ checks_seq entries may also be a list of check-run objects, served as given. bra
 repos/O/R/branches/<b>, classic protection; absent = 404, null = 500), rules (list served by
 repos/O/R/rules/branches/<b>, active rulesets; absent = 404, null = 500). merge_requires (check names GitHub
 enforces: a merge is answered 405 'Required status check "<name>" is expected.' while the check runs served last
-hold no successful run of that name).
+hold no successful run of that name); merge_refuse_seq (messages: each merge first takes the next one and is
+answered 405 with it, then merges as usual).
 repo (repository settings served by repos/O/R, default all three merge methods allowed; null = HTTP 500): a
 merge with a method it forbids is answered 405 (repo_hidden: served without the fields, still enforced) "<Method> are not allowed on this repository."; merge_noop
 (the merge answers 200 {"merged": false} and merges nothing); mergeable_seq (mergeable_state per pulls query,
@@ -166,6 +167,10 @@ elif re.fullmatch(r"repos/[^/]+/[^/]+/pulls/7/merge", path):
             st["merge_409"] -= 1
             save()
         emit(409, message="Head branch was modified. Review and try the merge again.")
+    if st.get("merge_refuse_seq"):
+        msg = st["merge_refuse_seq"].pop(0)
+        save()
+        emit(405, message=msg)
     missing = [n for n in st.get("merge_requires", []) if n not in st.get("last_ok", [])]
     if missing:
         emit(405, message=f'Required status check "{missing[0]}" is expected.')
