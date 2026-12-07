@@ -1451,7 +1451,7 @@ def test_required_legacy_status_red_exits_4(tmp_path):
 
 
 def test_merge_refused_for_a_status_check_falls_back_to_every_check(tmp_path):
-    r, log, _ = run(tmp_path, "--max-min", "0.03",
+    r, log, _ = run(tmp_path, "--max-min", "0.1",
                     checks=(GREEN_REQUIRED + [_run("rust-tests-windows", status="queued")],),
                     extra_state={"branch": REQUIRED, "rules": [], "merge_status": 405,
                                  "merge_msg": 'Required status check "e2e" is expected.'})
@@ -1463,7 +1463,7 @@ def test_merge_refused_for_a_status_check_falls_back_to_every_check(tmp_path):
 
 def test_red_required_check_at_the_pin_recheck_is_not_merged(tmp_path):
     red = [_run("changes"), _run("frontend-check"), _run("rust-tests", conclusion="failure")]
-    r, log, _ = run(tmp_path, "--max-min", "0.03", checks=(GREEN_REQUIRED, red),
+    r, log, _ = run(tmp_path, "--max-min", "0.2", checks=(GREEN_REQUIRED, red),
                     extra_state={"branch": REQUIRED, "rules": []})
     assert r.returncode == 4 and not merged(log), r.stdout
 
@@ -1471,3 +1471,66 @@ def test_red_required_check_at_the_pin_recheck_is_not_merged(tmp_path):
 def test_status_is_read_with_100_per_page_in_required_mode(tmp_path):
     r, log, _ = run(tmp_path, checks=(GREEN_REQUIRED,), extra_state={"branch": REQUIRED, "rules": []})
     assert r.returncode == 0 and "/status?per_page=100" in log
+
+
+# --- a merge refused again for a status check after the fallback to every check ----------------------
+# v4.47.2 fell back to "every check counts" after the first refusal; a second refusal ended in exit 1
+# ("merge failed"). Every check counts only for checks that were reported: a check GitHub requires but nobody
+# reported yet (a workflow started later, an app that reports late) was invisible to it.
+
+def test_second_refusal_waits_for_the_check_github_named_then_merges(tmp_path):
+    late = GREEN_REQUIRED + [_run("e2e")]
+    r, log, sha = run(tmp_path, "--max-min", "0.2", checks=(GREEN_REQUIRED,) * 4 + (late,),
+                      extra_state={"branch": REQUIRED, "rules": [], "merge_requires": ["e2e"]})
+    assert r.returncode == 0 and f"MERGED {sha}" in log, r.stdout
+    assert log.count("pulls/7/merge") == 2  # the refused one, then the merge once e2e was reported
+    assert "merge refused for a status check" in r.stdout
+    assert "GitHub requires e2e (named when it refused the merge): not reported yet" in r.stdout
+
+
+def test_refused_again_while_every_named_check_is_green_exits_10(tmp_path):
+    r, log, _ = run(tmp_path, "--max-min", "0.2", checks=(GREEN_REQUIRED + [_run("e2e")],),
+                    extra_state={"branch": REQUIRED, "rules": [], "merge_status": 405,
+                                 "merge_msg": 'Required status check "e2e" is expected.'})
+    assert r.returncode == 10 and not merged(log), r.stdout
+    assert log.count("pulls/7/merge") == 3  # the first refusal, one more poll for GitHub to catch up, the last
+    assert "one more try after a poll" in r.stdout
+    assert 'merge refused again for a status check (Required status check "e2e" is expected.)' in r.stdout
+    assert "nothing forced" in r.stdout
+    assert "admin" not in log and "bypass" not in log
+
+
+def test_refused_again_without_a_check_name_exits_10(tmp_path):
+    r, log, _ = run(tmp_path, "--max-min", "0.2", checks=(GREEN_REQUIRED,),
+                    extra_state={"branch": REQUIRED, "rules": [], "merge_status": 405,
+                                 "merge_msg": "2 of 3 required status checks are expected."})
+    assert r.returncode == 10 and not merged(log), r.stdout
+    assert log.count("pulls/7/merge") == 3
+
+
+def test_refusal_while_github_catches_up_is_tried_once_more(tmp_path):
+    # e2e is reported green, GitHub's view of it lags: refused twice for it, then merged
+    msg = 'Required status check "e2e" is expected.'
+    r, log, sha = run(tmp_path, "--max-min", "0.2", checks=(GREEN_REQUIRED + [_run("e2e")],),
+                      extra_state={"branch": REQUIRED, "rules": [], "merge_refuse_seq": [msg, msg]})
+    assert r.returncode == 0 and f"MERGED {sha}" in log, r.stdout
+    assert log.count("pulls/7/merge") == 3
+
+
+def test_second_refusal_naming_a_new_check_waits_for_it(tmp_path):
+    r, log, _ = run(tmp_path, "--max-min", "0.08", checks=(GREEN_REQUIRED + [_run("e2e")],),
+                    extra_state={"branch": REQUIRED, "rules": [], "merge_refuse_seq": [
+                        'Required status check "e2e" is expected.', 'Required status check "lint-x" is expected.']})
+    assert r.returncode == 5 and not merged(log), r.stdout
+    assert log.count("pulls/7/merge") == 2
+    assert "including lint-x" in r.stdout
+    assert "GitHub requires lint-x (named when it refused the merge): not reported yet" in r.stdout
+
+
+def test_check_github_named_must_pass_in_every_check_mode(tmp_path):
+    # the named check, once reported, counts like any other: red -> exit 4
+    red = GREEN_REQUIRED + [_run("e2e", conclusion="failure")]
+    r, log, _ = run(tmp_path, "--max-min", "0.2", checks=(GREEN_REQUIRED, GREEN_REQUIRED, red),
+                    extra_state={"branch": REQUIRED, "rules": [], "merge_requires": ["e2e"]})
+    assert r.returncode == 4 and not merged(log), r.stdout
+    assert log.count("pulls/7/merge") == 1

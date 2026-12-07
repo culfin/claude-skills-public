@@ -695,7 +695,7 @@ class StateCheckTests(unittest.TestCase):
     # wrote `Gate-Summary` and German section names.
     RESTART = ("# Stand\n\n## Gate-Summary — Phase 4 (M3): Audit-Ansicht\n- Tier: large\n- M3 vier\n\n"
                "## Gate-Summary — Phase 2.1 (M3): Datenquelle\n- M3 zwei-eins\n\n## Blocker & Risiken\nKeine.\n\n"
-               "## Gate-Summary — Phase 4 (M2): eye_office (+ 4a Hebung)\n- M2 vier\n\n"
+               "## Gate-Summary — Phase 4 (M2): Kassenexport (+ 4a Hebung)\n- M2 vier\n\n"
                "### Unterabschnitt\n- gehört zu M2 vier\n")
 
     def moved_to(self, out, head, target):
@@ -715,7 +715,7 @@ class StateCheckTests(unittest.TestCase):
         self.assertNotIn("M3 vier", m2)
         # a number that occurs once keeps the plain name
         self.assertIn("- M3 zwei-eins", (gates / "phase-2.1.md").read_text())
-        self.assertTrue(self.moved_to(out, "## Gate-Summary — Phase 4 (M2): eye_office (+ 4a Hebung)",
+        self.assertTrue(self.moved_to(out, "## Gate-Summary — Phase 4 (M2): Kassenexport (+ 4a Hebung)",
                                       "docs/gates/phase-4-m2.md"), out)
         self.assertEqual((self.root / "STATE.md").read_text(), "# Stand\n\n## Blocker & Risiken\nKeine.\n")
         # a rerun (STATE.md conflict, old STATE.md taken) picks the same files and adds nothing twice
@@ -734,7 +734,7 @@ class StateCheckTests(unittest.TestCase):
         self.assertEqual((gates / "phase-15.md").read_text(),
                          "## Gate summary — Phase 15: Solar + Farbe\n- Tier: small\n")
         self.assertTrue((gates / "phase-4-m2.md").read_text().startswith(
-            "## Gate summary — Phase 4 (M2): eye_office (+ 4a Hebung)\n- M2 vier\n"))
+            "## Gate summary — Phase 4 (M2): Kassenexport (+ 4a Hebung)\n- M2 vier\n"))
         self.assertTrue((gates / "phase-4-m3.md").read_text().startswith(
             "## Gate summary — Phase 4 (M3): Audit-Ansicht\n"))
         # text between "Gate-Summary" and "Phase" is kept: the old heading follows verbatim
@@ -833,6 +833,125 @@ class StateCheckTests(unittest.TestCase):
         self.assertIn("kept: '## Quality Gate — Phase 3 (M1): Old three' (phase number used in several milestones "
                       "— move it by hand)", out)
         self.assertIn("- [x] old", (self.root / "STATE.md").read_text())
+
+    # After a STATE.md merge conflict an older STATE.md comes back and migrate runs again — on another day,
+    # or after the gate files were split by milestone. A part whose text is already in a gate or archive file
+    # is only removed from STATE.md; a different version of it stays there.
+
+    def test_migrate_rerun_on_a_later_day_archives_nothing_twice(self):
+        (self.root / "STATE.md").write_text(self.LEGACY)
+        self.migrate()
+        state = (self.root / "STATE.md").read_text()
+        (self.root / "STATE.md").write_text(self.LEGACY)
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf):
+            sc.migrate(self.root, dry_run=True, today=datetime.date(2026, 10, 9), branch="main")
+        out = buf.getvalue().splitlines()
+        self.assertIn("already in docs/roadmap-archive/state-2026-10-07.md: '## Current Position' "
+                      "(would be removed from STATE.md, not appended again)", out)
+        with contextlib.redirect_stdout(io.StringIO()):
+            sc.migrate(self.root, today=datetime.date(2026, 10, 9), branch="main")
+        self.assertFalse((self.root / "docs/roadmap-archive/state-2026-10-09.md").exists())
+        self.assertEqual((self.root / "STATE.md").read_text(), state)
+
+    def test_migrate_rerun_after_a_milestone_split_adds_no_second_gate_file(self):
+        (self.root / "STATE.md").write_text(self.RESTART)
+        self.migrate()
+        gates = self.root / "docs/gates"
+        files = {p.name: p.read_text() for p in gates.iterdir()}
+        # the restored STATE.md holds only M3's summary of Phase 4: the number now occurs once
+        (self.root / "STATE.md").write_text("# Stand\n\n## Gate-Summary — Phase 4 (M3): Audit-Ansicht\n- Tier: large\n"
+                                            "- M3 vier\n\n## Blocker & Risiken\nKeine.\n")
+        rc, out = self.migrate()
+        self.assertEqual({p.name: p.read_text() for p in gates.iterdir()}, files)
+        self.assertIn("already in docs/gates/phase-4-m3.md: '## Gate-Summary — Phase 4 (M3): Audit-Ansicht' "
+                      "(removed from STATE.md, not appended again)", out)
+        self.assertEqual((self.root / "STATE.md").read_text(), "# Stand\n\n## Blocker & Risiken\nKeine.\n")
+
+    def test_migrate_rerun_with_a_new_milestone_does_not_copy_the_old_record(self):
+        # first migration: Phase 4 occurred once (M2) -> phase-4.md; later STATE.md holds M3 too, and M2 again
+        (self.root / "STATE.md").write_text("# Stand\n\n## Gate-Summary — Phase 4 (M2): Alt\n- M2 vier\n")
+        self.migrate()
+        gates = self.root / "docs/gates"
+        two = (gates / "phase-4.md").read_text()
+        (self.root / "STATE.md").write_text("# Stand\n\n## Gate-Summary — Phase 4 (M2): Alt\n- M2 vier\n\n"
+                                            "## Gate-Summary — Phase 4 (M3): Neu\n- M3 vier\n")
+        rc, out = self.migrate()
+        self.assertEqual((gates / "phase-4.md").read_text(), two)
+        self.assertFalse((gates / "phase-4-m2.md").exists(), out)
+        self.assertIn("- M3 vier", (gates / "phase-4-m3.md").read_text())
+        self.assertIn("already in docs/gates/phase-4.md: '## Gate-Summary — Phase 4 (M2): Alt' "
+                      "(removed from STATE.md, not appended again)", out)
+        self.assertEqual((self.root / "STATE.md").read_text(), "# Stand\n")
+
+    def test_migrate_gate_summary_already_in_a_milestone_archive_stays_out_of_docs_gates(self):
+        # `archive` moved it verbatim (old heading) into the milestone's archive file
+        arch = self.root / "docs/roadmap-archive"
+        arch.mkdir(parents=True)
+        (arch / "milestone-1-base.md").write_text(
+            "# Milestone 1: Base — archived\n\n### Gate summary — Phase 1: Database\n- Tier: small\n")
+        (self.root / "STATE.md").write_text("# State\n\n### Gate summary — Phase 1: Database\n- Tier: small\n\n"
+                                            "## Blockers\nNone.\n")
+        rc, out = self.migrate()
+        self.assertFalse((self.root / "docs/gates/phase-1.md").exists(), out)
+        self.assertIn("already in docs/roadmap-archive/milestone-1-base.md: '### Gate summary — Phase 1: Database' "
+                      "(removed from STATE.md, not appended again)", out)
+        self.assertEqual((self.root / "STATE.md").read_text(), "# State\n\n## Blockers\nNone.\n")
+
+    def test_migrate_different_version_of_a_moved_part_stays_in_state(self):
+        (self.root / "STATE.md").write_text(self.RESTART)
+        self.migrate()
+        gates = self.root / "docs/gates"
+        files = {p.name: p.read_text() for p in gates.iterdir()}
+        # an older STATE.md whose M2 summary was written differently (an earlier gate run)
+        old = "## Gate-Summary — Phase 4 (M2): Kassenexport (+ 4a Hebung)\n- M2 vier, erster Lauf\n"
+        (self.root / "STATE.md").write_text("# Stand\n\n" + old)
+        rc, out = self.migrate()
+        self.assertEqual({p.name: p.read_text() for p in gates.iterdir()}, files)
+        self.assertIn("kept: '## Gate-Summary — Phase 4 (M2): Kassenexport (+ 4a Hebung)' (a different version is in "
+                      "docs/gates/phase-4-m2.md — compare them and merge by hand)", out)
+        self.assertEqual((self.root / "STATE.md").read_text(), "# Stand\n\n" + old)
+
+    def test_migrate_already_there_means_whole_lines(self):
+        # the characters occur in a record, but not as the lines STATE.md has: not "already there"
+        gates = self.root / "docs/gates"
+        gates.mkdir(parents=True)
+        (gates / "phase-10.md").write_text("## Quality Gate — Phase 1: A\n- Result: passed only after 3 reruns\n"
+                                           "- 1a2b3c4 — Phase 1 A: success? no: failure on rerun\n")
+        state = ("# State\n\n## Quality Gate — Phase 1: A\n- Result: pass\n\n## CI\n"
+                 "- 1a2b3c4 — Phase 1 A: success\n")
+        (self.root / "STATE.md").write_text(state)
+        rc, out = self.migrate()
+        self.assertFalse(any(l.startswith("already in") for l in out), out)
+        one = (gates / "phase-1.md").read_text()
+        self.assertIn("## Quality Gate — Phase 1: A\n- Result: pass\n", one)
+        self.assertIn("- 1a2b3c4 — Phase 1 A: success\n", one)
+        # trailing blanks do not hide a whole-line match
+        (self.root / "STATE.md").write_text("# State\n\n## Quality Gate — Phase 1: A  \n- Result: pass\n")
+        rc, out = self.migrate()
+        self.assertIn("already in docs/gates/phase-1.md: '## Quality Gate — Phase 1: A' "
+                      "(removed from STATE.md, not appended again)", out)
+
+    def test_migrate_substring_in_the_target_itself_is_appended_not_dropped(self):
+        gates = self.root / "docs/gates"
+        gates.mkdir(parents=True)
+        (gates / "phase-1.md").write_text("- 1a2b3c4 — Phase 1 A: success? no: failure on rerun\n")
+        (self.root / "STATE.md").write_text("# S\n\n- 1a2b3c4 — Phase 1 A: success\n")
+        rc, out = self.migrate()
+        self.assertIn("moved: '- 1a2b3c4 — Phase 1 A: success' → docs/gates/phase-1.md (7 words; appended to the "
+                      "existing file)", out)
+        self.assertEqual((gates / "phase-1.md").read_text(), "- 1a2b3c4 — Phase 1 A: success? no: failure on rerun\n\n"
+                         "- 1a2b3c4 — Phase 1 A: success\n")
+        self.assertEqual((self.root / "STATE.md").read_text(), "# S\n")
+
+    def test_migrate_untagged_note_counts_parts_already_there(self):
+        (self.root / "STATE.md").write_text("# State\n\n## Gate-Summary — Phase 4: Erste\n- a\n")
+        self.migrate()
+        (self.root / "STATE.md").write_text(
+            "# State\n\n## Gate-Summary — Phase 4: Erste\n- a\n\n## Gate-Summary — Phase 4: Zweite\n- b\n")
+        rc, out = self.migrate()
+        self.assertIn("note: 2 gate summaries of Phase 4 name no milestone → both in docs/gates/phase-4.md; "
+                      "check whether they belong to different milestones", out)
 
     def test_german_session_continuity_counts_as_handoff(self):
         (self.root / "STATE.md").write_text("# Stand\n" + "x\n" * 90 + "## Session-Kontinuität\nWeiter mit Phase 3.\n")

@@ -125,7 +125,12 @@ printed as `kept: … (claimed by <b>)` / `kept: … (no claimed phase)`. The `[
 by the current branch always gets `.dev/phase-<N>.md` (`Branch: <branch>`), even with nothing to
 move, and the marker `.dev/.gitkeep` (empty) is always created. Existing targets are extended,
 never overwritten; a part whose text is already in its target is not appended again, only removed
-from STATE.md (a rerun after a rebase conflict). Nothing is deleted. `--dry-run` prints the moves
+from STATE.md (a rerun after a rebase conflict). A part bound for docs/ whose text (heading normalized or as
+written) is already, as whole lines, in any file under docs/gates/ or docs/roadmap-archive/ is only removed from
+STATE.md (`already in <file>: …`, counted as `already there`): a restored older STATE.md, a rerun on another day or
+after a split by milestone adds no second copy. A gate part whose heading a gate record of the same phase number
+holds with other text stays in STATE.md (`kept: … (a different version is in <file> — compare them and merge by
+hand)`). Nothing is deleted. `--dry-run` prints the moves
 and writes nothing.
 """
 import argparse
@@ -325,7 +330,7 @@ def gate_targets(slines, sections_, existing):
         old = existing(plain)
         for a, b, t in items:
             own = gate_chunk(slines, range(a, b))
-            if t and (split or (old is not None and own.strip() not in old)):
+            if t and (split or (old is not None and _lines_text(own) not in _lines_text(old))):
                 out[a] = f"docs/gates/phase-{pid}-m{t}.md"
             else:
                 out[a] = plain
@@ -818,6 +823,50 @@ def archive(root, name, dry_run=False, today=None):
     return 0
 
 
+def recorded(root):
+    """{path relative to root: text (_lines_text)} of every file under docs/gates/ and docs/roadmap-archive/ (the
+    gate and archive records a part of STATE.md may already have been moved to)."""
+    out = {}
+    for d in ("docs/gates", "docs/roadmap-archive"):
+        for f in sorted((Path(root) / d).glob("*.md")) if (Path(root) / d).is_dir() else ():
+            if f.is_file():
+                out[f"{d}/{f.name}"] = _lines_text(f.read_text(encoding="utf-8", errors="replace"))
+    return out
+
+
+def _lines_text(text):
+    """Text with \\n line ends and no trailing blanks, framed by line breaks: a match is whole lines only."""
+    return "\n" + "\n".join(l.rstrip() for l in text.replace("\r\n", "\n").strip("\n").split("\n")) + "\n"
+
+
+def already_in(records, target, forms):
+    """The record (target first, then the others in name order) that holds one of `forms` verbatim as whole
+    lines (`- Result: pass` is not found inside `- Result: passed after 3 reruns`), or None."""
+    want = [_lines_text(f) for f in forms if f.strip()]
+    for rel in [target] + [r for r in records if r != target]:
+        text = records.get(rel)
+        if text is not None and any(w in text for w in want):
+            return rel
+    return None
+
+
+def same_heading(records, target, heads):
+    """A gate record of the same phase number (`phase-<N>.md`, `phase-<N>-m<M>.md`, target first) with a line
+    equal to one of `heads` (the part's first line, normalized or as written), or None. Only for gate targets:
+    archived sections such as `## Progress` share their heading by nature. A different version kept only in a
+    milestone archive (docs/roadmap-archive/) is not looked for: such a part is moved to docs/gates/ (both
+    versions then exist, nothing is lost)."""
+    m = re.fullmatch(r"docs/gates/phase-([0-9A-Za-z.]+?)(?:-m[0-9.]+)?\.md", target)
+    if not m:
+        return None
+    sib = re.compile(rf"docs/gates/phase-{re.escape(m.group(1))}(?:-m[0-9.]+)?\.md")
+    for rel in [target] + [r for r in records if r != target and sib.fullmatch(r)]:
+        text = records.get(rel)
+        if text is not None and any(line.strip() in heads for line in text.splitlines() if line.strip()):
+            return rel
+    return None
+
+
 def migrate(root, dry_run=False, today=None, branch=None):
     root = Path(root)
     state = root / "STATE.md"
@@ -835,12 +884,33 @@ def migrate(root, dry_run=False, today=None, branch=None):
 
     moves, kept = plan_migration(slines, own, today, branch, existing, repeated(rtext), phase_milestones(rtext))
     create = [c for c in create if c not in {m[2] for m in moves}]
-    parts, untagged = {}, {}
-    for idx, head, target, mbranch in moves:
+    records = recorded(root)
+    parts, untagged, go, there = {}, {}, [], []
+    for move in moves:
+        idx, head, target, mbranch = move
         gate = GATE_HEAD.match(slines[idx[0]])
-        chunk = gate_chunk(slines, idx) if gate else "\n".join(slines[i] for i in idx).strip("\n")
+        raw = "\n".join(slines[i] for i in idx).strip("\n")
+        chunk = gate_chunk(slines, idx) if gate else raw
+        if target.startswith("docs/"):
+            # A restored older STATE.md (merge conflict) brings back parts moved before, maybe to another file
+            # (another day's archive, a split by milestone, a milestone archive): the same text anywhere in
+            # docs/gates/ or docs/roadmap-archive/ is only removed from STATE.md; another version of a record
+            # with the same heading stays in STATE.md, to be compared by hand.
+            found = already_in(records, target, {chunk.strip(), raw.strip()})
+            if found:
+                there.append(move)
+                print(f"already in {found}: '{head}' ({'would be removed' if dry_run else 'removed'} from STATE.md, "
+                      "not appended again)")
+                if gate and not GATE_MILESTONE.match(gate.group(3)):
+                    untagged.setdefault((_pid(gate.group(2)), found), []).append(head)
+                continue
+            other = same_heading(records, target, {chunk.split("\n", 1)[0].strip(), raw.split("\n", 1)[0].strip()})
+            if other:
+                kept.append((head, f"a different version is in {other} — compare them and merge by hand"))
+                continue
+        go.append(move)
         old = existing(target)
-        extra = "; appended to the existing file" if old and chunk.strip() not in old else ""
+        extra = "; appended to the existing file" if old and _lines_text(chunk) not in _lines_text(old) else ""
         print(f"{'would move' if dry_run else 'moved'}: '{head}' → {target} ({words(chunk)} words{extra})")
         parts.setdefault(target, [mbranch, []])[1].append(chunk)
         if gate and not GATE_MILESTONE.match(gate.group(3)):
@@ -855,7 +925,8 @@ def migrate(root, dry_run=False, today=None, branch=None):
         print(f"{'would create' if dry_run else 'created'}: {MARKER}")
     for head, why in kept:
         print(f"kept: '{head}' ({why})")
-    print(f"migrate: {len(moves)} moves, {len(kept)} kept" + (" — dry run, nothing written" if dry_run else ""))
+    print(f"migrate: {len(go)} moves, " + (f"{len(there)} already there, " if there else "") + f"{len(kept)} kept"
+          + (" — dry run, nothing written" if dry_run else ""))
     if dry_run:
         return 0
     (root / MARKER).parent.mkdir(parents=True, exist_ok=True)
@@ -863,6 +934,7 @@ def migrate(root, dry_run=False, today=None, branch=None):
         (root / MARKER).write_text("", encoding="utf-8")
     for rel in create:
         (root / rel).write_text(f"Branch: {branch}\n", encoding="utf-8")
+    moves = go + there
     if not moves:
         return 0
     for target, (mbranch, chunks) in parts.items():
@@ -874,7 +946,8 @@ def migrate(root, dry_run=False, today=None, branch=None):
                 old = f"Branch: {mbranch}"
             elif target.startswith("docs/roadmap-archive/"):
                 old = f"# STATE.md — archived {today.isoformat()}"
-        new = [c for c in chunks if c.strip() not in old]  # already there: a rerun, not appended again
+        # already there as whole lines: a rerun, not appended again (a mere substring is no copy: appended)
+        new = [c for c in chunks if _lines_text(c) not in _lines_text(old)]
         if new:
             f.write_text("\n\n".join(([old] if old else []) + new) + "\n", encoding="utf-8")
     taken = {i for idx, *_ in moves for i in idx}
