@@ -9,9 +9,9 @@
 # untracked changes in it: the checkout shows only --head, and the working directory is unreadable).
 # --input may repeat (diff plus an untracked spec); every file reaches Codex, none replaces another.
 # Files the prompt names by path need no --input: a named --input points to its copy, a file of the
-# working repository to the reviewed commit's version (an uncommitted one is copied into the clone),
-# any other file under $HOME, /tmp or $TMPDIR to a copy (no .env, no credential folder, ≤ 2 MB,
-# directories ≤ 200 files); what cannot go is listed for Codex as "not available here".
+# working repository to the reviewed commit's version (an untracked one is copied into the clone;
+# ignored ones never), a file under /tmp, $TMPDIR or the skill to a copy (no credential names or
+# folders, ≤ 2 MB, directories ≤ 200 files); what cannot go is listed as "not available here".
 # Exit 0 = usable review: --out holds the findings, `reviewer: codex` and the `Result:` line.
 # Exit 3 = Codex result unusable; one line `fallback: <reason>` on stdout, --out not written. The
 #          caller closes the gate item as `skipped: <reason>`, never as "no findings".
@@ -290,7 +290,7 @@ listed= n=0 maps=()
 for f in "${inputs[@]}"; do
     n=$((n + 1)); copy="$work/input-$n-$(basename "$f")"
     cp "$f" "$copy" || fallback "input unreadable: $f"
-    maps+=(--input "$f=$copy")
+    maps+=(--input "$f" "$copy")
     listed+="Input file (read it first): $copy
 "
 done
@@ -302,7 +302,7 @@ python3 "$here/codex-result.py" model-schema --schema "$schema" >"$work/schema.j
 text="$(python3 "$here/codex-result.py" localize-prompt --prompt "$prompt" --analyzers "$here/../analyzers" \
     --to "$work/analyzers" --top "$top" --checkout "$wt" --files "$work/files" --home "$home" \
     --root "$base" --root /tmp --root "$(getconf DARWIN_USER_TEMP_DIR 2>/dev/null || echo /tmp)" \
-    --root "$(cd "$here/.." && pwd -P)" ${mainco:+--root "$mainco"} --deny "$common" ${maps[@]+"${maps[@]}"})" || fallback "prompt unreadable: $prompt"
+    --root "$(cd "$here/.." && pwd -P)" --deny "$common" ${maps[@]+"${maps[@]}"})" || fallback "prompt unreadable: $prompt"
 text="$text
 
 ${listed}Analyzer files (CONTRACT.md and the others): $work/analyzers/
@@ -322,8 +322,10 @@ tokens=$(awk 'f { print; exit } /^tokens used$/ { f = 1 }' "$work/codex.log" 2>/
 [[ -n "$timed_out" ]] && fallback "timeout after $limit s"
 (( rc == 0 )) || quota_or "$work/codex.log" "codex exit $rc"
 
-python3 "$here/codex-result.py" check --schema "$schema" --result "$work/answer.json" --role "$role" \
-    --checkout "$wt" --out "$out" --log "$work/codex.log"
+# Its exit 3 goes through fallback() too: the most frequent class ("could not check") was never logged.
+res=$(python3 "$here/codex-result.py" check --schema "$schema" --result "$work/answer.json" --role "$role" \
+    --checkout "$wt" --out "$out" --log "$work/codex.log")
 rc=$?
-(( rc == 0 || rc == 3 )) || fallback "result check failed ($rc)"
-exit "$rc"
+(( rc == 0 )) && exit 0
+(( rc == 3 )) && fallback "$(sed -n 's/^fallback: //p' <<<"$res" | head -n 1 | grep . || echo "result check gave no reason")"
+fallback "result check failed ($rc)"

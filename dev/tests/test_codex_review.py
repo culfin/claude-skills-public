@@ -517,6 +517,15 @@ class CodexReviewTests(unittest.TestCase):
                                  "--git-common-dir"], capture_output=True, text=True).stdout.strip()
         self.assertEqual(os.path.realpath(rec["repo"]), os.path.realpath(common))
 
+    def test_rejected_answer_is_logged_too(self):
+        # Paket K: exit 3 of the result check bypassed the log, so "could not check" never reached the report.
+        faillog = Path(self.tmp.name) / "fail.jsonl"
+        answer = json.dumps(dict(VALID, findings=[], blocked_reason="requirement /x/req.md unreadable"))
+        rc, out, err = self.run_review(answer=answer, DEV_CODEX_FAILLOG=str(faillog))
+        self.assertEqual((rc, out), (3, "fallback: codex could not check: requirement /x/req.md unreadable\n"), err)
+        rec = json.loads(faillog.read_text().splitlines()[-1])
+        self.assertEqual(rec["reason"], "codex could not check: requirement /x/req.md unreadable")
+
     def test_tokens_used_reported_on_stderr(self):
         rc, out, err = self.run_review()
         self.assertEqual(rc, 0, out + err)
@@ -638,11 +647,20 @@ class CodexReviewTests(unittest.TestCase):
         (tmp / "credentials.json").write_text("{}\n")
         (tmp / "id_ed25519").write_text("key\n")
         (tmp / "spec.md").write_text("spec\n")
+        (tmp / "fakehome" / ".config" / "gh").mkdir(parents=True)
+        (tmp / "fakehome" / ".config" / "gh" / "hosts.yml").write_text("oauth_token: x\n")
+        (tmp / "fakehome" / "plan.md").write_text("plan\n")
+        (self.root / ".git" / "info" / "exclude").write_text("local/\n")
+        (self.root / "local").mkdir()
+        (self.root / "local" / "conf.yml").write_text("api: secret-value\n")         # ignored
+        (self.root / ".dev.vars").write_text("API_TOKEN=x\n")                        # untracked, secret name
         clone = base / "w" / "clone"
         git(base, "clone", "-q", str(self.root), str(clone))
         prompt = base / "p.md"
         prompt.write_text(f"Repo: {self.root}. Code: {self.root}/calc.py\nNotes: {home}/notes.md\n"
-                          f"Keys: {tmp}/credentials.json {tmp}/id_ed25519\nSpec: {tmp}/spec.md\n")
+                          f"Keys: {tmp}/credentials.json {tmp}/id_ed25519\nSpec: {tmp}/spec.md:12\n"
+                          f"Ignored: {self.root}/local/conf.yml and local/. Vars: ./.dev.vars\n"
+                          f"Home copy: {tmp}/fakehome/\n")
         p = subprocess.run([sys.executable, str(DEV / "scripts" / "codex-result.py"), "localize-prompt",
                             "--prompt", str(prompt), "--analyzers", str(DEV / "analyzers"), "--to", str(base / "w" / "an"),
                             "--top", str(self.root), "--checkout", str(clone), "--files", str(files),
@@ -651,10 +669,13 @@ class CodexReviewTests(unittest.TestCase):
         out = p.stdout
         self.assertIn(f"Repo: {clone}. Code: {clone}/calc.py", out)        # committed: no copy
         self.assertIn(f"Notes: {home}/notes.md", out)                      # $HOME outside a root: untouched
-        self.assertIn(f"Spec: {files}/1/spec.md", out)
+        self.assertIn(f"Spec: {files}/1/spec.md:12", out)                   # file:line names the file
         self.assertIn("credentials.json (may not go to Codex)", out)
         self.assertIn("id_ed25519 (may not go to Codex)", out)
-        self.assertEqual(sorted(str(f.relative_to(files)) for f in files.rglob("*") if f.is_file()), ["1/spec.md"])
+        self.assertIn(f"{self.root}/local/conf.yml (ignored by git)", out)
+        self.assertIn(".dev.vars (may not go to Codex)", out)
+        self.assertEqual(sorted(str(f.relative_to(files)) for f in files.rglob("*") if f.is_file()),
+                         ["1/spec.md", "2/fakehome/plan.md"])                # .config skipped at any depth
         self.assertEqual(git(clone, "status", "--porcelain"), "")           # nothing copied into the clone
 
     def test_write_rule_checked_without_the_model(self):

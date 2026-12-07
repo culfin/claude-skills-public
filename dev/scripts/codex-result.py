@@ -5,7 +5,7 @@
                           [--log <codex log>]
     codex-result.py model-schema --schema <file>
     codex-result.py localize-prompt --prompt <file> --analyzers <dir> --to <dir> [--top <repo>
-                          --checkout <clone> --files <dir> --input ORIG=COPY… --home <dir>
+                          --checkout <clone> --files <dir> --input ORIG COPY… --home <dir>
                           --root <dir>… --deny <dir>…]
 
 `check`: exit 0 = the answer is a usable review; --out then holds the findings table, a
@@ -23,11 +23,13 @@ to a copy in --to (all analyzer files come along), so Codex needs no read access
 directory. With --top/--checkout/--files every other path the prompt names becomes readable too —
 the most frequent sandbox failure was Codex refused a requirement, diff or brief the prompt named
 in the working repository or /tmp: an --input original → its copy; a file of --top → the clone's
-file (missing there: copied into the clone, never over a tracked one, relative names too); a file
-or small directory under a --root (temp dirs, the skill, the main checkout) → a copy in --files;
-elsewhere in $HOME nothing. Never copied: credential names (`.env*`, `.npmrc`, keys, `*secret*` …),
-credential folders, --deny, $HOME or a root itself, files over 2 MB, trees over 200 files or 5 MB;
-those are listed at the end as "not available here".
+file (missing there and untracked: copied into the clone, never over a tracked one, relative
+names too); a file
+or small directory under a --root (temp dirs, the skill) → a copy in --files; elsewhere in $HOME
+nothing. `file:12` counts as `file`. Never copied: files git ignores (local secrets live there),
+credential names (`.env*`, `.npmrc`, keys, `*secret*` …) and folders (`.ssh`, `.config` … at any
+depth), --deny, $HOME or a root itself, a target behind a symlinked parent, files over 2 MB, trees
+over 200 files or 5 MB; those are listed at the end as "not available here".
 `model-schema`: prints the schema for Codex's --output-schema without `minimum`/`minLength`, so the
 model can still answer `files_read: 0` honestly instead of being forced into a made-up number; the
 bounds are checked here.
@@ -43,6 +45,7 @@ import json
 import os
 import re
 import shutil
+import subprocess
 import sys
 
 TITLES = {"diff": "Diff review", "security": "Security review", "fix": "Fix review",
@@ -103,12 +106,15 @@ REL_PATH = re.compile(r"(?<![\w.$~/:-])(?:[\w.-]+/)+[\w.-]*|(?<![\w.$~/:-])[\w-]
 FILE_MAX, TREE_FILES, TREE_BYTES = 2_000_000, 200, 5_000_000
 SKIP_DIRS = {".git", "node_modules"}
 CRED_DIRS = (".ssh", ".aws", ".config", ".codex", ".gnupg", ".docker", ".kube", "Library/Keychains")
+CRED_NAMES = {d.split("/")[-1] for d in CRED_DIRS}
+LINE_SUFFIX = re.compile(r"(?::\d+){1,2}$")          # file.py:12 or file.py:12:5
 
 
 # Names that hold credentials: never copied, wherever they sit (the profile denies only folders).
-SECRET_NAME = re.compile(r"^(?:\.env(?:\..*)?|\.npmrc|\.netrc|\.pypirc|\.pgpass|\.git-credentials|\.htpasswd"
-                         r"|id_(?:rsa|dsa|ecdsa|ed25519)(?:\.pub)?|.*\.(?:pem|key|p12|pfx|keystore|jks)"
-                         r"|.*(?:credential|secret|password).*|.*tokens?\.(?:txt|json|ya?ml|toml))$", re.I)
+SECRET_NAME = re.compile(r"^(?:\.env(?:\..*)?|\.envrc|\.dev\.vars|\.npmrc|\.netrc|\.pypirc|\.pgpass"
+                         r"|\.git-credentials|\.htpasswd|id_(?:rsa|dsa|ecdsa|ed25519)(?:\.pub)?"
+                         r"|.*\.(?:pem|key|p12|pfx|keystore|jks)|.*(?:credential|secret|password).*"
+                         r"|.*tokens?\.(?:txt|json|ya?ml|toml))$", re.I)
 
 
 def is_env(name):
@@ -119,23 +125,26 @@ def under(path, root):
     return path == root or path.startswith(root.rstrip(os.sep) + os.sep)
 
 
-def tree(src):
-    """Regular files of a directory (relative paths) for a copy, or None when it may not or cannot go."""
+def tree(src, allowed=None):
+    """Regular files of a directory (relative paths) for a copy, or None when it is too large.
+    Skips credential names and folders, symlinks, .git, node_modules and files not in `allowed`."""
     files, total = [], 0
     for d, dirs, names in os.walk(src):
-        dirs[:] = [x for x in dirs if x not in SKIP_DIRS and not os.path.islink(os.path.join(d, x))]
+        dirs[:] = [x for x in dirs if x not in SKIP_DIRS and x not in CRED_NAMES
+                   and not os.path.islink(os.path.join(d, x))]
         for n in names:
             p = os.path.join(d, n)
-            if is_env(n) or os.path.islink(p) or not os.path.isfile(p):
+            rel = os.path.relpath(p, src)
+            if is_env(n) or os.path.islink(p) or not os.path.isfile(p) or (allowed is not None and rel not in allowed):
                 continue
-            files.append(os.path.relpath(p, src))
+            files.append(rel)
             total += os.path.getsize(p)
             if len(files) > TREE_FILES or total > TREE_BYTES:
                 return None
     return files
 
 
-def copy_into(src, dest):
+def copy_into(src, dest, allowed=None):
     """Copies a file or a small tree to a new place; the number of files, None when too large."""
     if os.path.isfile(src):
         if os.path.getsize(src) > FILE_MAX:
@@ -143,7 +152,7 @@ def copy_into(src, dest):
         os.makedirs(os.path.dirname(dest), exist_ok=True)
         shutil.copyfile(src, dest)
         return 1
-    files = tree(src)
+    files = tree(src, allowed)
     if files is None:
         return None
     os.makedirs(dest, exist_ok=True)
@@ -151,6 +160,14 @@ def copy_into(src, dest):
         os.makedirs(os.path.dirname(os.path.join(dest, rel)), exist_ok=True)
         shutil.copyfile(os.path.join(src, rel), os.path.join(dest, rel))
     return len(files)
+
+
+def untracked(top):
+    """Untracked, not ignored files of the working tree (relative). Ignored files never go to Codex:
+    that is where local secrets live (.envrc, .dev.vars, tool configs)."""
+    r = subprocess.run(["git", "-C", top, "ls-files", "--others", "--exclude-standard", "-z"],
+                       capture_output=True)
+    return set(r.stdout.decode("utf-8", "surrogateescape").split("\0")) - {""} if r.returncode == 0 else set()
 
 
 def localize_prompt(text, src, dest, top=None, checkout=None, files=None, inputs=(), home=None,
@@ -172,16 +189,21 @@ def localize_prompt(text, src, dest, top=None, checkout=None, files=None, inputs
     secret = [os.path.join(home, d) for d in CRED_DIRS] + [os.path.realpath(d) for d in deny]
     roots = [os.path.realpath(r) for r in roots]
     added, missing, done, n = [], [], {}, 0
+    free = None
 
     def unsafe(real):
         return (is_env(os.path.basename(real)) or any(under(real, s) for s in secret)
-                or real in (home, "/") or any(real == os.path.realpath(r) for r in roots))
+                or any(part in CRED_NAMES for part in real.split(os.sep))
+                or real in (home, "/") or any(real == r for r in roots))
 
     def place(token):
-        nonlocal n
-        raw = token.rstrip(".,:;!?")
+        nonlocal n, free
         if token in done:
             return done[token]
+        stem = token.rstrip(".,;!?)")
+        stem = LINE_SUFFIX.sub("", stem).rstrip(".,:;!?")
+        raw, tail = stem, token[len(stem):]
+        trail = "/" if raw.endswith("/") else ""
         path = os.path.expanduser(raw) if raw.startswith("~/") else raw
         if not os.path.isabs(path):
             path = os.path.join(top, path)
@@ -191,25 +213,34 @@ def localize_prompt(text, src, dest, top=None, checkout=None, files=None, inputs
         if under(real, work) or under(real, checkout):
             return None
         if real in inputs:
-            return inputs[real] + token[len(raw):]
+            return inputs[real] + tail
         rel = os.path.relpath(real, top) if under(real, top) else None
-        there = os.path.join(checkout, rel) if rel else None
+        there = os.path.normpath(os.path.join(checkout, rel)) if rel else None
         if rel and os.path.exists(there):    # in the reviewed commit: its version, nothing copied
-            tail = "/" if raw.endswith("/") and not there.endswith("/") else ""
-            return None if not os.path.isabs(raw) else os.path.normpath(there) + tail + token[len(raw):]
+            return None if not os.path.isabs(raw) else there + trail + tail
         if unsafe(real):
             missing.append(f"{raw} (may not go to Codex)")
             return None
         if rel:
             if rel.split(os.sep)[0] in SKIP_DIRS:
                 return None
-            copied = copy_into(real, there)
+            # Only into the clone itself: a symlinked parent in the reviewed commit must not lead out.
+            if not under(os.path.realpath(os.path.dirname(there)), checkout):
+                missing.append(f"{raw} (path leaves the checkout)")
+                return None
+            if free is None:
+                free = untracked(top)
+            inner = {f[len(rel) + 1:] for f in free if f.startswith(rel + "/")}
+            if (os.path.isfile(real) and rel not in free) or (os.path.isdir(real) and not inner):
+                missing.append(f"{raw} (ignored by git)")
+                return None
+            copied = copy_into(real, there, None if os.path.isfile(real) else inner)
             if copied is None:
                 missing.append(f"{raw} (too large)")
                 return None
             if copied:
                 added.append(rel)
-            return None if not os.path.isabs(raw) else there + ("/" if raw.endswith("/") else "") + token[len(raw):]
+            return None if not os.path.isabs(raw) else there + trail + tail
         if not os.path.isabs(raw) and not raw.startswith("~/"):
             return None
         if not any(under(real, r) for r in roots):
@@ -219,7 +250,7 @@ def localize_prompt(text, src, dest, top=None, checkout=None, files=None, inputs
         if copy_into(real, there) is None:
             missing.append(f"{raw} (too large)")
             return None
-        return there + ("/" if raw.endswith("/") else "") + token[len(raw):]
+        return there + trail + tail
 
     def swap(m):
         new = place(m.group(0))
@@ -351,7 +382,8 @@ def main():
     lp.add_argument("--top", help="the working checkout the prompt's paths point into")
     lp.add_argument("--checkout", help="Codex's clean checkout")
     lp.add_argument("--files", help="where other named files are copied")
-    lp.add_argument("--input", action="append", default=[], help="ORIGINAL=COPY of an --input file")
+    lp.add_argument("--input", action="append", nargs=2, default=[], metavar=("ORIGINAL", "COPY"),
+                    help="an --input file and its copy")
     lp.add_argument("--home")
     lp.add_argument("--deny", action="append", default=[], help="never copied from here")
     lp.add_argument("--root", action="append", default=[], help="copied from here besides $HOME")
@@ -359,7 +391,7 @@ def main():
     if args.cmd == "localize-prompt":
         sys.stdout.write(localize_prompt(
             open(args.prompt, encoding="utf-8").read(), args.analyzers, args.to, top=args.top,
-            checkout=args.checkout, files=args.files, inputs=[i.split("=", 1) for i in args.input],
+            checkout=args.checkout, files=args.files, inputs=args.input,
             home=args.home, deny=args.deny, roots=args.root))
         return 0
     if args.cmd == "model-schema":
