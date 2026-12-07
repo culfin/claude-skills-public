@@ -105,9 +105,19 @@ unchanged. A miss → exit 2, nothing written. `--dry-run` prints the same and w
 `migrate` moves the phase-owned parts of an old STATE.md out of it, one output line per move:
 `## Quality Gate — Phase N…`, `### Phase N…` under `## Phases` and `## Handoff — <branch>` (to the
 phase claimed `@claim:<branch>@…` in ROADMAP.md) go to `.dev/phase-<N>.md`; `Gate summary — Phase N`
-goes to `docs/gates/phase-<N>.md`; CI lines `- <sha> — Phase N <name>: <status>` go to the phase
+(also `Gate-Summary`) goes to `docs/gates/phase-<N>.md`, its heading normalized to `## Gate summary — Phase N`
+with the rest of the old heading verbatim (other text before "Phase" follows as `Old heading: …`). Old
+projects started phase numbers again per milestone: a number with gate summaries of two or more milestones
+(`Phase 4 (M2)`, `Phase 4 (M3)`) gets `docs/gates/phase-<N>-m<M>.md` per milestone, and a summary naming its
+milestone goes to its own such file when `phase-<N>.md` exists already; several without a milestone share
+`phase-<N>.md` and are named by a `note:` line; a move into an existing file says `appended to the existing
+file`. A Quality Gate or `### Phase N` part naming such a milestone goes beside its gate summary; other
+parts and CI lines of a number split this way or listed twice in ROADMAP.md stay (`kept: … (phase number
+used in several milestones …)`), as does a part naming another milestone than the one ROADMAP.md lists the
+phase under. CI lines `- <sha> — Phase N <name>: <status>` go to the phase
 file, for `[x]`/`[—]` phases to the gate file, as do the Quality Gate and `### Phase N` sections of
-such phases; `## Current Position`, `## Progress` and `## Session Continuity` go to
+such phases; `## Current Position`, `## Progress` and `## Session Continuity` (German: `Aktuelle Position`,
+`Fortschritt`, `Session-Kontinuität`, `Sitzungs-Kontinuität`, also without hyphen; whole words only) go to
 `docs/roadmap-archive/state-<date>.md`. Only parts of the phase claimed by the current branch
 (`--branch` overrides it, as for `check`) go to a phase file; parts of a phase claimed by another
 branch, of an open unclaimed phase, or a handoff without a claimed phase stay in STATE.md and are
@@ -137,7 +147,9 @@ HANDOFF_LINES = 8
 # ids are only [0-9A-Za-z.].
 PHASE = re.compile(r"^\s*[-*] \[(.)\]\s+(?:\*\*|__|\*|_)?(Phase\s+(\d[0-9A-Za-z.]*))(.*)$")
 CLAIM = re.compile(r"@claim:(\S+)@(\d{4}-\d{2}-\d{2})\b")
-HANDOFF = re.compile(r"^#{2,3}\s+(handoff|session continuity)\b", re.I)
+# Session continuity in English and German ("Session-Kontinuität", "Sitzungs-Kontinuität", also without hyphen).
+CONTINUITY = r"session continuity|(?:session|sitzungs)-?kontinuität"
+HANDOFF = re.compile(rf"^#{{2,3}}\s+(handoff|{CONTINUITY})\b", re.I)
 HANDOFF_BRANCH = re.compile(r"^#{2,3}\s+handoff\s*[—:-]\s*(\S+)", re.I)
 GATE_SUMMARY = re.compile(r"^#{2,4}\s+Gate[- ]summary\b.*?\bPhase\s+(\d[\w.]*)", re.I)
 DONE, ACTIVE = "xX—", "~!"
@@ -147,7 +159,12 @@ QUALITY_GATE = re.compile(r"^##\s+Quality Gate\b.*?" + PHASE_IN_HEAD)
 PHASE_HEAD = re.compile(r"^###\s+Phase\s+(\d[0-9A-Za-z.]*)")
 CI_LINE = re.compile(r"^\s*- [0-9a-f]{7,40} — Phase\s+(\d[0-9A-Za-z.]*)")
 MARKER = ".dev/.gitkeep"
-ARCHIVED = re.compile(r"^##\s+(current position|progress|session continuity)\b", re.I)
+# Sections `migrate` archives, English and German: a whole word, so "Fortschrittsbericht" or
+# "Aktuelle Positionierung" stay.
+ARCHIVED = re.compile(rf"^##\s+(current position|aktuelle position|progress|fortschritt|{CONTINUITY})\b", re.I)
+GATE_HEAD = re.compile(r"^#{2,4}\s+Gate[- ]summary\b(.*?)\bPhase\s+(\d[\w.]*)(.*)$", re.I)
+# A milestone right after the phase number: `Phase 4 (M2)`, `(M 2)`, `(M5 ad-hoc)`, `(Milestone 3)`, `(Meilenstein 3)`.
+GATE_MILESTONE = re.compile(r"^\s*\(\s*(?:M|Milestone|Meilenstein)\s*(\d+(?:\.\d+)*)\b", re.I)
 
 
 def words(text):
@@ -268,12 +285,88 @@ def _pid(text):
     return text.rstrip(".")
 
 
-def plan_migration(slines, own, today, branch):
+def gate_heading(line):
+    """`## Gate summary — Phase N<rest>` for an old gate summary heading (`### Gate-Summary — Phase N …`),
+    the rest after the number verbatim; text between "Gate summary" and "Phase" other than dashes and
+    colons is kept on a second line `Old heading: …`. An already standard heading comes back unchanged."""
+    m = GATE_HEAD.match(line)
+    if not m:
+        return [line]
+    new = f"## Gate summary — Phase {m.group(2)}{m.group(3)}".rstrip()
+    if m.group(1).strip(" \t—–:-"):
+        return [new, "Old heading: " + line.lstrip("#").strip()]
+    return [new]
+
+
+def gate_chunk(slines, idx):
+    """The text a gate summary move writes: its heading normalized (gate_heading), the rest verbatim."""
+    lines = [slines[i] for i in idx]
+    return "\n".join(gate_heading(lines[0]) + lines[1:]).strip("\n")
+
+
+def gate_targets(slines, sections_, existing):
+    """{first line index: target} for the gate summary sections [(a, b, phase id)].
+
+    A phase number with gate summaries of two or more milestones (old projects started their numbers again
+    in every milestone: `Phase 4 (M2)`, `Phase 4 (M3)`) gets one file per milestone,
+    `docs/gates/phase-<N>-m<M>.md`; one without a milestone keeps `phase-<N>.md`. So does a number that
+    occurs once, unless `phase-<N>.md` already exists without this text: then a summary that names its
+    milestone gets its own file rather than being appended to another milestone's record.
+    existing(rel) is the text of an existing file or None. Also returns {phase id: {milestone: target}} for
+    the numbers split by milestone."""
+    tags = {}
+    for a, b, pid in sections_:
+        m = GATE_MILESTONE.match(GATE_HEAD.match(slines[a]).group(3))
+        tags.setdefault(pid, []).append((a, b, m.group(1).lower() if m else None))
+    out, splits = {}, {}
+    for pid, items in tags.items():
+        plain = f"docs/gates/phase-{pid}.md"
+        split = len({t for _, _, t in items}) > 1
+        old = existing(plain)
+        for a, b, t in items:
+            own = gate_chunk(slines, range(a, b))
+            if t and (split or (old is not None and own.strip() not in old)):
+                out[a] = f"docs/gates/phase-{pid}-m{t}.md"
+            else:
+                out[a] = plain
+            if split:
+                splits.setdefault(pid, {})[t] = out[a]
+    return out, splits
+
+
+def phase_milestones(rtext):
+    """{phase id: milestone number or None} from the `## Milestone N …` / `## M2 …` / `## Meilenstein N` heading
+    a phase is listed under."""
+    out = {}
+    for heading, _, _, ps in milestones(rtext):
+        m = re.match(r"(?:Milestone|Meilenstein|M)\s*(\d+(?:\.\d+)*)\b", heading, re.I)
+        for pid, _ in ps:
+            out[pid] = m.group(1).lower() if m else None
+    return out
+
+
+def repeated(rtext):
+    """Phase numbers ROADMAP.md lists more than once (numbers started again per milestone)."""
+    seen, out = set(), set()
+    for line in rtext.splitlines():
+        m = PHASE.match(line)
+        if m:
+            (out if m.group(3) in seen else seen).add(m.group(3))
+    return out
+
+
+def plan_migration(slines, own, today, branch, existing=lambda rel: None, dup=frozenset(), ms=None):
     """([(line indexes, heading, target, branch)], [(kept heading, reason)]) for STATE.md's phase parts.
 
     Only parts of phases claimed by `branch` (the current one) move to a phase file; parts of
     phases claimed by another branch stay (`claimed by <b>`). Gate summaries and parts of
     `[x]`/`[—]` phases belong to no branch and go to docs/gates/.
+
+    A part naming a milestone other than the one ROADMAP.md lists the phase under (`ms`) stays. A number
+    ROADMAP.md lists more than once (`dup`) or whose gate summaries were split by milestone is
+    ambiguous: a Quality Gate or `### Phase N` section naming a milestone whose gate summary was split goes
+    beside that summary (`phase-<N>-m<M>.md`), any other such section or CI line stays
+    (`phase number used in several milestones`).
 
     target is a path relative to ROADMAP.md's folder; branch is the `Branch:` line of a new phase
     file (None for gate and archive files). Each line belongs to at most one move."""
@@ -300,11 +393,29 @@ def plan_migration(slines, own, today, branch):
             owner[i] = len(moves)
         moves.append((idx, head, target, branch))
 
+    gates = []
     for lvl in (2, 3, 4):
         for a, b in sections(slines, lvl):
             m = GATE_SUMMARY.match(slines[a])
-            if m:
-                take(a, b, slines[a].strip(), f"docs/gates/phase-{_pid(m.group(1))}.md", None)
+            if m and GATE_HEAD.match(slines[a]) and not any(ga < a < gb for ga, gb, _ in gates):
+                gates.append((a, b, _pid(m.group(1))))
+    targets, splits = gate_targets(slines, gates, existing)
+
+    def part_target(pid, rest):
+        """phase_target for a part whose number may be ambiguous; rest: its text after the number."""
+        if pid in splits or pid in dup:
+            t = GATE_MILESTONE.match(rest)
+            t = t.group(1).lower() if t else None
+            if t and t in splits.get(pid, {}):
+                return splits[pid][t], None
+            return None, "phase number used in several milestones — move it by hand"
+        t = GATE_MILESTONE.match(rest)
+        if t and (ms or {}).get(pid) != t.group(1).lower():
+            # names a milestone ROADMAP.md does not list this phase under (an older one, archived)
+            return None, "phase number used in several milestones — move it by hand"
+        return phase_target(pid)
+    for a, b, _ in gates:
+        take(a, b, slines[a].strip(), targets[a], None)
     phases_sec = [(a, b) for a, b in sections(slines, 2) if re.match(r"^##\s+Phases\s*$", slines[a])]
     candidates = [(a, b, QUALITY_GATE.match(slines[a])) for a, b in sections(slines, 2)]
     candidates += [(a, b, PHASE_HEAD.match(slines[a])) for a, b in sections(slines, 3)
@@ -312,7 +423,7 @@ def plan_migration(slines, own, today, branch):
     for a, b, m in sorted(candidates, key=lambda c: c[0]):
         if not m or owner[a] is not None:
             continue
-        target, why = phase_target(_pid(m.group(1)))
+        target, why = part_target(_pid(m.group(1)), slines[a][m.end(1):])
         if target:
             take(a, b, slines[a].strip(), target, why)
         else:
@@ -331,7 +442,7 @@ def plan_migration(slines, own, today, branch):
         m = CI_LINE.match(line)
         if not m or owner[i] is not None:
             continue
-        target, why = phase_target(_pid(m.group(1)))
+        target, why = part_target(_pid(m.group(1)), line[m.end(1):])
         if target:
             take(i, i + 1, line.strip(), target, why)
         else:
@@ -482,7 +593,7 @@ def check(root, main=None, branch=None, today=None):
     for pid, (st, who, _) in own.items() if done else ():
         if st in ACTIVE and who and branch and who == branch and pid not in files:
             out.append(f"phase file missing: Phase {pid} [{st}] claimed by this branch has no .dev/phase-{pid}.md")
-    moves, kept = plan_migration(stext.splitlines(), own, today, branch)
+    moves, kept = plan_migration(stext.splitlines(), own, today, branch, dup=repeated(rtext), ms=phase_milestones(rtext))
     # Before the migration every session's parts count, so the first one sees them all.
     k = len(phase_moves(moves)) + (0 if done else sum(1 for h, _ in kept if not HANDOFF.match(h)))
     if k:
@@ -712,18 +823,32 @@ def migrate(root, dry_run=False, today=None, branch=None):
     state = root / "STATE.md"
     today = today or datetime.date.today()
     branch = branch if branch is not None else (git(root, "branch", "--show-current") or "")
-    own = phases((root / "ROADMAP.md").read_text(encoding="utf-8"))
+    rtext = (root / "ROADMAP.md").read_text(encoding="utf-8")
+    own = phases(rtext)
     # The active phase claimed by this branch always gets its phase file, even with nothing to move.
     create = [f".dev/phase-{pid}.md" for pid, (st, who, _) in own.items()
               if st in ACTIVE and branch and who == branch and not (root / ".dev" / f"phase-{pid}.md").is_file()]
     slines = state.read_text(encoding="utf-8").splitlines() if state.is_file() else []
-    moves, kept = plan_migration(slines, own, today, branch)
+    def existing(rel):
+        f = root / rel
+        return f.read_text(encoding="utf-8") if f.is_file() else None
+
+    moves, kept = plan_migration(slines, own, today, branch, existing, repeated(rtext), phase_milestones(rtext))
     create = [c for c in create if c not in {m[2] for m in moves}]
-    parts = {}
+    parts, untagged = {}, {}
     for idx, head, target, mbranch in moves:
-        chunk = "\n".join(slines[i] for i in idx).strip("\n")
-        print(f"{'would move' if dry_run else 'moved'}: '{head}' → {target} ({words(chunk)} words)")
+        gate = GATE_HEAD.match(slines[idx[0]])
+        chunk = gate_chunk(slines, idx) if gate else "\n".join(slines[i] for i in idx).strip("\n")
+        old = existing(target)
+        extra = "; appended to the existing file" if old and chunk.strip() not in old else ""
+        print(f"{'would move' if dry_run else 'moved'}: '{head}' → {target} ({words(chunk)} words{extra})")
         parts.setdefault(target, [mbranch, []])[1].append(chunk)
+        if gate and not GATE_MILESTONE.match(gate.group(3)):
+            untagged.setdefault((_pid(gate.group(2)), target), []).append(head)
+    for (pid, target), heads in untagged.items():
+        if len(heads) > 1:
+            print(f"note: {len(heads)} gate summaries of Phase {pid} name no milestone → "
+                  f"{'both' if len(heads) == 2 else 'all'} in {target}; check whether they belong to different milestones")
     for rel in create:
         print(f"{'would create' if dry_run else 'created'}: {rel} (Branch: {branch})")
     if not (root / MARKER).is_file():

@@ -18,6 +18,9 @@ base_workflows (same, served for ref=<base sha> instead of workflows when presen
 contents/.github/workflows[/name] as the REST contents JSON, base64 content), workflow_dir (raw directory
 entries served instead of the workflows listing).
 runs_seq (workflow runs of the merge commit per query, last repeats), run_list (`run list`).
+checks_seq entries may also be a list of check-run objects, served as given. branch (served by
+repos/O/R/branches/<b>, classic protection; absent = 404, null = 500), rules (list served by
+repos/O/R/rules/branches/<b>, active rulesets; absent = 404, null = 500).
 repo (repository settings served by repos/O/R, default all three merge methods allowed; null = HTTP 500): a
 merge with a method it forbids is answered 405 (repo_hidden: served without the fields, still enforced) "<Method> are not allowed on this repository."; merge_noop
 (the merge answers 200 {"merged": false} and merges nothing); mergeable_seq (mergeable_state per pulls query,
@@ -173,6 +176,8 @@ elif re.fullmatch(r"repos/[^/]+/[^/]+/pulls/7/merge", path):
 elif re.fullmatch(r"repos/[^/]+/[^/]+/commits/[0-9a-f]+/check-runs", path):
     s = pop("checks_seq")
     ok = {"status": "completed", "conclusion": "success"}
+    if isinstance(s, list):  # check runs as given (name, status, conclusion, app)
+        emit(200, {"total_count": len(s), "check_runs": s[(page - 1) * per:page * per]})
     runs = {
         "SUCCESS": [ok],
         "PENDING": [{"status": "in_progress", "conclusion": None}],
@@ -195,6 +200,18 @@ elif re.fullmatch(r"repos/[^/]+/[^/]+/commits/[0-9a-f]+/check-suites", path):
     emit(200, {"total_count": len(su), "check_suites": su[(page - 1) * per:page * per]})
 elif re.fullmatch(r"repos/[^/]+/[^/]+/commits/[0-9a-f]+/status", path):
     emit(200, st.get("status", {"state": "pending", "total_count": 0, "statuses": []}))
+elif re.fullmatch(r"repos/[^/]+/[^/]+/branches/.+", path):  # branch (classic protection): absent 404, null 500
+    if "branch" not in st:
+        emit(404, message="Branch not found")
+    if st["branch"] is None:
+        emit(500, message="boom")
+    emit(200, st["branch"])
+elif re.fullmatch(r"repos/[^/]+/[^/]+/rules/branches/.+", path):  # active ruleset rules: absent 404, null 500
+    if "rules" not in st:
+        emit(404, message="Not Found")
+    if st["rules"] is None:
+        emit(500, message="boom")
+    emit(200, st["rules"][(page - 1) * per:page * per])
 elif re.fullmatch(r"repos/[^/]+/[^/]+/contents/\.github/workflows", path):
     wfs = st["base_workflows"] if q.get("ref") == BASE_SHA and "base_workflows" in st else st.get("workflows")
     if wfs is None:

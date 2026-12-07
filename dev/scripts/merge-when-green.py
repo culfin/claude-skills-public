@@ -21,6 +21,16 @@ is waited out (at least 60 s with jitter, longer per retry-after / x-ratelimit-r
 and the same call retried; a wait that exceeds the remaining --max-min exits 5 at once; a wait after the capacity
 check sends the script back to re-check capacity, head, base and CI before the merge; it is never CI red nor unreadable capacity.
 
+CI green: with required status checks on the PR's base branch (classic branch protection from
+repos/O/R/branches/<base>, plus every active ruleset from rules/branches/<base>) only they count — each must be
+reported (by its app, when one is set; a legacy status only without an app) and every run of its name pass
+(success, neutral, skipped: GitHub counts a skipped job as passed); other checks never block (a job queued for
+ever on a runner it may not use), a failed one is named; check suites are not read then; both sources are read
+again on every CI read. Without required checks, or when either source is unreadable (no right, error, protection
+hidden from the token), a ruleset holds a rule that may block on more (workflows, code_scanning, required_deployments,
+merge_queue, any unknown type), a check bound to an app is reported only as a legacy status, or a merge was refused
+for a status check (from then on, for that base), every check counts as before, and empty third-party suites wait out --empty-suite-grace-min (an app such as Cursor Bugbot
+or Claude can still add a run to its suite, so this stays).
 Order: CI checks green -> evidence check (the [<dir>/].dev/phase-<N>.md files the PR itself adds or changes vs. its
 merge base, on the head; a finished phase whose file the PR deletes, a docs/gates/check-*.md record or a '(CI repair)'
 checklist, on the commit it was written for, and no code change after the newest of them unless it comes unchanged
@@ -65,6 +75,7 @@ import subprocess
 import sys
 import tempfile
 import time
+import urllib.parse
 
 GH = os.environ.get("DEV_GH_BIN", "gh")
 CFG = {}  # --ci-config: queueVar, runnerPrefix, instancesVar
@@ -531,12 +542,165 @@ def merge_triggers_ci(slug, ref, base_ref):
     return False
 
 
+# Ruleset rule types that add no check of their own; any other (workflows, code_scanning, required_deployments,
+# merge_queue, one GitHub adds later) may block a merge on something that is no required status check -> every
+# check counts.
+PLAIN_RULES = {"pull_request", "required_status_checks", "non_fast_forward", "deletion", "creation", "update",
+               "required_linear_history", "required_signatures", "commit_message_pattern",
+               "commit_author_email_pattern", "committer_email_pattern", "branch_name_pattern", "tag_name_pattern",
+               "copilot_code_review", "file_path_restriction", "file_extension_restriction", "max_file_size",
+               "max_file_path_length"}
+DISTRUST = set()  # base refs whose required checks proved incomplete (a merge refused for a status check)
+SAID = set()  # messages said once per run (tell)
+CI_WHY = ""  # what a pending ci_state() waits for
+
+
+def tell(msg):
+    if msg not in SAID:
+        SAID.add(msg)
+        say(msg)
+
+
+def required_checks(slug, base_ref):
+    """([(context, app id or None)], source) of the base branch's required status checks: classic branch
+    protection (repos/O/R/branches/<b>, contexts and checks) plus every active ruleset (rules/branches/<b>,
+    type required_status_checks). ([], why) when there are none, (None, why) when either source is unreadable
+    (no right, error, a protected branch whose protection the token may not see, a rule type that is not a plain
+    one, more than 2000 rules). Only a non-empty list is used; with ([] or None) every check counts, as before.
+    Read on every call (a retargeted PR, a rule changed during the wait), never cached."""
+    if base_ref in DISTRUST:
+        return None, "a merge was refused for a status check the rules did not show"
+    ref = urllib.parse.quote(base_ref, safe="")
+    found, sources = {}, []
+    r = api(f"repos/{slug}/branches/{ref}")
+    try:
+        if r.rc:
+            raise ValueError(f"branch protection unreadable (HTTP {r.status or '?'})")
+        d = json.loads(r.body)
+        if d.get("protected"):
+            rsc = (d.get("protection") or {}).get("required_status_checks")
+            if not isinstance(rsc, dict):
+                raise ValueError("branch protected, its required checks not visible to this token")
+            for c in rsc.get("checks") or []:
+                found.setdefault((c["context"], c.get("app_id")), "branch protection")
+            for c in rsc.get("contexts") or []:
+                if not any(k[0] == c for k in found):
+                    found.setdefault((c, None), "branch protection")
+        rules, page = [], 1
+        while True:
+            r = api(f"repos/{slug}/rules/branches/{ref}?per_page=100&page={page}")
+            if r.rc:
+                raise ValueError(f"rulesets unreadable (HTTP {r.status or '?'})")
+            chunk = json.loads(r.body)
+            if not isinstance(chunk, list):
+                raise ValueError("rulesets unreadable")
+            rules += chunk
+            if len(chunk) < 100:
+                break
+            if page >= 20:
+                raise ValueError("rulesets unreadable (more than 2000 rules)")
+            page += 1
+        for rule in rules:
+            if rule.get("type") not in PLAIN_RULES:
+                raise ValueError(f"ruleset rule {rule.get('type')} may block on more than status checks")
+            if rule.get("type") == "required_status_checks":
+                for c in rule["parameters"]["required_status_checks"]:
+                    found.setdefault((c["context"], c.get("integration_id")), "ruleset")
+    except (ValueError, KeyError, TypeError, AttributeError) as e:
+        return None, (str(e) if isinstance(e, ValueError) and str(e) else "required checks unreadable")
+    checks = sorted({(c, a if type(a) is int and a > 0 else None) for c, a in found}, key=lambda k: (str(k[0]), k[1] or 0))
+    if any(type(c) is not str or not c for c, _ in checks):
+        return None, "required checks unreadable"
+    return checks, (" + ".join(sorted(set(found.values()))) if checks else "none set")
+
+
+def _run_state(r):
+    """red / pending / ok for one check run."""
+    if r.get("status") != "completed":
+        return "pending"
+    c = r.get("conclusion")
+    return "red" if c in RED_CONCLUSIONS else "ok" if c in OK_CONCLUSIONS else "pending"
+
+
+def _required_state(runs, statuses, required):
+    """green / red / pending judged only on the required checks; optional ones are named, never block.
+    A required check counts when every run of its name (from its app, if one is set) and every legacy status
+    of its context (only when no app is set) passed; none reported yet -> pending. None: a check bound to an app
+    is reported only as a legacy status (whose app is not shown) -> the caller counts every check."""
+    global CI_WHY
+    red, pending, matched = [], [], set()
+    for ctx, app in required:
+        rs = [r for r in runs if r.get("name") == ctx and (app is None or (r.get("app") or {}).get("id") == app)]
+        if app is not None and not rs and any(x.get("context") == ctx for x in statuses):
+            return None  # a legacy status bound to an app: its source is not visible here -> every check counts
+        ss = [x for x in statuses if x.get("context") == ctx] if app is None else []
+        matched.update(id(x) for x in rs + ss)
+        states = [(_run_state(r), r.get("conclusion") or r.get("status")) for r in rs]
+        states += [("red" if x.get("state") in ("failure", "error") else "ok" if x.get("state") == "success"
+                    else "pending", x.get("state")) for x in ss]
+        if any(s == "red" for s, _ in states):
+            red.append(f"{ctx} ({', '.join(sorted({w for s, w in states if s == 'red'}))})")
+        elif not states:
+            pending.append(f"{ctx} not reported yet")
+        elif any(s == "pending" for s, _ in states):
+            pending.append(f"{ctx} ({', '.join(sorted({str(w) for s, w in states if s == 'pending'}))})")
+    opt_red, opt_open = set(), set()
+    for x in runs:
+        if id(x) not in matched:
+            st = _run_state(x)
+            if st == "red":
+                opt_red.add(f"{x.get('name')} ({x.get('conclusion')})")
+            elif st == "pending":
+                opt_open.add(f"{x.get('name')} ({x.get('conclusion') or x.get('status')})")
+    for x in statuses:
+        if id(x) not in matched and x.get("state") in ("failure", "error"):
+            opt_red.add(f"{x.get('context')} ({x.get('state')})")
+    if opt_red:
+        tell(f"optional checks failed (not required, do not block): {', '.join(sorted(opt_red))}")
+    if red:
+        say(f"required check failed: {'; '.join(red)}")
+        return "red"
+    if pending:
+        CI_WHY = f"required: {'; '.join(pending)}"
+        return "pending"
+    if opt_open:
+        tell(f"optional checks not finished (not waited for): {', '.join(sorted(opt_open))}")
+    return "green"
+
+
 def ci_state(slug, sha, no_pr_ci=False, base_sha=None, base_ref=None):
     """green / red / pending from check runs, check suites (all pages) and the combined legacy status.
-    Pending whenever a list is unreadable, incomplete (count != total_count) or empty. no_pr_ci: zero runs
+    With required status checks on the base branch (required_checks: branch protection, rulesets) only they
+    count: each must be reported and pass; other checks never block, a failed one is named. Check suites
+    are then not read: a required check's run is waited for by name, whichever suite it comes in.
+    Without them (none set, or unreadable) every check counts:
+    pending whenever a list is unreadable, incomplete (count != total_count) or empty. no_pr_ci: zero runs
     (with nothing else pending) is green if no workflow can trigger on a pull request, "unsafe" if one can or
     a workflow file cannot be read."""
+    global CI_WHY
+    CI_WHY = ""
     base = f"repos/{slug}/commits/{sha}"
+    required, source = required_checks(slug, base_ref) if base_ref else (None, "base branch unknown")
+    if required:
+        tell(f"required checks on {base_ref} ({source}): {', '.join(c for c, _ in required)}")
+        runs = pages(f"{base}/check-runs?filter=latest", "check_runs")
+        st = api(f"{base}/status?per_page=100")
+        try:
+            if runs is None or st.rc:
+                return "pending"
+            runs, rtotal = runs
+            status = json.loads(st.body)
+            statuses = status.get("statuses") or []
+            if (rtotal is not None and rtotal != len(runs)) or (status.get("total_count") or 0) > len(statuses):
+                CI_WHY = "check list incomplete"
+                return "pending"
+            verdict = _required_state(runs, statuses, required)
+        except (ValueError, KeyError, TypeError, AttributeError):
+            return "pending"
+        if verdict:
+            return verdict
+        source = "a required check bound to an app is reported only as a legacy status"
+    tell(f"required checks of {base_ref or 'the base branch'}: {source} -> every check counts")
     runs = pages(f"{base}/check-runs?filter=latest", "check_runs")
     suites = pages(f"{base}/check-suites", "check_suites")
     st = api(f"{base}/status")
@@ -913,7 +1077,7 @@ def run(a, slug):
             say("CI red")
             return 4
         if s != "green":
-            waiting(f"CI {s} on {sha[:7]}")
+            waiting(f"CI {s} on {sha[:7]}" + (f" ({CI_WHY})" if CI_WHY else ""))
             if expired("CI not green"):
                 return 5
             time.sleep(a.poll)
@@ -991,6 +1155,13 @@ def run(a, slug):
         if r.status == 405 and REFUSED_METHOD.search(r.body) and len(methods) > 1:
             say(f"merge method {methods[0]} not allowed here -> {methods[1]}")
             methods = methods[1:]
+            continue
+        if r.status == 405 and re.search(r"status check", r.body, re.I) and now[1] not in DISTRUST:
+            DISTRUST.add(now[1])  # the rules showed less than GitHub enforces: from now on every check counts
+            say(f"merge refused for a status check ({r.body.strip()[:160]}) -> waiting for every check")
+            if expired("CI not green"):
+                return 5
+            time.sleep(a.poll)
             continue
         if r.status == 405 and re.search(r"out of date|not up to date", r.body, re.I):
             say("merge refused: branch out of date -> updating the branch, then waiting for CI again")

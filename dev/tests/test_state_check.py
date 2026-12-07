@@ -487,7 +487,7 @@ class StateCheckTests(unittest.TestCase):
         for part in ("## Quality Gate — Phase 3: Login", "### Phase 3: Login", "- 1a2b3c4 — Phase 3 Login: in_progress"):
             self.assertIn(part, phase)
         gate = (self.root / "docs/gates/phase-1.md").read_text()
-        self.assertIn("### Gate summary — Phase 1: Database", gate)
+        self.assertIn("## Gate summary — Phase 1: Database\n- Tier: small", gate)  # heading normalized
         self.assertIn("- 9f8e7d6 — Phase 1 Database: success", gate)
         arch = (self.root / "docs/roadmap-archive/state-2026-10-07.md").read_text()
         for part in ("## Current Position", "## Progress", "## Session Continuity", "Stopped at Step B."):
@@ -690,6 +690,153 @@ class StateCheckTests(unittest.TestCase):
         for p, before in files.items():
             self.assertEqual((self.root / p).read_text(), before, p)
         self.assertEqual((self.root / "STATE.md").read_text(), state)
+
+    # Old projects started their phase numbers again in every milestone (`Phase 4 (M2)`, `Phase 4 (M3)`),
+    # wrote `Gate-Summary` and German section names.
+    RESTART = ("# Stand\n\n## Gate-Summary — Phase 4 (M3): Audit-Ansicht\n- Tier: large\n- M3 vier\n\n"
+               "## Gate-Summary — Phase 2.1 (M3): Datenquelle\n- M3 zwei-eins\n\n## Blocker & Risiken\nKeine.\n\n"
+               "## Gate-Summary — Phase 4 (M2): eye_office (+ 4a Hebung)\n- M2 vier\n\n"
+               "### Unterabschnitt\n- gehört zu M2 vier\n")
+
+    def moved_to(self, out, head, target):
+        return any(l.startswith(f"{p}: '{head}' → {target} (") for l in out for p in ("moved", "would move"))
+
+    def test_migrate_recurring_phase_number_gets_one_gate_file_per_milestone(self):
+        (self.root / "STATE.md").write_text(self.RESTART)
+        rc, out = self.migrate()
+        self.assertEqual(rc, 0)
+        gates = self.root / "docs/gates"
+        self.assertFalse((gates / "phase-4.md").exists(), out)
+        m3, m2 = (gates / "phase-4-m3.md").read_text(), (gates / "phase-4-m2.md").read_text()
+        self.assertIn("- M3 vier", m3)
+        self.assertNotIn("M2 vier", m3)
+        for part in ("- M2 vier", "### Unterabschnitt", "- gehört zu M2 vier"):
+            self.assertIn(part, m2)
+        self.assertNotIn("M3 vier", m2)
+        # a number that occurs once keeps the plain name
+        self.assertIn("- M3 zwei-eins", (gates / "phase-2.1.md").read_text())
+        self.assertTrue(self.moved_to(out, "## Gate-Summary — Phase 4 (M2): eye_office (+ 4a Hebung)",
+                                      "docs/gates/phase-4-m2.md"), out)
+        self.assertEqual((self.root / "STATE.md").read_text(), "# Stand\n\n## Blocker & Risiken\nKeine.\n")
+        # a rerun (STATE.md conflict, old STATE.md taken) picks the same files and adds nothing twice
+        files = {p: p.read_text() for p in gates.iterdir()}
+        (self.root / "STATE.md").write_text(self.RESTART)
+        self.migrate()
+        self.assertEqual({p: p.read_text() for p in gates.iterdir()}, files)
+        self.assertEqual((self.root / "STATE.md").read_text(), "# Stand\n\n## Blocker & Risiken\nKeine.\n")
+
+    def test_migrate_gate_heading_is_normalized_and_keeps_its_details(self):
+        (self.root / "STATE.md").write_text(
+            self.RESTART + "\n## Context\n\n### Gate-Summary — Phase 15: Solar + Farbe\n- Tier: small\n\n"
+            "## Ältere\n\n#### Gate-Summary (Re-Gate) — Phase 16: Export\n- Tier: small\n")
+        self.migrate()
+        gates = self.root / "docs/gates"
+        self.assertEqual((gates / "phase-15.md").read_text(),
+                         "## Gate summary — Phase 15: Solar + Farbe\n- Tier: small\n")
+        self.assertTrue((gates / "phase-4-m2.md").read_text().startswith(
+            "## Gate summary — Phase 4 (M2): eye_office (+ 4a Hebung)\n- M2 vier\n"))
+        self.assertTrue((gates / "phase-4-m3.md").read_text().startswith(
+            "## Gate summary — Phase 4 (M3): Audit-Ansicht\n"))
+        # text between "Gate-Summary" and "Phase" is kept: the old heading follows verbatim
+        self.assertEqual((gates / "phase-16.md").read_text(),
+                         "## Gate summary — Phase 16: Export\nOld heading: Gate-Summary (Re-Gate) — Phase 16: Export\n"
+                         "- Tier: small\n")
+        # an already standard heading stays as it is
+        (self.root / "STATE.md").write_text("# State\n\n## Gate summary — Phase 1: Database\n- Tier: small\n")
+        self.migrate()
+        self.assertIn("## Gate summary — Phase 1: Database\n- Tier: small",
+                      (gates / "phase-1.md").read_text())
+
+    def test_migrate_untagged_recurring_gate_summaries_are_named(self):
+        (self.root / "STATE.md").write_text(
+            "# State\n\n## Gate-Summary — Phase 4: Erste\n- a\n\n## Gate-Summary — Phase 4: Zweite\n- b\n\n"
+            "## Gate-Summary — Phase 4 (M2): Dritte\n- c\n")
+        rc, out = self.migrate()
+        gates = self.root / "docs/gates"
+        plain = (gates / "phase-4.md").read_text()
+        self.assertIn("- a", plain)
+        self.assertIn("- b", plain)
+        self.assertNotIn("- c", plain)
+        self.assertIn("- c", (gates / "phase-4-m2.md").read_text())
+        self.assertIn("note: 2 gate summaries of Phase 4 name no milestone → both in docs/gates/phase-4.md; "
+                      "check whether they belong to different milestones", out)
+
+    def test_migrate_never_appends_silently_to_an_existing_gate_file(self):
+        gates = self.root / "docs/gates"
+        gates.mkdir(parents=True)
+        (gates / "phase-4.md").write_text("## Gate summary — Phase 4: Neu\n- current milestone\n")
+        (gates / "phase-5.md").write_text("## Gate summary — Phase 5: Neu\n- current milestone\n")
+        (self.root / "STATE.md").write_text(
+            "# State\n\n## Gate-Summary — Phase 4 (M2): Alt\n- old m2\n\n## Gate-Summary — Phase 5: Alt\n- old\n")
+        rc, out = self.migrate(dry_run=True)
+        self.assertTrue(self.moved_to(out, "## Gate-Summary — Phase 4 (M2): Alt", "docs/gates/phase-4-m2.md"), out)
+        five = [l for l in out if "Phase 5: Alt" in l]
+        self.assertEqual(len(five), 1, out)
+        self.assertTrue(five[0].startswith("would move: '## Gate-Summary — Phase 5: Alt' → docs/gates/phase-5.md (")
+                        and five[0].endswith("words; appended to the existing file)"), five)
+        self.migrate()
+        self.assertEqual((gates / "phase-4.md").read_text(), "## Gate summary — Phase 4: Neu\n- current milestone\n")
+        self.assertIn("- old m2", (gates / "phase-4-m2.md").read_text())
+        five = (gates / "phase-5.md").read_text()
+        self.assertTrue(five.startswith("## Gate summary — Phase 5: Neu\n- current milestone\n"), five)
+        self.assertIn("## Gate summary — Phase 5: Alt\n- old", five)
+
+    def test_migrate_archives_german_section_names(self):
+        (self.root / "STATE.md").write_text(
+            "# Stand\n\n## Aktuelle Position\nPhase 3.\n\n## Fortschritt\n- 1 von 4\n\n## Kernziel\nBleibt.\n\n"
+            "## Fortschrittsbericht\nBleibt auch.\n\n## Aktuelle Positionierung\nBleibt.\n\n"
+            "## Session-Kontinuität\nZuletzt: Schritt B.\n\n## Sitzungs-Kontinuität\nAlt.\n\n"
+            "## Sitzungskontinuität\nNoch älter.\n")
+        rc, out = self.migrate()
+        arch = (self.root / "docs/roadmap-archive/state-2026-10-07.md").read_text()
+        for part in ("## Aktuelle Position\nPhase 3.", "## Fortschritt\n- 1 von 4", "## Session-Kontinuität\nZuletzt",
+                     "## Sitzungs-Kontinuität\nAlt.", "## Sitzungskontinuität\nNoch älter."):
+            self.assertIn(part, arch)
+        self.assertEqual((self.root / "STATE.md").read_text(),
+                         "# Stand\n\n## Kernziel\nBleibt.\n\n## Fortschrittsbericht\nBleibt auch.\n\n"
+                         "## Aktuelle Positionierung\nBleibt.\n")
+
+    def test_migrate_parts_of_a_reused_phase_number_follow_their_milestone_or_stay(self):
+        # ROADMAP lists Phase 3 twice (numbers restarted); the old M1 record must not reach the live .dev/phase-3.md
+        self.write(claim3="@claim:main@2026-10-06", roadmap=ROADMAP.replace(
+            "- [—] Phase 2 — Old idea @type:ui", "- [—] Phase 2 — Old idea @type:ui\n- [x] Phase 3 — Old login"))
+        (self.root / "STATE.md").write_text(
+            "# State\n\n## Gate-Summary — Phase 1 (M 1): A\n- a\n\n## Gate-Summary — Phase 1 (Meilenstein 2): B\n- b\n\n"
+            "## Quality Gate — Phase 1 (M1): A\n- [x] qa\n\n## Quality Gate — Phase 1 (M2): B\n- [x] qb\n\n"
+            "## Quality Gate — Phase 1: ohne\n- [x] q0\n\n## Quality Gate — Phase 3 (M1): Old login\n- [x] q3\n\n"
+            "## CI\n- 1a2b3c4 — Phase 3 Login: success\n")
+        before = (self.root / ".dev/phase-3.md").read_text()
+        rc, out = self.migrate()
+        gates = self.root / "docs/gates"
+        m1, m2 = (gates / "phase-1-m1.md").read_text(), (gates / "phase-1-m2.md").read_text()
+        self.assertIn("- a", m1)
+        self.assertIn("- [x] qa", m1)
+        self.assertIn("- b", m2)
+        self.assertIn("- [x] qb", m2)
+        self.assertFalse((gates / "phase-1.md").exists())
+        self.assertEqual((self.root / ".dev/phase-3.md").read_text(), before)
+        state = (self.root / "STATE.md").read_text()
+        for part in ("## Quality Gate — Phase 1: ohne", "## Quality Gate — Phase 3 (M1): Old login",
+                     "- 1a2b3c4 — Phase 3 Login: success"):
+            self.assertIn(part, state)
+            self.assertIn(f"kept: '{part}' (phase number used in several milestones — move it by hand)", out)
+
+    def test_migrate_part_naming_an_archived_milestone_stays(self):
+        # ROADMAP lists Phase 3 once (Milestone 2, claimed here); M1's Phase 3 was archived long ago
+        (self.root / "STATE.md").write_text("# State\n\n## Quality Gate — Phase 3 (M1): Old three\n- [x] old\n\n"
+                                            "## Quality Gate — Phase 3 (M2): Login\n- [ ] now\n")
+        before = (self.root / ".dev/phase-3.md").read_text()
+        rc, out = self.migrate()
+        phase = (self.root / ".dev/phase-3.md").read_text()
+        self.assertNotIn("- [x] old", phase)
+        self.assertIn("- [ ] now", phase)
+        self.assertIn("kept: '## Quality Gate — Phase 3 (M1): Old three' (phase number used in several milestones "
+                      "— move it by hand)", out)
+        self.assertIn("- [x] old", (self.root / "STATE.md").read_text())
+
+    def test_german_session_continuity_counts_as_handoff(self):
+        (self.root / "STATE.md").write_text("# Stand\n" + "x\n" * 90 + "## Session-Kontinuität\nWeiter mit Phase 3.\n")
+        self.assertIn("handoff: '## Session-Kontinuität' at line 92 — move it into the first 80 lines", self.check())
 
     def test_cli_migrate_dry_run(self):
         (self.root / "STATE.md").write_text(self.LEGACY)
