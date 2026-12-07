@@ -353,7 +353,7 @@ def cmd_sweep(a):
     """Processes Codex left: scratch dir in args or env, Codex's process group or (if its own)
     session, new since the run with cwd in the worktree, and their descendants. Ancestors of this
     sweep, the sweep's own ps/lsof and processes that existed before are spared (except by a
-    scratch match). TERM, then KILL; up to 3 passes until a scan finds nothing new."""
+    scratch match). STOP until a scan finds nothing new, then KILL; up to 3 rounds."""
     before = set(open(a.before).read().split())
     me, my_sid = str(os.getpid()), str(os.getsid(0))
 
@@ -380,19 +380,32 @@ def cmd_sweep(a):
                     grew = True
         return hits
 
+    def send(pids, sig):
+        for p in pids if not a.dry_run else ():
+            try:
+                os.kill(int(p), sig)
+            except OSError:
+                pass
+
+    # Freeze first, kill after: a hit that forks between the scan and the signal would leave an
+    # orphan the next scan cannot link to it (new session, no scratch, cwd elsewhere). A stopped
+    # process cannot fork, and a child forked before the stop still has the stopped parent as ppid,
+    # so scans repeat until they find nothing new; then everything frozen gets SIGKILL.
     killed = set()
     for _ in range(3):
-        hits = targets(table()) - {"1"}
-        if not hits:
+        frozen = set()
+        for _ in range(20):
+            hits = targets(table()) - {"1"} - frozen
+            if not hits:
+                break
+            send(hits, signal.SIGSTOP)
+            frozen |= hits
+        if not frozen:
             break
-        killed |= hits
-        for sig, wait in ((signal.SIGTERM, 1.0), (signal.SIGKILL, 0.3)):
-            for p in hits if not a.dry_run else ():
-                try:
-                    os.kill(int(p), sig)
-                except OSError:
-                    pass
-            time.sleep(wait)
+        killed |= frozen
+        send(frozen, signal.SIGKILL)
+        send(frozen, signal.SIGCONT)
+        time.sleep(0.3)
     left = sorted(targets(table()) - {"1"})
     print(len(killed), " ".join(left))
     return 0

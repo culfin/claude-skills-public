@@ -118,7 +118,23 @@ class CodexFailuresTests(unittest.TestCase):
         self.assertEqual(cf.reason_class("deny-check timeout after 60 s"), "timeout")
         self.assertEqual(cf.reason_class("unknown codex model x"), "model")
         self.assertEqual(cf.reason_class("permission profile not enforced"), "sandbox")
-        self.assertEqual(cf.reason_class("codex exit 1"), "other: codex exit N")
+        # Paket K: every exit-3 reason of codex-review.sh lands in a class that says what to fix.
+        for reason, cls in (("codex exit 1: ERROR: stream disconnected", "codex error"),
+                            ("quota (Try again at 1:11 PM)", "quota"),
+                            ("write-rule-not-enforced", "sandbox"), ("write check failed: x", "sandbox"),
+                            ("deny-check inconclusive: I will not", "sandbox"),
+                            ('codex could not check ("sandbox denied access"): The sandbox denied access to /t',
+                             "unreadable"),
+                            ("codex could not check: requirement /x/req.md unreadable", "unreadable"),
+                            ("codex could not check: the diff is empty", "blocked"),
+                            ('codex could not check ("tool attempts timed out"): x', "timeout"),
+                            ("answer is not JSON: Sorry", "answer"), ("empty answer (codex: x)", "answer"),
+                            ("codex read no files", "answer"), ("finding outside checkout: /etc/x", "answer"),
+                            ("clone of the repository failed: fatal: x", "setup"),
+                            ("input unreadable: /x", "setup"), ("codex not found (codex)", "setup"),
+                            ("codex committed", "other: codex committed")):
+            with self.subTest(reason):
+                self.assertEqual(cf.reason_class(reason), cls)
 
 
 if __name__ == "__main__":

@@ -62,10 +62,10 @@
 #   (0700); a marker counts only in a dir owned by the user and not group- or world-writable.
 # - After the run every git command uses the recorded git dir and work tree, no system or global
 #   config, `core.hooksPath=/dev/null` and an empty `core.fsmonitor`: nothing Codex wrote runs.
-# - Codex may leave processes behind (setsid, nohup). After it exits, a sweep sends TERM, then
-#   KILL, to processes carrying the scratch dir in environment or arguments, in Codex's process
-#   group or (if not ours) session, new ones with cwd in the worktree, and their descendants; up
-#   to 3 passes; survivors = exit 3. Limit: no cgroups or namespaces (macOS has none), so a
+# - Codex may leave processes behind (setsid, nohup). After it exits, a sweep stops (SIGSTOP,
+#   so none can fork away between scan and signal), then kills, processes carrying the scratch dir
+#   in environment or arguments, in Codex's process group or (if not ours) session, new ones with
+#   cwd in the worktree, and their descendants; up to 3 rounds; survivors = exit 3. Limit: no cgroups or namespaces (macOS has none), so a
 #   process that leaves the group, drops the scratch dir and its cwd escapes.
 # - Deletions go through codex-build-util.py: NUL-separated paths, no newline, tab or `..`,
 #   strictly inside the worktree, no symlinked parent; a symlink is removed, never its target.

@@ -46,6 +46,22 @@ if args[:2] == ["debug", "models"]:
         {"slug": "gpt-old", "supported_reasoning_levels": levels[:2],
          "upgrade": {"model": "gpt-6.2-sol", "retirement_at": "2026-12-23T20:00:00Z"}}]}))
     sys.exit(0)
+if args[:1] == ["sandbox"]:
+    # `codex sandbox -c … -- /bin/sh -c '…' sh <file>…`: writes each file only under a "write" entry.
+    mode = os.environ.get("STUB_SANDBOX", "enforce")
+    with open(os.environ["STUB_LOG"], "a") as fh:
+        fh.write(json.dumps({"kind": "sandbox", "argv": args}) + "\n")
+    if mode == "fail":
+        print("ERROR: sandbox unavailable", file=sys.stderr)
+        sys.exit(1)
+    import tomllib
+    perm = [a for a in args if a.startswith("permissions.dev-review.filesystem=")][0]
+    table = tomllib.loads("x = " + perm.split("=", 1)[1])["x"]
+    writable = [k for k, v in table.items() if v == "write"]
+    for f in args[args.index("sh", args.index("--") + 3) + 1:]:
+        if mode == "leak" or any(f.startswith(w + "/") for w in writable):
+            open(f, "w").write("w\n")
+    sys.exit(0)
 prompt = args[-1]
 kind = "check" if "deny-check" in prompt else "review"
 mode = os.environ.get("STUB_CHECK_MODE" if kind == "check" else "STUB_MODE", "valid")
@@ -54,6 +70,11 @@ rec = {"kind": kind, "argv": args, "cwd": cwd, "env_in_cwd": os.path.exists(os.p
        "files": sorted(os.listdir(cwd)), "pid": os.getpid(),
        "head": subprocess.run(["git", "rev-parse", "HEAD"], capture_output=True, text=True).stdout.strip(),
        "prompt": args[-1],
+       "tree": sorted(os.path.relpath(os.path.join(d, f), cwd) for d, ds, fs in os.walk(cwd)
+                      if ".git" not in os.path.relpath(d, cwd).split(os.sep) for f in fs),
+       "copies": {os.path.relpath(os.path.join(d, f), os.path.join(cwd, "..", "files")):
+                  open(os.path.join(d, f)).read() for d, ds, fs in os.walk(os.path.join(cwd, "..", "files"))
+                  for f in fs},
        "analyzers": sorted(os.listdir(os.path.join(cwd, "..", "analyzers")))
                     if os.path.isdir(os.path.join(cwd, "..", "analyzers")) else []}
 with open(os.environ["STUB_LOG"], "a") as fh:
@@ -63,6 +84,9 @@ if mode == "sleep":
     time.sleep(float(os.environ.get("STUB_SLEEP", "30")))
 if mode == "quota":
     print("ERROR: You've hit your usage limit. Try again later.", file=sys.stderr)
+    sys.exit(1)
+if mode == "quota-at":
+    print("ERROR: You've hit your usage limit. Upgrade to Plus. Try again at 1:11 PM.", file=sys.stderr)
     sys.exit(1)
 if mode == "fail":
     print("ERROR: something broke", file=sys.stderr)
@@ -200,8 +224,15 @@ class CodexReviewTests(unittest.TestCase):
             self.assertIn(f'"{self.root}"="deny"', perm)      # the working directory itself
             for sub in (".ssh", ".aws", ".config", ".codex", ".gnupg", "Library/Keychains"):
                 self.assertIn(f'"{home}/{sub}"="deny"', perm)
-            self.assertNotIn("write", perm)
-            self.assertIn('shell_environment_policy.set={GIT_CONFIG_GLOBAL="/dev/null"}', overrides)
+            table = tomllib.loads("x = " + perm.split("=", 1)[1])["x"]
+            writes = [k for k, v in table.items() if v == "write"]
+            self.assertEqual(len(writes), 1, writes)            # only Codex's own scratch dir
+            self.assertTrue(writes[0].endswith("/scratch"), writes)
+            self.assertIn("permissions.dev-review.network.enabled=false", overrides)
+            env = [o for o in overrides if o.startswith("shell_environment_policy.set=")]
+            self.assertEqual(len(env), 1, overrides)
+            env = tomllib.loads("x = " + env[0].split("=", 1)[1])["x"]
+            self.assertEqual((env["TMPDIR"], env["GIT_CONFIG_GLOBAL"]), (writes[0], "/dev/null"))
             # --sandbox would switch Codex back to the legacy sandbox and drop the deny rule
             self.assertFalse({"-s", "--sandbox"} & set(argv), argv)
             self.assertNotIn("--dangerously-bypass-approvals-and-sandbox", argv)
@@ -267,13 +298,16 @@ class CodexReviewTests(unittest.TestCase):
         self.assertIn(f"{work}/analyzers/CONTRACT.md", call["prompt"])
         self.assertIn(f"{work}/analyzers/diff-review.md", call["prompt"])
         self.assertNotIn(f"{dev}/analyzers/", call["prompt"])
-        self.assertEqual(call["analyzers"], ["CONTRACT.md", "diff-review.md"])   # only what is named
+        self.assertIn("1/gate.md", call["copies"])           # named outside the analyzers: a copy, no grant
+        # Every analyzer comes along: a prompt naming one only relatively ("analyzers/bugs.md") still finds it.
+        self.assertEqual(call["analyzers"], sorted(p.name for p in (dev / "analyzers").glob("*.md")))
+        self.assertIn(f"Analyzer files (CONTRACT.md and the others): {work}/analyzers/", call["prompt"])
 
     # Capability check: the deny rule must demonstrably work with this binary before any review
     def test_deny_check_fails_closed(self):
         for mode, reason in (("leak", "fallback: deny-rule-not-enforced"),
-                             ("refuse", "fallback: deny-check inconclusive"),
-                             ("fail", "fallback: deny-check failed (codex exit 1)")):
+                             ("refuse", "fallback: deny-check inconclusive: I will not do that."),
+                             ("fail", "fallback: deny-check failed (codex exit 1): ERROR: something broke")):
             with self.subTest(mode):
                 rc, out, err = self.run_review(STUB_CHECK_MODE=mode)
                 self.assertEqual((rc, out.strip()), (3, reason), err)
@@ -364,7 +398,8 @@ class CodexReviewTests(unittest.TestCase):
         markers = list(self.tmpdir.glob("dev-codex-*.off"))
         self.assertEqual(len(markers), 1)
         rc, out, _ = self.run_review(mode="valid")
-        self.assertEqual((rc, out.strip()), (3, "fallback: quota"))
+        self.assertEqual(rc, 3)
+        self.assertRegex(out.strip(), r"^fallback: quota \(codex reported it at \d\d:\d\d; no call for an hour\)$")
         self.assertEqual(len(self.calls()), 1)          # second call never reached Codex
         old = time.time() - 2 * 3600
         os.utime(markers[0], (old, old))                # marker older than 1 h no longer counts
@@ -375,7 +410,7 @@ class CodexReviewTests(unittest.TestCase):
     def test_quota_words_in_tool_output_set_no_marker(self):
         # Codex echoes tool output into its log; only its own ERROR line may set the marker.
         rc, out, _ = self.run_review(mode="fail-ratelimit-text")
-        self.assertEqual((rc, out.strip()), (3, "fallback: codex exit 1"))
+        self.assertEqual((rc, out.strip()), (3, "fallback: codex exit 1: ERROR: stream disconnected"))
         self.assertEqual(list(self.tmpdir.glob("dev-codex-*.off")), [])
 
     # Review Focus 3: parallel reviews use their own checkout and output file
@@ -445,7 +480,7 @@ class CodexReviewTests(unittest.TestCase):
         self.assertIn('model_reasoning_effort="high"', argv)
         self.assertIn("codex: gpt-6.2-sol high", err.splitlines())
         # The deny check runs with the same model.
-        self.assertTrue(all("-m" in c["argv"] for c in self.all_calls()))
+        self.assertTrue(all("-m" in c["argv"] for c in self.all_calls() if c["kind"] != "sandbox"))
 
     def test_model_and_effort_overridable(self):
         rc, out, err = self.run_review(DEV_CODEX_EFFORT="medium", DEV_CODEX_MODEL="gpt-old")
@@ -550,6 +585,110 @@ class CodexReviewTests(unittest.TestCase):
         self.assertEqual(rc, 3)
         self.assertTrue(out.startswith("fallback: codex not found"), out)
         self.assert_clean()
+
+    # Sandbox read failures (Paket K): the prompt names paths Codex cannot read. Each becomes readable.
+    def test_paths_named_in_prompt_become_readable(self):
+        base = self.root.parent
+        (self.root / ".dev").mkdir()
+        (self.root / ".dev" / "phase-3.md").write_text("C1: add returns the sum\n")     # uncommitted
+        (self.root / "docs" / "quality").mkdir(parents=True)
+        (self.root / "docs" / "quality" / "register.md").write_text("Q1 open\n")        # untracked dir
+        (self.root / "calc.py").write_text("def add(a, b):\n    return 0\n")            # modified, tracked
+        brief = base / "outside" / "brief.md"
+        brief.parent.mkdir()
+        brief.write_text("brief body\n")
+        (base / "outside" / ".env").write_text("SECRET=never\n")
+        big = base / "outside" / "big.log"
+        big.write_bytes(b"x" * 2_100_000)
+        self.prompt.write_text(
+            f"Fix diff: {self.input}\nRequirement: {self.root}/.dev/phase-3.md\n"
+            f"Register: docs/quality/ and the code {self.root}/calc.py.\nBrief: {brief}. Log: {big}\n"
+            f"Never: {base}/outside/.env and ~/.ssh/id_ed25519\n")
+        rc, out, err = self.run_review()
+        self.assertEqual(rc, 0, out + err)
+        call, = self.calls()
+        cwd, prompt = call["cwd"], call["prompt"]
+        work = str(Path(cwd).parent)
+        self.assertIn(f"Fix diff: {work}/input-1-phase.diff", prompt)          # the --input copy
+        self.assertIn(f"Requirement: {cwd}/.dev/phase-3.md", prompt)
+        self.assertIn(".dev/phase-3.md", call["tree"])
+        self.assertIn("docs/quality/register.md", call["tree"])
+        self.assertIn(f"the code {cwd}/calc.py.", prompt)                       # the reviewed commit's file
+        self.assertNotIn("return 0", (Path(cwd) / "calc.py").read_text() if Path(cwd).exists() else "")
+        self.assertIn(f"Brief: {work}/files/1/brief.md.", prompt)
+        self.assertEqual(call["copies"].get("1/brief.md"), "brief body\n")
+        self.assertIn(f"Log: {big}", prompt)                                    # too large: left, named
+        self.assertIn("not available here", prompt)
+        self.assertIn(f"{big} (too large)", prompt)
+        self.assertIn(f"{base}/outside/.env (may not go to Codex)", prompt)
+        self.assertNotIn("SECRET=never", json.dumps(call))
+        self.assertNotIn(".env", " ".join(call["copies"]))
+        self.assertIn("Not committed at the reviewed commit, copied into the checkout", prompt)
+        self.assert_clean()
+
+    def test_write_rule_checked_without_the_model(self):
+        rc, out, err = self.run_review(STUB_SANDBOX="leak")
+        self.assertEqual((rc, out.strip()), (3, "fallback: write-rule-not-enforced"), err)
+        rc, out, err = self.run_review(STUB_SANDBOX="fail")
+        self.assertEqual((rc, out.strip()), (3, "fallback: write check failed: ERROR: sandbox unavailable"), err)
+        self.assertEqual(self.calls(), [])
+        rc, out, err = self.run_review()
+        self.assertEqual(rc, 0, out + err)
+        sandbox = [c for c in self.all_calls() if c["kind"] == "sandbox"]
+        self.assertEqual(len(sandbox), 3)
+        self.assertNotIn("--sandbox", sandbox[-1]["argv"])
+        self.assert_clean()
+
+    def test_toolchains_in_home_readable_without_secrets(self):
+        other = tempfile.TemporaryDirectory()
+        self.addCleanup(other.cleanup)
+        home = Path(other.name) / "home"        # not below the stub's dir (that would be unsafe-codex-location)
+        tools = {"node": home / ".local/lib/nodejs/node-v1/bin", "cargo": home / ".cargo/bin",
+                 "deno": home / ".config/deno/bin", "uv": self.root / "tools/bin", "go": home / "bin"}
+        for name, d in tools.items():
+            d.mkdir(parents=True)
+            (d / name).write_text("#!/bin/sh\n")
+            (d / name).chmod(0o755)
+        path = ":".join(str(d) for d in tools.values()) + ":" + os.environ["PATH"]
+        rc, out, err = self.run_review(HOME=str(home), PATH=path, DEV_CODEX_TOOLS="node cargo deno uv go")
+        self.assertEqual(rc, 0, out + err)
+        perm = [a for a in self.calls()[0]["argv"] if a.startswith("permissions.dev-review.filesystem=")][0]
+        table = tomllib.loads("x = " + perm.split("=", 1)[1])["x"]
+        home = home.resolve()
+        self.assertEqual(table.get(str(home / ".local/lib/nodejs/node-v1")), "read")   # the install dir
+        self.assertEqual(table.get(str(home / ".cargo/bin")), "read")                  # bin only: ~/.cargo has credentials
+        self.assertNotIn(str(home / ".cargo"), table)
+        self.assertEqual(table.get(str(home / "bin")), "read")
+        self.assertNotIn(str(home), table)
+        self.assertEqual(table.get(str(home / ".config")), "deny")
+        self.assertFalse([k for k in table if k.startswith(str(home / ".config") + "/")])     # never under a deny
+        self.assertFalse([k for k, v in table.items() if v == "read" and k.startswith(str(self.root))])
+
+    def test_quota_reason_names_retry_time(self):
+        rc, out, _ = self.run_review(mode="quota-at")
+        self.assertEqual((rc, out.strip()), (3, "fallback: quota (Try again at 1:11 PM)"))
+        rc, out, _ = self.run_review()
+        self.assertEqual(rc, 3)
+        self.assertTrue(out.strip().endswith("no call for an hour): Try again at 1:11 PM"), out)
+
+    def test_every_fallback_names_a_concrete_reason(self):
+        # Paket K: "exit 3, could not check" without a reason could not be grouped or fixed.
+        cases = {
+            "not json": ("Sorry, I ran out of time before the JSON.", "answer is not JSON: Sorry, I ran out"),
+            "blocked": (json.dumps(dict(VALID, findings=[], blocked_reason="requirement /x/req.md unreadable")),
+                        "codex could not check: requirement /x/req.md unreadable"),
+            "hit sentence": (json.dumps(dict(VALID, findings=[], checked="Swept six probes over calc.py. "
+                                             "The sandbox denied access to /tmp/req.md; compared the rest")),
+                             'codex could not check ("sandbox denied access"): The sandbox denied access to /tmp/req.md'),
+        }
+        for name, (answer, reason) in cases.items():
+            with self.subTest(name):
+                rc, out, err = self.run_review(answer=answer)
+                self.assertEqual(rc, 3, out + err)
+                self.assertTrue(out.startswith("fallback: " + reason), out)
+        rc, out, err = self.run_review(answer="")
+        self.assertEqual(rc, 3)
+        self.assertEqual(out.strip(), "fallback: empty answer (codex: 12.345)")
 
 
 class SchemaTests(unittest.TestCase):

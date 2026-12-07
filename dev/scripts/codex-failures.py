@@ -8,8 +8,7 @@ record appends one JSON line (time, repo = the repository's git common dir, so e
 repository counts for it, kind, role, reason) and drops lines older than 8 days; it never fails
 its caller (exit 0 even when the log is unwritable). summary prints one line per reason class of
 the last --hours for that repository, most frequent first — `- 3× quota (diff 2, fix 1)` — or
-nothing; exit 0. Reason classes: quota (usage or rate limit), timeout, model (unknown model or
-effort, model check), sandbox (permission profile or deny check), other (the first words).
+nothing; exit 0. Reason classes: see reason_class(); other = the first words.
 The log: $DEV_CODEX_FAILLOG, else ${XDG_STATE_HOME:-~/.local/state}/dev-codex/failures.jsonl.
 """
 import argparse
@@ -64,16 +63,28 @@ def record(a):
     return 0
 
 
+CLASSES = (
+    ("quota", r"quota|usage limit|rate limit|too many requests|\b429\b"),
+    ("timeout", r"timeout|timed out"),
+    ("sandbox", r"rule-not-enforced|deny-check|write check|permission (?:profile|check)|unsafe-codex-location"),
+    ("model", r"codex model|reasoning effort|effort \S+ not supported|model check"),
+    ("unreadable", r"could not check.*(?:deni|block|sandbox|unreadable|not readable|could not (?:read|open|access)"
+                   r"|not available|permission)"),
+    ("blocked", r"could not check"),
+    ("answer", r"answer|read no files|finding outside checkout|result check"),
+    ("codex error", r"^codex exit \d+"),
+    ("setup", r"clone|checkout of|temporary directory|unreadable|codex not found"),
+)
+
+
 def reason_class(reason):
+    """quota, sandbox (profile or its checks), timeout, model, unreadable (Codex could not read what
+    the review needs), blocked (Codex names another reason), answer (missing, not JSON, schema,
+    outside the checkout), codex error (exit != 0), setup (clone, temp dir, inputs), else `other: …`."""
     r = reason.lower()
-    if re.search(r"quota|usage limit|rate limit|too many requests|\b429\b", r):
-        return "quota"
-    if "timeout" in r or "timed out" in r:
-        return "timeout"
-    if re.search(r"model|effort", r):
-        return "model"
-    if re.search(r"deny|permission|profile|sandbox|unsafe-codex-location", r):
-        return "sandbox"
+    for name, rx in CLASSES:
+        if re.search(rx, r):
+            return name
     return "other: " + " ".join(re.sub(r"[0-9a-f]{7,40}|\d+", "N", reason).split()[:4])
 
 
