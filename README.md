@@ -248,11 +248,13 @@ scenarios with fixtures are in `vibepolish/evals/`; `vibepolish/evals/run.sh` ru
 Local, no cost — run from the repository root:
 
 ```bash
-python3 -m unittest discover -s dev/hooks  -p 'test_*.py'   # stop hook
-python3 -m unittest discover -s dev/tests  -p 'test_*.py'   # evidence check, superpowers check
-python3 -m unittest discover -s deps/tests -p 'test_*.py'   # PR collection, branch config
+uv run --no-project --with pytest python -m pytest -q -p no:cacheprovider dev/hooks dev/tests deps/tests
 dev/tests/check-setup.sh                                     # your Claude Code installation
 ```
+
+The suite needs pytest (`dev/tests/test_stack_index.py` imports it); `uv run --with pytest` brings it without an
+install, or use `python3 -m pytest …` where pytest is installed. `python3 -m unittest discover` runs the other files
+but fails to load that one. A full run takes about 15 minutes, longer on a busy machine.
 
 With a model — each run starts sessions with the `claude` CLI and uses your plan or API credit:
 
