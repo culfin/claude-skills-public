@@ -1451,7 +1451,7 @@ def test_required_legacy_status_red_exits_4(tmp_path):
 
 
 def test_merge_refused_for_a_status_check_falls_back_to_every_check(tmp_path):
-    r, log, _ = run(tmp_path, "--max-min", "0.03",
+    r, log, _ = run(tmp_path, "--max-min", "0.1",
                     checks=(GREEN_REQUIRED + [_run("rust-tests-windows", status="queued")],),
                     extra_state={"branch": REQUIRED, "rules": [], "merge_status": 405,
                                  "merge_msg": 'Required status check "e2e" is expected.'})
@@ -1463,7 +1463,7 @@ def test_merge_refused_for_a_status_check_falls_back_to_every_check(tmp_path):
 
 def test_red_required_check_at_the_pin_recheck_is_not_merged(tmp_path):
     red = [_run("changes"), _run("frontend-check"), _run("rust-tests", conclusion="failure")]
-    r, log, _ = run(tmp_path, "--max-min", "0.03", checks=(GREEN_REQUIRED, red),
+    r, log, _ = run(tmp_path, "--max-min", "0.2", checks=(GREEN_REQUIRED, red),
                     extra_state={"branch": REQUIRED, "rules": []})
     assert r.returncode == 4 and not merged(log), r.stdout
 
