@@ -71,7 +71,8 @@ Project rules for `archive` and `align`, in ROADMAP.md's frontmatter (a block, n
 
 Kept phases (with their indented lines) stay under their milestone heading, below the `Done:` line;
 a milestone with only kept phases left is not touched again. The archive file of a milestone is the
-one its `Done:` line names; else `<prefix><slug>.md` — without `prefix:`, the prefix the existing
+one its `Done:` line names; else `<prefix><slug>.md`, the slug from the whole heading
+(`## Milestone 1: Catalog` → `milestone-1-catalog.md`) — without `prefix:`, the prefix the existing
 archive files share before their milestone slug (from `Done:` lines and `# <heading> — archived`
 first lines; mixed → none). After writing, `guards:` lists the repo's test files (git grep, test
 paths only) that mention ROADMAP.md, roadmap-archive or the prefix: run them before the commit.
