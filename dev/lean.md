@@ -1,12 +1,12 @@
 # Lean flow
 
-Read only when the ROADMAP.md frontmatter sets `defaults.flow: lean`. It adds to `SKILL.md`,
+Read only when the ROADMAP.md frontmatter sets `defaults.flow: lean` (the standard). It adds to `SKILL.md`,
 `commands.md` and `next.md`; everything not named here runs as usual.
 
 ```yaml
 defaults:
-  flow: lean        # opt-in for this file
-  builder: claude   # claude (default) | codex
+  flow: lean        # the standard (`roadmap-creation.md`)
+  builder: codex    # the standard; claude when missing
 ```
 
 `defaults.builder: codex|claude` builds a normal phase in 4c (missing or any other value → `claude`). Each phase's `@type:` and 4a decide first; sensitive wins over UI:

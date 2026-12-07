@@ -4,6 +4,7 @@
     state-check.py check [--root DIR] [--main REF] [--branch NAME]
     state-check.py archive "<milestone>" [--root DIR] [--dry-run]
     state-check.py migrate [--root DIR] [--branch NAME] [--dry-run]
+    state-check.py align [--root DIR] [--dry-run]
 
 `check` is read-only. It prints one line per finding and exits 1 if there is any, 0 if none,
 2 on a usage error (no ROADMAP.md). Findings:
@@ -12,6 +13,11 @@
   start reads both; one project measured 71 000 words in STATE.md and 120 000 in ROADMAP.md, read
   again on every turn. With STATE.md too large the three largest sections follow; with ROADMAP.md
   too large, every completed milestone is listed as `archivable:`.
+- `frontmatter:` ROADMAP.md's frontmatter is not the /dev standard — `defaults:` with
+  `second-opinion: codex`, `flow: lean`, `builder: codex` and no `gate:` (owner decision for every
+  project) — or still in an old layout: `phase-types:`/`skills:` at the top level, a phase type holding
+  a plain skill list instead of `{ pre: [], post: [] }`, `goal:`/`core_value:` (they belong in
+  STATE.md, `## Core Value`). `align` fixes all of it.
 - `handoff:` a Handoff (or Session Continuity) heading below line HANDOFF_TOP — a reader that shows
   the first lines of a file never reaches it (one project had it at line 1021).
 - `claimed:` a `[~]`/`[!]` phase claimed by another branch (`@claim:<branch>@<YYYY-MM-DD>`):
@@ -58,6 +64,21 @@ Phase files `.dev/phase-<N>.md` and gate files `docs/gates/phase-<N>.md` live ne
 <N> is the phase id verbatim from ROADMAP.md (3, 6a, 4.1), only `[0-9A-Za-z.]`. Line 1 of a phase
 file is `Branch: <branch>`.
 
+`align` brings one ROADMAP.md to the standard, as its own commit; it never changes a phase's state:
+- frontmatter: sets the three standard keys under `defaults:` (first, in that order; a key's own
+  comment stays), removes `gate:`, moves top-level `phase-types:` and `skills:` under `defaults:`,
+  turns a plain skill list of a phase type into its `post:` list, moves `goal:`/`core_value:` into
+  STATE.md `## Core Value`; every other key and comment stays as it is. Two blocks of the same kind
+  (top level and under `defaults:`) or an inline `defaults: {…}` → exit 2, merge by hand, rerun.
+- head: no heading or a bare `# Roadmap` becomes `# <project> — Roadmap` (with `project:`), and once
+  `docs/roadmap-archive/` exists, an `Archive:` line points there.
+- size: over ROADMAP_LIMIT words → `archive` for every completed milestone; still over → the
+  `[x]`/`[—]` phases of open milestones (each with its indented lines) move verbatim to the
+  milestone's archive file, a `Done: …` line in their place (a later `archive` merges it).
+Before anything is written every original line is checked: unchanged in ROADMAP.md or verbatim in
+the archive (only the old first heading and merged `Done:` lines may go); open phases must be
+unchanged. A miss → exit 2, nothing written. `--dry-run` prints the same and writes nothing.
+
 `migrate` moves the phase-owned parts of an old STATE.md out of it, one output line per move:
 `## Quality Gate — Phase N…`, `### Phase N…` under `## Phases` and `## Handoff — <branch>` (to the
 phase claimed `@claim:<branch>@…` in ROADMAP.md) go to `.dev/phase-<N>.md`; `Gate summary — Phase N`
@@ -77,12 +98,14 @@ and writes nothing.
 import argparse
 import datetime
 import re
+import shutil
 import subprocess
+import tempfile
 import sys
 from pathlib import Path
 
 STATE_LIMIT = 3000
-ROADMAP_LIMIT = 8000
+ROADMAP_LIMIT = 5000
 HANDOFF_TOP = 80
 STALE_DAYS = 7
 CLAIM_SCAN_DAYS = 14
@@ -343,6 +366,9 @@ def check(root, main=None, branch=None, today=None):
         if done:
             out.append(f"archivable: {len(done)} completed milestones, {sum(n for _, n in done)} words — "
                        + "; ".join(h for h, _ in done[:5]) + ("; …" if len(done) > 5 else ""))
+    issues = frontmatter_issues(rtext)
+    if issues:
+        out.append(f"frontmatter: not the /dev standard ({', '.join(issues)}) — run /dev init align")
     for n, line in enumerate(stext.splitlines(), 1):
         if HANDOFF.match(line) and n > HANDOFF_TOP:
             out.append(f"handoff: '{line.strip()}' at line {n} — move it into the first {HANDOFF_TOP} lines")
@@ -451,7 +477,8 @@ def archive(root, name, dry_run=False, today=None):
     root = Path(root)
     roadmap, state = root / "ROADMAP.md", root / "STATE.md"
     rtext = roadmap.read_text(encoding="utf-8")
-    hits = [m for m in milestones(rtext) if name.lower() in m[0].lower()]
+    ms = milestones(rtext)
+    hits = [m for m in ms if name.lower() == m[0].lower()] or [m for m in ms if name.lower() in m[0].lower()]
     if len(hits) != 1:
         print(f"archive: {len(hits)} milestones match '{name}' — give a unique part of the heading", file=sys.stderr)
         return 2
@@ -556,6 +583,406 @@ def migrate(root, dry_run=False, today=None, branch=None):
     return 0
 
 
+# --- frontmatter standard and `align` ---
+
+STANDARD = (("second-opinion", "codex"), ("flow", "lean"), ("builder", "codex"))
+KEY = re.compile(r"^(\s*)([^\s#:][^:]*?):(?:\s+(.*?))?\s*$")
+CORE_KEYS = ("goal", "core_value")
+
+
+def split_fm(text):
+    """(frontmatter lines or None, body text)."""
+    lines = text.split("\n")
+    if lines and lines[0].strip() == "---":
+        for i in range(1, len(lines)):
+            if lines[i].strip() == "---":
+                return lines[1:i], "\n".join(lines[i + 1:])
+    return None, text
+
+
+def _indent(line):
+    return len(line) - len(line.lstrip(" "))
+
+
+def _value(head):
+    """The scalar after `key:` without a trailing comment or quotes ('' for a block)."""
+    m = KEY.match(head)
+    v = (m.group(3) or "") if m else ""
+    if not v.startswith(("[", "{", "'", '"')):
+        v = v.split(" #")[0]
+    return v.strip().strip("'\"")
+
+
+def blocks(lines, indent):
+    """[{key, pre, head, body}] of the keys at `indent`; comments and blank lines right above a key
+    belong to it, deeper lines to the key above them. Trailing comments: an item with key None."""
+    items, pending, cur = [], [], None
+    for line in lines:
+        s = line.strip()
+        deeper = _indent(line) > indent
+        if not s or (s.startswith("#") and not deeper):
+            pending.append(line)
+            continue
+        if not deeper and not s.startswith("#"):
+            m = KEY.match(line)
+            cur = {"key": m.group(2).strip() if m else s, "pre": pending, "head": line, "body": []}
+            items.append(cur)
+            pending = []
+            continue
+        if cur is None:
+            pending.append(line)
+            continue
+        cur["body"] += pending + [line]
+        pending = []
+    if pending:
+        items.append({"key": None, "pre": pending, "head": None, "body": []})
+    return items
+
+
+def _lines(item):
+    return item["pre"] + ([item["head"]] if item["head"] is not None else []) + item["body"]
+
+
+def children(item):
+    body = item["body"] if item else []
+    ind = min((_indent(l) for l in body if l.strip() and not l.strip().startswith("#")), default=2)
+    return blocks(body, ind), ind
+
+
+def _plain_list(item):
+    v = _value(item["head"])
+    if v.startswith("["):
+        return True
+    first = next((l.strip() for l in item["body"] if l.strip() and not l.strip().startswith("#")), "")
+    return not v and first.startswith("- ")
+
+
+def _list_items(item):
+    """(items, comments) of a plain list, inline or as `- x` lines."""
+    head = KEY.match(item["head"]).group(3) or ""
+    comments = []
+    if head.startswith("["):
+        inner, _, rest = head[1:].partition("]")
+        if "#" in rest:
+            comments.append(rest.split("#", 1)[1].strip())
+        return [x.strip() for x in inner.split(",") if x.strip()], comments
+    out = []
+    for l in item["body"]:
+        s = l.strip()
+        if s.startswith("- "):
+            v, _, c = s[2:].partition(" #")
+            out.append(v.strip())
+            if c.strip():
+                comments.append(c.strip())
+        elif s.startswith("#"):
+            comments.append(s[1:].strip())
+    return out, comments
+
+
+def frontmatter_issues(text):
+    """What keeps ROADMAP.md's frontmatter from the standard; [] when it is the standard."""
+    fm, _ = split_fm(text)
+    if fm is None:
+        return ["no frontmatter"]
+    top = {b["key"]: b for b in blocks(fm, 0) if b["key"]}
+    kids = {b["key"]: b for b in children(top.get("defaults"))[0] if b["key"]}
+    out = []
+    for k, v in STANDARD:
+        got = _value(kids[k]["head"]) if k in kids else ""
+        if got != v:
+            out.append(f"{k}: {got or 'missing'}")
+    if "gate" in kids:
+        out.append(f"gate: {_value(kids['gate']['head']) or '?'}")
+    out += [f"top-level {k}" for k in ("phase-types", "skills") if k in top]
+    out += [f"{k}: in frontmatter" for k in CORE_KEYS if k in top]
+    for src in (top.get("phase-types"), kids.get("phase-types")):
+        if src:
+            out += [f"phase-types.{b['key']}: plain list" for b in children(src)[0]
+                    if b["key"] and _plain_list(b)]
+    return out
+
+
+def _scalar(item):
+    v = _value(item["head"])
+    if v in ("", ">", "|", ">-", "|-"):
+        v = " ".join(l.strip() for l in item["body"] if l.strip())
+    return v
+
+
+def align_frontmatter(fm):
+    """(new frontmatter lines, notes, core values, error) — error set: change nothing."""
+    fm = fm or []
+    top = blocks(fm, 0)
+    keyed = [b["key"] for b in top if b["key"]]
+    dup = {k for k in keyed if keyed.count(k) > 1}
+    if dup:
+        return None, [], [], f"key {', '.join(sorted(dup))} appears twice"
+    byk = {b["key"]: b for b in top if b["key"]}
+    d = byk.get("defaults")
+    if d and _value(d["head"]):
+        return None, [], [], "inline `defaults:` value"
+    kids, ind = children(d) if d else ([], 2)
+    kidk = {b["key"]: b for b in kids if b["key"]}
+    for k in ("phase-types", "skills"):
+        if k in byk and k in kidk:
+            return None, [], [], f"`{k}:` at the top level and under `defaults:`"
+        if k in byk and _value(byk[k]["head"]):
+            return None, [], [], f"top-level `{k}:` is not a mapping"
+    notes, new = [], []
+    for k, v in STANDARD:
+        if k in kidk:
+            b = kidk[k]
+            old = _value(b["head"])
+            if old != v:
+                notes.append(f"set defaults.{k}: {v} (was {old or 'empty'})")
+                m = re.match(r"^(\s*[^:]+:)(\s*)([^#]*?)(\s+#.*)?$", b["head"])
+                b = dict(b, head=f"{m.group(1)} {v}{m.group(4) or ''}")
+            new += _lines(b)
+        else:
+            notes.append(f"set defaults.{k}: {v} (was missing)")
+            new.append(f"{' ' * ind}{k}: {v}")
+    for b in kids:
+        if b["key"] in dict(STANDARD):
+            continue
+        if b["key"] == "gate":
+            notes.append(f"removed defaults.gate: {_value(b['head'])}")
+            continue
+        new += _lines(b)
+    for k in ("phase-types", "skills"):
+        if k in byk:
+            notes.append(f"moved top-level {k} under defaults")
+            new += [(" " * ind + l) if l.strip() else l for l in _lines(byk[k])]
+    # plain skill lists of a phase type → its post list
+    sub = blocks(new, ind)
+    for b in sub:
+        if b["key"] != "phase-types":
+            continue
+        types, tind = children(b)
+        body = []
+        for t in types:
+            if t["key"] and _plain_list(t):
+                items, comments = _list_items(t)
+                notes.append(f"phase-types.{t['key']}: plain list → post")
+                line = f"{' ' * tind}{t['key']}: {{ pre: [], post: [{', '.join(items)}] }}"
+                body += t["pre"] + [line + (f"  # {'; '.join(comments)}" if comments else "")]
+            else:
+                body += _lines(t)
+        b["body"] = body
+    new = [l for b in sub for l in _lines(b)]
+    core = []
+    for k in CORE_KEYS:
+        if k in byk:
+            core.append(_scalar(byk[k]))
+            notes.append(f"moved {k} to STATE.md ## Core Value")
+    out, placed = [], False
+    for b in top:
+        if b["key"] in ("phase-types", "skills") + CORE_KEYS:
+            continue
+        if b["key"] == "defaults":
+            out += b["pre"] + [b["head"]] + new
+            placed = True
+        else:
+            out += _lines(b)
+            if b["key"] == "project" and not d:
+                out += ["defaults:"] + new
+                placed = True
+    if not placed:
+        out = ["defaults:"] + new + out
+    return out, notes, core, None
+
+
+def put_core_value(state, values):
+    """Add the values to STATE.md's `## Core Value` (creating file or section); True if changed."""
+    text = state.read_text(encoding="utf-8") if state.is_file() else \
+        "# Project State\n## Core Value\n## Constraints\n## Requirements\n## Blockers & Risks\nNone.\n"
+    lines = text.split("\n")
+    i = next((n for n, l in enumerate(lines) if re.match(r"^##\s+Core Value\s*$", l)), None)
+    if i is None:
+        at = 1 if lines and lines[0].startswith("# ") else 0
+        lines[at:at] = ["## Core Value"]
+        i = at
+    j = next((n for n in range(i + 1, len(lines)) if lines[n].startswith("#")), len(lines))
+    section = "\n".join(lines[i + 1:j])
+    add = [v for v in values if v and v not in section]
+    if not add:
+        return False
+    at = max([n + 1 for n in range(i + 1, j) if lines[n].strip()], default=i + 1)
+    lines[at:at] = add
+    state.write_text("\n".join(lines), encoding="utf-8")
+    return True
+
+
+def archive_done(root, heading, today=None):
+    """Move the `[x]`/`[—]` phases of an open milestone verbatim to its archive file; [ids] moved."""
+    roadmap = Path(root) / "ROADMAP.md"
+    rlines = roadmap.read_text(encoding="utf-8").split("\n")
+    hit = [m for m in milestones("\n".join(rlines)) if m[0] == heading]
+    if len(hit) != 1:
+        return []
+    _, s, e, _ = hit[0]
+    found, i, first = [], s + 1, None
+    while i < e:
+        m = PHASE.match(rlines[i])
+        if m and first is None:
+            first = i
+        if m and m.group(1) in DONE:
+            j = i + 1
+            while j < e and (not rlines[j].strip() or _indent(rlines[j]) > _indent(rlines[i])):
+                j += 1
+            while j - 1 > i and not rlines[j - 1].strip():
+                j -= 1
+            found.append((i, j, m.group(3)))
+            i = j
+        else:
+            i += 1
+    if not found:
+        return []
+    runs = []
+    for k, (a, b, pid) in enumerate(found):
+        if runs and all(not l.strip() for l in rlines[found[k - 1][1]:a]):
+            runs[-1][1] = pid
+        else:
+            runs.append([pid, pid])
+    spans = [f"Phase {a}" if a == b else f"Phase {a} – Phase {b}" for a, b in runs]
+    rel = f"docs/roadmap-archive/{slug(heading)}.md"
+    prior = [(n, STUB.match(rlines[n])) for n in range(s + 1, e) if STUB.match(rlines[n])]
+    count = len(found) + sum(int(m.group(1)) for _, m in prior)
+    span = ", ".join([m.group(2) for _, m in prior] + spans)
+    stub = f"Done: {count} phase{'s' if count != 1 else ''} ({span}) — details in `{rel}`"
+    target = Path(root) / rel
+    target.parent.mkdir(parents=True, exist_ok=True)
+    old = target.read_text(encoding="utf-8") if target.is_file() else ""
+    date = (today or datetime.date.today()).isoformat()
+    part = f"# {heading} — done phases, archived {date}\n\n" + "\n".join(
+        "\n".join(rlines[a:b]) for a, b, _ in found) + "\n"
+    target.write_text((old + "\n" if old else "") + part, encoding="utf-8")
+    drop = {n for a, b, _ in found for n in range(a, b)} | {n for n, _ in prior}
+    at = prior[0][0] if prior else first
+    out = []
+    for n, l in enumerate(rlines):
+        if n == at:
+            out.append(stub)
+        if n not in drop:
+            out.append(l)
+    roadmap.write_text(re.sub(r"\n{3,}", "\n\n", "\n".join(out)), encoding="utf-8")
+    print(f"archive: {heading} — {len(found)} done phases → {rel}")
+    return [pid for _, _, pid in found]
+
+
+def align_head(text, project, archived):
+    fm, body = split_fm(text)
+    lines = body.split("\n")
+    i = next((n for n, l in enumerate(lines) if l.strip()), len(lines))
+    notes = []
+    h1 = f"# {project} — Roadmap" if project else None
+    if i < len(lines) and lines[i].startswith("# "):
+        if h1 and re.fullmatch(r"#\s+roadmap\s*", lines[i], re.I):  # a fuller heading stays
+            notes.append(f"head: '{lines[i]}' → '{h1}'")
+            lines[i] = h1
+        at = i + 1
+    elif h1:
+        notes.append(f"head: added '{h1}'")
+        lines[i:i] = [h1, ""]
+        at = i + 1
+    else:
+        at = i
+    end = next((n for n in range(at, len(lines)) if lines[n].startswith("## ")), len(lines))
+    if archived and not any("roadmap-archive" in l for l in lines[:end]):
+        lines[at:at] = ["Archive: finished milestones and phases, verbatim, in `docs/roadmap-archive/`."]
+        notes.append("head: added the Archive line")
+    head = "---\n" + "\n".join(fm) + "\n---\n" if fm is not None else ""
+    return head + "\n".join(lines), notes
+
+
+def align(root, dry_run=False, today=None):
+    root = Path(root)
+    orig = (root / "ROADMAP.md").read_text(encoding="utf-8")
+    fm, body = split_fm(orig)
+    new_fm, notes, core, err = align_frontmatter(fm)
+    if err:
+        print(f"align: {err} — merge by hand, then rerun; nothing written")
+        return 2
+    with tempfile.TemporaryDirectory() as tmp:
+        tmp = Path(tmp)
+        for rel in ("STATE.md", "docs/roadmap-archive"):
+            src = root / rel
+            if src.is_dir():
+                shutil.copytree(src, tmp / rel)
+            elif src.is_file():
+                shutil.copy2(src, tmp / rel)
+        text = "---\n" + "\n".join(new_fm) + "\n---\n" + body.lstrip("\n")
+        (tmp / "ROADMAP.md").write_text(text, encoding="utf-8")
+        if core:
+            put_core_value(tmp / "STATE.md", core)
+        before = words(text)
+        if words(text) > ROADMAP_LIMIT:
+            for heading, _, _, ps in milestones(text):
+                if all(st in DONE for _, st in ps):
+                    archive(tmp, heading, today=today)
+            text = (tmp / "ROADMAP.md").read_text(encoding="utf-8")
+        if words(text) > ROADMAP_LIMIT:
+            for heading, _, _, ps in milestones(text):
+                archive_done(tmp, heading, today=today)
+            text = (tmp / "ROADMAP.md").read_text(encoding="utf-8")
+        project = next((_value(l) for l in new_fm if l.startswith("project:")), "")
+        arch = tmp / "docs/roadmap-archive"
+        text, hnotes = align_head(text, project, arch.is_dir() and any(arch.iterdir()))
+        notes += hnotes
+        (tmp / "ROADMAP.md").write_text(text, encoding="utf-8")
+        # every original body line: unchanged here or verbatim in the archive
+        # compared without trailing blanks: `archive` trims the file's end
+        new_lines = {l.rstrip() for l in text.split("\n")}
+        arch_lines = set()
+        for f in arch.rglob("*.md") if arch.is_dir() else ():
+            arch_lines |= {l.rstrip() for l in f.read_text(encoding="utf-8").split("\n")}
+        first = next((l.rstrip() for l in body.split("\n") if l.strip()), None)
+        lost, opened, moved = [], 0, 0
+        for l in (l.rstrip() for l in body.split("\n")):
+            m = PHASE.match(l)
+            if m and m.group(1) not in DONE:
+                opened += 1
+                if l not in new_lines:
+                    lost.append(l)
+                continue
+            if not l.strip() or l in new_lines or STUB.match(l) or (l == first and re.fullmatch(r"#\s+roadmap", l, re.I)):
+                continue
+            if l in arch_lines:
+                moved += 1 if m else 0
+                continue
+            lost.append(l)
+        if lost:
+            print(f"align: {len(lost)} lines would be lost, e.g. '{lost[0][:80]}' — nothing written")
+            return 2
+        for n in notes:
+            print(n)
+        if words(text) > ROADMAP_LIMIT:
+            lines = text.split("\n")
+            big = sorted(((words("\n".join(lines[s:e])), lines[s].strip()) for s, e in sections(lines, 2)),
+                         reverse=True)[:3]
+            print(f"left: ROADMAP.md still has {words(text)} words (limit {ROADMAP_LIMIT}); largest: "
+                  + "; ".join(f"{h} ({n})" for n, h in big) + " — move finished prose by hand, verbatim")
+        changed = []
+        for f in [tmp / "ROADMAP.md", tmp / "STATE.md"] + (sorted(arch.rglob("*.md")) if arch.is_dir() else []):
+            if not f.is_file():
+                continue
+            rel = f.relative_to(tmp)
+            dst = root / rel
+            if not dst.is_file() or dst.read_text(encoding="utf-8") != f.read_text(encoding="utf-8"):
+                changed.append((f, dst))
+        if not changed:
+            print("align: nothing to change")
+            return 0
+        print(f"phases: {opened} open unchanged, {moved} done archived verbatim")
+        print(f"align: ROADMAP.md {before} → {words(text)} words; "
+              + ", ".join(str(d.relative_to(root)) for _, d in changed)
+              + (" — dry run, nothing written" if dry_run else ""))
+        if not dry_run:
+            for f, dst in changed:
+                dst.parent.mkdir(parents=True, exist_ok=True)
+                shutil.copy2(f, dst)
+    return 0
+
+
 def main():
     p = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     sub = p.add_subparsers(dest="cmd", required=True)
@@ -571,12 +998,17 @@ def main():
     m_.add_argument("--root", default=".")
     m_.add_argument("--dry-run", action="store_true")
     m_.add_argument("--branch")
+    al = sub.add_parser("align")
+    al.add_argument("--root", default=".")
+    al.add_argument("--dry-run", action="store_true")
     a = p.parse_args()
     if not (Path(a.root) / "ROADMAP.md").is_file():
         print(f"no ROADMAP.md in {a.root}", file=sys.stderr)
         return 2
     if a.cmd == "archive":
         return archive(a.root, a.milestone, a.dry_run)
+    if a.cmd == "align":
+        return align(a.root, a.dry_run)
     if a.cmd == "migrate":
         return migrate(a.root, a.dry_run, branch=a.branch)
     found = check(a.root, a.main, a.branch)
