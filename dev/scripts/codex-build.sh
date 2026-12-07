@@ -1,8 +1,15 @@
 #!/usr/bin/env bash
-# codex-build.sh — lets Codex build one phase in the phase worktree (lean flow, builder codex).
+# codex-build.sh — lets Codex build one phase in the phase worktree (lean flow, builder codex),
+# or, with --task (codex-task.sh), do one bounded mechanical task in a worktree.
 #
 #   codex-build.sh --brief <file> --head <sha> --out <file> [--timeout-min 60] [--keep-partial]
-#                  [--roadmap <path>]
+#                  [--roadmap <path> | --task --allow <glob>...]
+#
+# --task: no ROADMAP opt-in; every changed path must match an --allow glob (fnmatch, `*` crosses
+# `/`) and none may look sensitive (auth, sessions, secrets, credentials, crypto, permissions,
+# migrations, seeds, SQL, payments, `.env*`) or change hooks or package.json scripts
+# (codex-build-util.py scope); else exit 3 and the reset below. No change is fine (a report-only
+# task, e.g. triage). --out starts with `worker: codex-task`. Same profile, checks and sweep.
 #
 # Run from inside the phase worktree, clean and at --head. --brief is the phase brief (spec,
 # acceptance criteria, files); --out a file outside the worktree. --roadmap is the phase's
@@ -70,37 +77,44 @@
 #   and removes the temp dir on every catchable exit path.
 # DEV_CODEX_BIN selects the Codex binary (default `codex`); DEV_CODEX_TIMEOUT_SEC overrides
 # --timeout-min, DEV_CODEX_PREFIXES the Homebrew prefixes and DEV_CODEX_SWEEP_DRYRUN=1 makes the
-# sweep kill nothing (tests: an unkillable process). DEV_CODEX_EFFORT
-# (minimal|low|medium|high|xhigh) sets the reasoning effort.
+# sweep kill nothing (tests: an unkillable process). Model and reasoning effort come from
+# codex-config.py (kind build; DEV_CODEX_MODEL, DEV_CODEX_EFFORT override): a model or effort the
+# Codex catalog does not know = exit 3 with the reason, never Codex's default.
 set -uo pipefail
 RULE_REV=3      # bump when the profile or the check changes: invalidates cached checks
 
-usage() { echo "usage: codex-build.sh --brief <file> --head <sha> --out <file> [--timeout-min N] [--keep-partial] [--roadmap <path>]${1:+ ($1)}" >&2; exit 2; }
+usage() { echo "usage: codex-build.sh --brief <file> --head <sha> --out <file> [--timeout-min N] [--keep-partial] [--roadmap <path> | --task --allow <glob>...]${1:+ ($1)}" >&2; exit 2; }
 q() { local s=${1//\\/\\\\}; s=${s//\"/\\\"}; printf '"%s"' "$s"; }     # TOML string
 real() { python3 -c 'import os,sys; print(os.path.realpath(sys.argv[1]))' "$1"; }
 
-brief= head= out= timeout_min=60 keep= roadmap=ROADMAP.md
+brief= head= out= timeout_min=60 keep= roadmap=ROADMAP.md kind=build allows=() roadmap_set=
 while [[ $# -gt 0 ]]; do
     case "$1" in
         --keep-partial) keep=1; shift; continue ;;
-        --brief|--head|--out|--timeout-min|--roadmap) [[ $# -ge 2 ]] || usage ;;
+        --task) kind=task; shift; continue ;;
+        --brief|--head|--out|--timeout-min|--roadmap|--allow) [[ $# -ge 2 ]] || usage ;;
         *) usage ;;
     esac
     case "$1" in
-        --brief) brief=$2 ;; --head) head=$2 ;; --out) out=$2 ;; --timeout-min) timeout_min=$2 ;; --roadmap) roadmap=$2 ;;
+        --brief) brief=$2 ;; --head) head=$2 ;; --out) out=$2 ;; --timeout-min) timeout_min=$2 ;;
+        --roadmap) roadmap=$2; roadmap_set=1 ;; --allow) allows+=("$2") ;;
     esac
     shift 2
 done
 [[ -f "$brief" && -n "$head" && -n "$out" ]] || usage
+if [[ "$kind" == task ]]; then
+    (( ${#allows[@]} > 0 )) || usage "--task needs at least one --allow"
+    [[ -z "$roadmap_set" ]] || usage "--roadmap is for phase builds, not --task"
+    for g in "${allows[@]}"; do
+        case "$g" in ""|/*|*..*) usage "--allow must be a relative glob without .." ;; esac
+    done
+else
+    (( ${#allows[@]} == 0 )) || usage "--allow only with --task"
+fi
 [[ -d "$(dirname "$out")" ]] || usage "no directory for --out"
 [[ "$timeout_min" =~ ^[1-9][0-9]*$ ]] || usage
 limit=${DEV_CODEX_TIMEOUT_SEC:-$((timeout_min * 60))}
 [[ "$limit" =~ ^[1-9][0-9]*$ ]] || usage
-effort=()
-if [[ -n "${DEV_CODEX_EFFORT:-}" ]]; then
-    [[ "$DEV_CODEX_EFFORT" =~ ^(minimal|low|medium|high|xhigh)$ ]] || usage
-    effort=(-c "model_reasoning_effort=\"$DEV_CODEX_EFFORT\"")
-fi
 
 here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)
 util="$here/codex-build-util.py"
@@ -112,6 +126,7 @@ commit=$(git -C "$top" rev-parse --verify --quiet "$head^{commit}") || usage "un
 brief=$(cd "$(dirname "$brief")" && pwd -P)/$(basename "$brief")
 out=$(cd "$(dirname "$out")" && pwd -P)/$(basename "$out")
 [[ "$out" == "$top"/* ]] && usage "--out inside the worktree"
+if [[ "$kind" == build ]]; then     # the opt-in guards phase builds; --task is scoped by --allow
 case "/$roadmap/" in /../*|*/../*|*/./*|//*|*//*) usage "--roadmap must be a relative path without .. inside the worktree" ;; esac
 [[ "$roadmap" == /* || -z "$roadmap" ]] && usage "--roadmap must be a relative path without .. inside the worktree"
 [[ "$(basename "$roadmap")" == ROADMAP.md ]] || usage "--roadmap basename must be ROADMAP.md"
@@ -132,6 +147,7 @@ for line in block.splitlines():
         sys.exit(0)
 sys.exit(1)
 ' || usage "$roadmap frontmatter lacks defaults.builder: codex"
+fi
 rm -f "$out"
 cd "$top" || usage
 
@@ -212,6 +228,7 @@ fallback() {
         [[ -n "${refused//$'\n'/}" ]] && { echo "not-removed:"; list "$refused"; }
         echo "summary:"; [[ -n "$answer" && -s "$answer" ]] && cat "$answer"
     } >"$out"
+    python3 "$here/codex-failures.py" record --repo "$common" --kind "$kind" --reason "$1" >/dev/null 2>&1
     echo "fallback: $1"
     exit 3
 }
@@ -223,6 +240,11 @@ fi
 [[ -e "$top/.codex" ]] && fallback "project .codex config in the worktree"
 bin="${DEV_CODEX_BIN:-codex}"
 command -v "$bin" >/dev/null 2>&1 || fallback "codex not found ($bin)"
+mc=$(python3 "$here/codex-config.py" --kind "$kind" --bin "$bin"); mrc=$?
+(( mrc == 0 )) || fallback "$(sed -n 's/^fallback: //p' <<<"$mc" | head -n 1 | grep . || echo "model check failed ($mrc)")"
+read -r model effort <<<"$mc"
+echo "codex: $model $effort" >&2
+codexargs=(-m "$model" -c "model_reasoning_effort=\"$effort\"")
 binpath=$(command -v "$bin"); realbin=$(real "$binpath")
 bindirs=("$(cd "$(dirname "$binpath")" && pwd -P)" "$(dirname "$realbin")")
 for d in "${bindirs[@]}"; do      # these dirs become readable: never $HOME, above it or the repo
@@ -275,7 +297,7 @@ run_codex() {
         -c 'default_permissions="dev-build"' -c "permissions.dev-build.filesystem=$fs" \
         -c 'permissions.dev-build.network.enabled=false' -c 'approval_policy="never"' \
         -c "shell_environment_policy.set={TMPDIR=$(q "$tmp"), GIT_CONFIG_GLOBAL=\"/dev/null\", GIT_TERMINAL_PROMPT=\"0\"}" \
-        ${effort[@]+"${effort[@]}"} -o "$ans" "$@" </dev/null >"$log" 2>&1 ) &
+        "${codexargs[@]}" -o "$ans" "$@" </dev/null >"$log" 2>&1 ) &
     pid=$!
     set +m
     codex_pgid=$pid
@@ -363,11 +385,22 @@ utilg snapshot --out "$work/snap.before" || fallback "snapshot failed"
 ps -axo pid= 2>/dev/null | tr -d ' ' >"$work/pids.before"
 touch "$work/stamp"
 
+if [[ "$kind" == task ]]; then
+    allowed=$(printf -- '- %s\n' "${allows[@]}")
+    doing="You do one bounded, mechanical task in a git worktree: the current directory, at commit $commit.
+- Change only files matching these globs (\`*\` also matches \`/\`); a task that needs more: stop
+  and say so under open:. Report-only tasks (sorting, triage) change no file at all.
+$allowed
+- Follow the brief's rules exactly; where a rule does not decide a case, leave it and list it under open:.
+- Run the checks the brief names."
+else
+    doing="You build this phase in a git worktree: the current directory, at commit $commit.
+- Write the code and a test per acceptance criterion, named after it; run the unit tests."
+fi
 text="$(cat "$brief")
 
 ---
-You build this phase in a git worktree: the current directory, at commit $commit.
-- Write the code and a test per acceptance criterion, named after it; run the unit tests.
+$doing
 - Leave every change uncommitted: never run \`git commit\`, \`git push\`, \`git reset\`, \`git stash\`,
   \`git checkout\` or \`git switch\`, and create no branches or tags. Do not edit git config or hooks.
 - Never print, copy or edit \`.env\` files. Stay inside this directory; scratch files go to \$TMPDIR.
@@ -418,10 +451,16 @@ fi
 [[ -n "$timed_out" ]] && fallback "timeout after $limit s"
 [[ -n "$quota" ]] && fallback "quota"
 (( rc == 0 )) || fallback "codex exit $rc"
-(( nfiles > 0 )) || fallback "codex made no changes"
+if [[ "$kind" == task ]]; then
+    scope=$(python3 "$util" scope --report "$work/report" "${allows[@]/#/--allow=}") \
+        || fallback "${scope:-scope check failed}"
+else
+    (( nfiles > 0 )) || fallback "codex made no changes"
+fi
 
 {
-    echo "builder: codex"
+    if [[ "$kind" == task ]]; then echo "worker: codex-task"; else echo "builder: codex"; fi
+    echo "model: $model $effort"
     echo "head: $commit"
     echo "refs-other:"; list "$(cut -d' ' -f1 <<<"$refs_other")"
     [[ -n "$killed" ]] && echo "killed: $killed"

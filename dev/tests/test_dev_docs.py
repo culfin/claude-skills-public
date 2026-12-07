@@ -56,8 +56,8 @@ class DevDocsTests(unittest.TestCase):
     def test_model_tiers_for_triage_rounds_research_and_transcription(self):
         # Package H 2026-12-07: 492 dispatches in two days had no model (triage chunks, fix rounds, Explore).
         m = " ".join(text("models.md").split())
-        self.assertIn("| Triage (issues, questions in packages) by given rules only; a pure lookup | **cheap**; "
-                      "triage weighing content: **standard** |", m)
+        # v4.45.0: rule-only triage goes to codex-task.sh where Codex is installed; else cheap as before.
+        self.assertIn("Else, and a pure lookup: **cheap**; triage weighing content: **standard** |", m)
         self.assertIn("Explore and research", m)
         self.assertIn("Fix review and Similar-bugs scan in every round | **standard** |", m)
         self.assertIn("| Implementer | **cheap** when the plan gives every change in full (new files, exact edits, "
@@ -689,9 +689,12 @@ class DevDocsTests(unittest.TestCase):
     def test_codex_host_gets_a_claude_second_opinion(self):
         gate = text("gate.md")
         # v4.31.0: a failed Codex run (exit 3) is a visible skip, never replaced by a Claude substitute.
-        self.assertIn("On a Codex host a fresh Claude subagent gives it (same prompt, input, Codex's rule; "
-                      "evidence `substitute: <reason>`, `@…`); none could run → `skipped: <reason>`. "
-                      "Exit 3 → `skipped: codex failed — <fallback line>`, never a substitute.", " ".join(gate.split()))
+        # v4.45.0: the Codex-host substitute moved to runtime.md (hot-path words for codex-task.sh).
+        self.assertIn("On a Codex host: `runtime.md`. Exit 3 → `skipped: codex failed — <fallback line>`, "
+                      "never a substitute.", " ".join(gate.split()))
+        self.assertIn("a fresh Claude subagent gives it (same prompt, input, Codex's rule; evidence "
+                      "`substitute: <reason>`, `@…`); none could run → `skipped: <reason>`.",
+                      " ".join(text("runtime.md").split()))
         self.assertNotIn("Exit 3 → `skipped: <fallback reason>`", gate)
         self.assertIn("Fix review (not a test-patches-only one) gets its Second opinion item", " ".join(gate.split()))
 
@@ -733,7 +736,8 @@ class DevDocsTests(unittest.TestCase):
             self.assertIn(needle, codex)
         self.assertIn("and Second opinion items without substitute", gate)
         self.assertIn("Similar-bugs scan, Fix review and their Second opinion items are always rerun", gate)
-        self.assertIn("| Second opinion (gate, `codex-review.sh`) | Codex's default |", text("models.md"))
+        # v4.45.0: model and effort fixed per kind in codex-config.py, no longer Codex's default.
+        self.assertIn("| Codex scripts | model, effort: `scripts/codex-config.py` |", text("models.md"))
         r = text("runtime.md")
         self.assertNotIn("Second opinion", r)
         self.assertNotIn("second opinion", r)

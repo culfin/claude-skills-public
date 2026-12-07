@@ -42,18 +42,25 @@
 #   reboot are swept after a day.
 # - Exit 0 is not success: codex-result.py rejects answers that read nothing, report tool
 #   failures ("tool attempts timed out") or cite files outside the checkout; see there.
+# - Every fallback is logged (codex-failures.py; the leads' morning report counts them).
 # - After a quota error the marker $TMPDIR/dev-codex-<repo hash>.off makes every further call of
 #   the next hour fall back at once instead of waiting for the timeout each time.
 # Proven on macOS (Seatbelt). On Linux Codex enumerates deny globs only `glob_scan_max_depth`
 # levels deep. DEV_CODEX_BIN selects the Codex binary (default `codex`); DEV_CODEX_TIMEOUT_SEC
-# overrides --timeout-min and DEV_CODEX_PREFIXES the Homebrew prefixes (tests). DEV_CODEX_EFFORT
-# (minimal|low|medium|high|xhigh) sets the reasoning effort; unset, Codex uses its default.
+# overrides --timeout-min and DEV_CODEX_PREFIXES the Homebrew prefixes (tests). Model and reasoning
+# effort come from codex-config.py (kind review; DEV_CODEX_MODEL, DEV_CODEX_EFFORT override): a
+# model or effort the Codex catalog does not know = exit 3 with the reason, never Codex's default.
 set -uo pipefail
 RULE_REV=5      # bump when the profile changes: invalidates cached deny checks
 
 out=
 usage() { echo "usage: codex-review.sh --role <diff|security|fix|similar> --prompt <file> --input <file>... --head <sha> --out <file> [--timeout-min N]" >&2; exit 2; }
-fallback() { [[ -n "$out" ]] && rm -f "$out"; echo "fallback: $1"; exit 3; }
+fallback() {
+    [[ -n "$out" ]] && rm -f "$out"
+    [[ -n "${common:-}" ]] && python3 "$here/codex-failures.py" record --repo "$common" --kind review \
+        --role "$role" --reason "$1" >/dev/null 2>&1
+    echo "fallback: $1"; exit 3
+}
 q() { local s=${1//\\/\\\\}; s=${s//\"/\\\"}; printf '"%s"' "$s"; }     # TOML string
 
 role= prompt= head= timeout_min=15 inputs=()
@@ -76,12 +83,6 @@ done
 [[ "$timeout_min" =~ ^[1-9][0-9]*$ ]] || usage
 limit=${DEV_CODEX_TIMEOUT_SEC:-$((timeout_min * 60))}
 [[ "$limit" =~ ^[1-9][0-9]*$ ]] || usage
-# Optional reasoning effort for Codex (unset: Codex's default without user config).
-effort=()
-if [[ -n "${DEV_CODEX_EFFORT:-}" ]]; then
-    [[ "$DEV_CODEX_EFFORT" =~ ^(minimal|low|medium|high|xhigh)$ ]] || usage
-    effort=(-c "model_reasoning_effort=\"$DEV_CODEX_EFFORT\"")
-fi
 
 here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)
 schema="$here/../schemas/review-findings.json"
@@ -103,6 +104,12 @@ fi
 
 bin="${DEV_CODEX_BIN:-codex}"
 command -v "$bin" >/dev/null 2>&1 || fallback "codex not found ($bin)"
+# Model and effort, fixed and checked against the Codex catalog (codex-config.py).
+mc=$(python3 "$here/codex-config.py" --kind review --bin "$bin"); mrc=$?
+(( mrc == 0 )) || fallback "$(sed -n 's/^fallback: //p' <<<"$mc" | head -n 1 | grep . || echo "model check failed ($mrc)")"
+read -r model effort <<<"$mc"
+echo "codex: $model $effort" >&2
+codexargs=(-m "$model" -c "model_reasoning_effort=\"$effort\"")
 # The binary's directories become readable for Codex. Never when that opens $HOME (or above it)
 # or the repository under review: then the grant would undo the denies.
 binpath=$(command -v "$bin")
@@ -159,7 +166,7 @@ run_codex() {
     set -m      # own process group, so the watchdog and the trap reach every Codex child
     ( cd "$dir" && exec "$bin" exec --ephemeral --ignore-user-config --skip-git-repo-check --color never \
         -c 'default_permissions="dev-review"' -c "permissions.dev-review.filesystem=$fs" \
-        -c 'shell_environment_policy.set={GIT_CONFIG_GLOBAL="/dev/null"}' ${effort[@]+"${effort[@]}"} \
+        -c 'shell_environment_policy.set={GIT_CONFIG_GLOBAL="/dev/null"}' "${codexargs[@]}" \
         "$@" </dev/null >"$log" 2>&1 ) &
     pid=$!
     set +m
