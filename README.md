@@ -15,6 +15,7 @@ language you write in, and each can be installed on its own.
 | [**dev**](dev/SKILL.md) | `/dev` · `/dev next` | Takes the next roadmap phase through clarification, planning, implementation and the quality gate | code, tests, `ROADMAP.md`, `STATE.md`, `docs/roadmap-archive/` (finished milestones), commits on the current branch — plus a one-line phase-claim commit on the main branch when another session works in the repo; never deploys or pushes to production without asking |
 | | `/dev check` | Runs the quality gate on changes made outside a phase | fixes findings, one check commit |
 | | `/dev status` · `init` · `add` · `skip` · `reorder` · `pause` | Roadmap overview and maintenance | `ROADMAP.md`, `STATE.md` |
+| | `/dev init align` | Brings an existing project to the standard frontmatter (Codex builds and gives a second opinion, full gate), migrates old layouts and archives a ROADMAP.md over ~5,000 words verbatim; phase state unchanged | `ROADMAP.md`, `STATE.md`, `docs/roadmap-archive/` |
 | | `/dev debug` · `/dev review` | Systematic debugging; full pre-release review | code and tests where a fix is needed |
 | | `/dev ui [scope]` | Screenshots and design analyses of one part of the running UI; reworks only the findings you approve | `UI-REVIEW.md`; code only after approval, then one check commit |
 | | `/dev updates` | Hands over to a separate `dev-updates` skill (not part of this repository) that decides on held-back updates of the skills `/dev` builds on; without it, says so and how many are waiting | nothing |

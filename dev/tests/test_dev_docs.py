@@ -1113,6 +1113,18 @@ class DevDocsTests(unittest.TestCase):
         self.assertIn("`getByText` only with `exact: true` inside a narrowed region", e2e)
         self.assertIn("**Red only under load**", e2e)
 
+    def test_standard_frontmatter_and_align(self):
+        # v4.44.0 RED (owner decision 2026-12-07, one flow for all projects): `/dev init` wrote no flow or
+        # builder and asked only Overwrite/Cancel on an existing ROADMAP.md, so no project could be aligned.
+        rc = text("roadmap-creation.md")
+        for s in ("  second-opinion: codex\n  flow: lean\n  builder: codex\n", "`/dev init align`",
+                  "## Align — `/dev init align`", "state-check.py\" align --dry-run", "verbatim",
+                  "`docs/roadmap-archive/`", "It never changes a\n   phase's state", "`roadmap: align to the"):
+            self.assertIn(s, rc)
+        self.assertNotIn("gate: slim\n", rc.split("```yaml", 1)[1].split("```", 1)[0])
+        self.assertIn("ROADMAP.md ≤ ~5000 (`state-check.py`)", text("state.md"))
+        self.assertIn("- `frontmatter:`, `size:` of ROADMAP.md → offer `/dev init align`", text("next.md"))
+
     def test_word_budget(self):
         # Keep /dev lean: hot path read on every phase (models.md included since v4), whole skill not above v2.
         def words(f):

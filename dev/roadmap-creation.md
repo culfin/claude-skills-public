@@ -2,7 +2,8 @@
 
 **Triggered by:** `/dev init`
 
-If ROADMAP.md exists: AskUserQuestion — Overwrite (Recommended) or Cancel.
+If ROADMAP.md exists: `/dev init align` runs "Align" (below) without asking; `/dev init` asks — Align
+(Recommended), Overwrite, Cancel.
 
 ### Interactive flow using AskUserQuestion:
 
@@ -29,7 +30,24 @@ The gate's checks (`gate.md`) and the mandatory milestone-end and pre-release an
 - Post-phase UI (web): `playwright-cli` (for interactive browser testing beyond E2E)
 - Post-phase UI (native): `writing-clearly-and-concisely`
 
-Frontmatter has `defaults.flow: lean` (only if the user asks for it): plan the phases per `lean.md` "Cut" and "Acceptance criteria" before the preview.
+**Frontmatter — the standard for every project** (Codex builds normal phases and gives a second
+opinion, full gate; `defaults.gate: slim` only if the user asks for it, `gate-slim.md`):
+
+```yaml
+---
+project: <name>
+defaults:
+  second-opinion: codex
+  flow: lean
+  builder: codex
+  phase-types:              # only types with chosen skills
+    ui: { pre: [], post: [playwright-cli] }
+  skills: { milestone-start: [], milestone-end: [], pre-release: [] }
+---
+# <name> — Roadmap
+```
+
+With `defaults.flow: lean`, plan the phases per `lean.md` "Cut" and "Acceptance criteria" before the preview.
 
 **6. Preview and confirm** — Write and commit (Recommended), Edit first, Start over.
 
@@ -43,3 +61,20 @@ input, or empty; Requirements from user input, or "Open — defined in the first
 files from the start (`state.md`, "Old format").
 
 Commit ROADMAP.md, STATE.md and `.dev/.gitkeep` together.
+
+## Align — `/dev init align`
+
+Brings an existing project to the standard above, as its own branch and PR; no phase work in it.
+
+1. Run `python3 "$DEV_DIR/scripts/state-check.py" align --dry-run`, then without `--dry-run`. It sets
+   the standard keys, removes `gate:`, moves the old layout over (top-level `phase-types:`/`skills:`
+   under `defaults:`, a plain skill list → that type's `post:`, `goal:`/`core_value:` → STATE.md
+   `## Core Value`), keeps every other key and comment, and fixes the head. Over ~5,000 words it moves
+   completed milestones, then done phases, verbatim to `docs/roadmap-archive/`. It never changes a
+   phase's state; a line it would lose → exit 2, nothing written.
+2. Exit 2 → merge the named blocks by hand, dropping no setting, and rerun. `left:` → move the
+   finished prose it names (old decisions, reports, history) by hand, verbatim, to
+   `docs/roadmap-archive/<slug>.md`, a pointer line in its place; open phases stay as they are.
+3. `state-check.py check` shows no `frontmatter:` and, unless only open phases are left, no `size:`
+   for ROADMAP.md. Commit ROADMAP.md, STATE.md and `docs/roadmap-archive/` as `roadmap: align to the
+   /dev standard`, push, open the PR (`runtime.md`; OpenBot task: `DONE` with the PR, the lead merges).
