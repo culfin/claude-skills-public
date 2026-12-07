@@ -26,6 +26,38 @@ Remove it: delete the entry whose command contains `dev/hooks/gate-check.py` fro
 `dev/tests/check-setup.sh` reports the hook as "not registered (optional)" when it is absent and
 checks it only when it is there.
 
+## `/dev` model hook (Claude Code, also inside agent apps)
+
+`models.md` asks for a model in every subagent dispatch; without one the subagent inherits the
+session's (usually most expensive) model. This PreToolUse hook denies an `Agent` call without
+`model` ("Modell nach models.md angeben: haiku|sonnet|opus"); the agent retries with a model.
+`subagent_type: "fork"` passes (a fork ignores `model`).
+
+Hooks load from the settings of the session's config directory: `~/.claude/settings.json`, or
+`$CLAUDE_CONFIG_DIR/settings.json` when the host sets that variable (agent apps may run one config
+directory per account; those sessions do **not** read `~/.claude/settings.json`). Register it in each
+settings file (a backup is written next to an existing file; a missing file is created):
+
+```bash
+python3 - ~/.claude/settings.json "<each account config dir>/settings.json" <<'PY'
+import json, os, shutil, sys, time
+cmd = 'python3 "$HOME/.claude/skills/dev/hooks/agent-model-check.py"'
+for p in map(os.path.expanduser, sys.argv[1:]):
+    s = json.load(open(p)) if os.path.exists(p) else {}
+    if os.path.exists(p):
+        shutil.copy2(p, f"{p}.bak-model-hook-{int(time.time())}")
+    pre = s.setdefault('hooks', {}).setdefault('PreToolUse', [])
+    if not any(cmd in json.dumps(e) for e in pre):
+        pre.append({"matcher": "Agent|Task", "hooks": [{"type": "command", "command": cmd}]})
+    open(p, 'w').write(json.dumps(s, indent=2, ensure_ascii=False) + '\n')
+    print("registered:", p)
+PY
+```
+
+A new account config directory needs the same entry. Remove it: delete the entry whose command
+contains `dev/hooks/agent-model-check.py` from `hooks.PreToolUse`. `dev/tests/check-setup.sh` checks
+it when it is registered in `~/.claude/settings.json`.
+
 ## Screens
 
 `/dev` shows UI screens as self-contained HTML pages: in OpenBot with `openbot.html_render` in the

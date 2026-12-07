@@ -15,7 +15,8 @@ Workflow and gate are the same on every host; this file maps the skill's words t
   the skill's `SKILL.md`; no `run_in_background` or Monitor — run tests, builds and `ci-watch.sh` in the
   foreground, long suites in parts.
 - **Models:** a model per subagent only where the host supports it (`models.md`); else it inherits
-  the current model.
+  the current model. **Model hook** (`hooks/agent-model-check.py`, `SETUP.md`): denies a Claude Code
+  `Agent` call without `model` (except `fork`); denied → repeat the call with the tier's model.
 - **Superpowers install:** the active install is authoritative — the one Claude Code records in
   `~/.claude/plugins/installed_plugins.json` (`installPath`, `version`), elsewhere `DEV_SUPERPOWERS_ROOT`;
   never "the newest directory in the cache". Before the first phase step, check it statically:
@@ -24,7 +25,7 @@ Workflow and gate are the same on every host; this file maps the skill's words t
   never "up to date". A newer install counts from the next phase boundary (O3);
   updates only when the user asks (`/dev updates`).
 - **Stop hook** (`hooks/gate-check.py`): a reminder, not enforcement, only in Claude Code with the user's
-  settings — not on Codex or in OpenBot (no hooks there); `check-evidence.py` and the merge helper guard the gate.
+  settings — not on Codex or in OpenBot (not registered there); `check-evidence.py` and the merge helper guard the gate.
 - **Slash commands:** `/dev check` names a workflow. Where the host has no slash commands, the user
   asks for it by name ("use dev: check").
 

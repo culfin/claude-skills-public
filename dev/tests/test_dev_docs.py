@@ -53,6 +53,20 @@ class DevDocsTests(unittest.TestCase):
                      "fix review", "implementer", "task review", "milestone"):
             self.assertIn(role, m, role)
 
+    def test_model_tiers_for_triage_rounds_research_and_transcription(self):
+        # Package H 2026-12-07: 492 dispatches in two days had no model (triage chunks, fix rounds, Explore).
+        m = " ".join(text("models.md").split())
+        self.assertIn("| Triage (issues, questions in packages) by given rules only; a pure lookup | **cheap**; "
+                      "triage weighing content: **standard** |", m)
+        self.assertIn("Explore and research", m)
+        self.assertIn("Fix review and Similar-bugs scan in every round | **standard** |", m)
+        self.assertIn("| Implementer | **cheap** when the plan gives every change in full (new files, exact edits, "
+                      "tests, commands); else **standard** |", m)
+        self.assertIn("**Model hook** (`hooks/agent-model-check.py`, `SETUP.md`)", " ".join(text("runtime.md").split()))
+        setup = (DEV.parent / "SETUP.md").read_text()
+        self.assertIn('"matcher": "Agent|Task"', setup)
+        self.assertIn("`$CLAUDE_CONFIG_DIR/settings.json`", setup)
+
     def test_every_dispatch_ends_with_the_process_footer(self):
         # A subagent stopped foreign vitest workers by PID on a shared machine (2026-11-23, 2026-11-27).
         self.assertIn("end its prompt with `dispatch-footer.md`, verbatim", text("models.md"))
@@ -1047,7 +1061,7 @@ class DevDocsTests(unittest.TestCase):
         self.assertIn("worktree add <path beside it> -b <task branch> <base>` (Spec checker: `--detach <sha>`), dispatch without `isolation`", r)
         for f in ("gate.md", "execution-waves.md"):
             self.assertIn('(an OpenBot task: `runtime.md`, "Subagent worktrees")', text(f), f)
-        self.assertIn("not on Codex or in OpenBot (no hooks there); `check-evidence.py` and the merge helper guard the gate", r)
+        self.assertIn("not on Codex or in OpenBot (not registered there); `check-evidence.py` and the merge helper guard the gate", r)
         for p in DEV.rglob("*.md"):
             if "tests" not in p.relative_to(DEV).parts:
                 self.assertNotRegex(p.read_text(), r"(?i)\bterminal\b", str(p.relative_to(DEV)))
