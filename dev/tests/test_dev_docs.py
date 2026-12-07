@@ -1125,6 +1125,17 @@ class DevDocsTests(unittest.TestCase):
         self.assertIn("ROADMAP.md ≤ ~5000 (`state-check.py`)", text("state.md"))
         self.assertIn("- `frontmatter:`, `size:` of ROADMAP.md → offer `/dev init align`", text("next.md"))
 
+    def test_archive_guards_and_project_rules(self):
+        # v4.46.0 RED: align archived lines a project's guard test requires and wrote archive names its tests
+        # do not read; the leads fixed it by hand, and the next align or milestone end would undo it.
+        rc, cm = " ".join(text("roadmap-creation.md").split()), " ".join(text("commands.md").split())
+        for s in ("**Guards first:** the dry run's `guards:`", "never into a hand fix after the tool",
+                  "keep: ['[—]', '-core']", "prefix: roadmap-erledigt-", "Commit only green.",
+                  "`left: STATE.md` → `state-old-format.md`, \"Migration\""):
+            self.assertIn(s, rc)
+        self.assertIn("`defaults.archive` applies, `roadmap-creation.md` Align step 2); run the `guards:` it names, "
+                      "green → commit `roadmap: archive <milestone>`", cm)
+
     def test_word_budget(self):
         # Keep /dev lean: hot path read on every phase (models.md included since v4), whole skill not above v2.
         def words(f):

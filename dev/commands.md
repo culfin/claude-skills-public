@@ -40,7 +40,8 @@ All phases `[x]` or `[—]`; it starts on its own after the last phase (`SKILL.m
 5. **Archive:** tell the
    user, run `python3 "$DEV_DIR/scripts/state-check.py" archive "<milestone heading>"` (moves the
    milestone from ROADMAP.md and old gate summaries from STATE.md to `docs/roadmap-archive/`;
-   `docs/gates/` stays), commit `roadmap: archive <milestone>`.
+   `docs/gates/` stays; `defaults.archive` applies, `roadmap-creation.md` Align step 2); run the
+   `guards:` it names, green → commit `roadmap: archive <milestone>`.
    `check` still reports `size:` → offer to move the STATE.md sections it names there too.
 6. **Show summary** — in the chat: milestone name + goal at the top, completed phases with highlights of their `docs/gates/` summaries (critical findings/fixes), then the **retrospective**: goal reached? — each `Done when:` item (else the `Goal:`) met or not, with its evidence, open questions (`list --questions`) included; finding patterns — the largest keys of `list --group key` and what this milestone added; next goal — one sentence for the next milestone. If the milestone changed the user interface, additionally **Show screen** with real screenshots of the changed views (building block "Real screen" or "Before/After"). Before proposing a deploy, add its rollback plan.
 7. Remove this milestone's `Milestone End pending:` line from STATE.md (the others stay), then AskUserQuestion: Next milestone (Recommended), Pre-release review (if configured), Pause.
