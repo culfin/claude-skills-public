@@ -315,10 +315,12 @@ _ROOT_KEY = re.compile(rf"""({_ID}|"on"|'on'):(?: .*)?""")  # every column-0 con
 _INLINE = re.compile(rf"(?P<one>{_ID})|\[ *(?P<list>{_ID}(?: *, *{_ID})*) *\]")  # shapes a, b
 _EVENT = re.compile(rf"(?P<ind> +)(?P<key>{_ID}):(?: +(?:{_ID}|{_NUM}))?")  # shapes c, d
 _ITEM = re.compile(rf"""( +)- +(?:(?P<v>{_PLAIN})|'(?P<sq>{_GLOB})'|"(?P<dq>{_GLOB})"|cron: +'{_CRON}'|cron: +"{_CRON}")""")  # f-h
+# One flow-list item: plain, or a glob in single or double quotes (`tags: ["v*"]`, the quoted form of `- "v*"`).
+_FLOW_ITEM = rf"""(?:{_PLAIN}|'{_GLOB}'|"{_GLOB}")"""
 _NESTED = re.compile(" +(?:" + "|".join((  # shapes e and i (no re.X: its spaces are significant here)
-    rf"{_ID}: +\[ *{_PLAIN}(?: *, *{_PLAIN})* *\]", rf"{_ID}: +'{_TEXT}'", rf'{_ID}: +"{_TEXT}"')) + ")")
+    rf"{_ID}: +\[ *{_FLOW_ITEM}(?: *, *{_FLOW_ITEM})* *\]", rf"{_ID}: +'{_TEXT}'", rf'{_ID}: +"{_TEXT}"')) + ")")
 _BARE = re.compile(rf" +{_ID}:")
-_FLOW_LIST = re.compile(rf"\[ *({_PLAIN}(?: *, *{_PLAIN})*) *\]")
+_FLOW_LIST = re.compile(rf"\[ *({_FLOW_ITEM}(?: *, *{_FLOW_ITEM})*) *\]")
 _OPAQUE_EVENTS = {"workflow_dispatch", "workflow_call"}  # bodies: any content, but each line closed (_OPAQUE)
 # One body line: optional `- `, optional `key:`, then nothing, a quoted scalar closed on this line, a plain scalar not
 # starting with an indicator and without `: ` or `#`, or a one-line `[a, b]` of plain items; never another flow
@@ -444,7 +446,7 @@ def _push_only_on(region, at, top, base_ref):
             m = _FLOW_LIST.fullmatch(value)
             if rows or not m:
                 return False
-            items = re.split(r" *, *", m.group(1))
+            items = [i.strip("'\"") for i in re.split(r" *, *", m.group(1))]
         else:
             if not rows or len({_indent(r) for r in rows}) != 1:
                 return False
