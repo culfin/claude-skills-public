@@ -1249,3 +1249,225 @@ def test_repo_slug_gets_a_clear_message(tmp_path):
                        text=True, timeout=30, cwd=tmp_path)
     assert r.returncode == 2
     assert "local checkout path" in r.stdout + r.stderr and "acme/shop" in r.stdout + r.stderr
+
+
+# --- required checks (branch protection / rulesets): only they block --------------------------------
+
+ACTIONS = 15368
+
+
+def _run(name, status="completed", conclusion="success", app=ACTIONS):
+    return {"name": name, "status": status, "conclusion": conclusion if status == "completed" else None,
+            "app": {"id": app, "slug": "github-actions" if app == ACTIONS else "other"}}
+
+
+def _protection(*checks, contexts=None):
+    """Classic branch protection as GET repos/O/R/branches/<b> shows it; checks: (context, app_id)."""
+    return {"name": "main", "protected": True, "protection": {"enabled": True, "required_status_checks": {
+        "enforcement_level": "non_admins", "contexts": contexts if contexts is not None else [c for c, _ in checks],
+        "checks": [{"context": c, "app_id": a} for c, a in checks]}}}
+
+
+# The PR of the real case: three required checks green, an optional job on a self-hosted runner that never
+# starts (queued for ever), and three empty app suites.
+REQUIRED = _protection(("rust-tests", ACTIONS), ("frontend-check", None), ("changes", ACTIONS))
+GREEN_REQUIRED = [_run("changes"), _run("frontend-check"), _run("rust-tests"),
+                  _run("webview2-e2e (generic)"), _run("webview2-e2e (myopia-kids)")]
+APP_SUITES = [_suite("completed", "github-actions", 5), _suite("queued", "github-actions", 1),
+              _suite("queued", "claude", 0, age_min=1), _suite("queued", "sentry", 0, age_min=1),
+              _suite("queued", "cursor", 0, age_min=1)]
+
+
+def test_required_green_merges_while_an_optional_check_stays_queued(tmp_path):
+    checks = (GREEN_REQUIRED + [_run("rust-tests-windows", status="queued")],)
+    r, log, sha = run(tmp_path, checks=checks, extra_state={"branch": REQUIRED, "rules": [], "suites": APP_SUITES})
+    assert r.returncode == 0, r.stdout
+    assert f"MERGED {sha}" in log
+    assert "required checks on main (branch protection): changes, frontend-check, rust-tests" in r.stdout
+    assert "optional checks not finished (not waited for): rust-tests-windows (queued)" in r.stdout
+
+
+def test_failed_optional_check_is_reported_but_does_not_block(tmp_path):
+    checks = (GREEN_REQUIRED + [_run("rust-tests-windows", conclusion="cancelled"),
+                                _run("lint-extra", conclusion="failure")],)
+    r, log, _ = run(tmp_path, checks=checks, extra_state={"branch": REQUIRED, "rules": []})
+    assert r.returncode == 0 and merged(log), r.stdout
+    assert "optional checks failed (not required, do not block): lint-extra (failure), rust-tests-windows (cancelled)" in r.stdout
+
+
+def test_failed_required_check_exits_4_and_names_it(tmp_path):
+    checks = ([_run("changes"), _run("frontend-check"), _run("rust-tests", conclusion="failure"),
+               _run("rust-tests-windows", status="queued")],)
+    r, log, _ = run(tmp_path, checks=checks, extra_state={"branch": REQUIRED, "rules": []})
+    assert r.returncode == 4 and not merged(log)
+    assert "required check failed: rust-tests (failure)" in r.stdout
+
+
+def test_required_check_not_reported_yet_or_running_is_pending(tmp_path):
+    for i, runs in enumerate(([_run("changes"), _run("frontend-check")],  # rust-tests has no run yet
+                              [_run("changes"), _run("frontend-check"), _run("rust-tests", status="in_progress")],
+                              [_run("changes"), _run("frontend-check"), _run("rust-tests", conclusion="stale")])):
+        r, log, _ = run(tmp_path / str(i), "--max-min", "0.02", checks=(runs,),
+                        extra_state={"branch": REQUIRED, "rules": []})
+        assert r.returncode == 5 and not merged(log), (i, r.stdout)
+        assert "waiting: CI pending" in r.stdout and "rust-tests" in r.stdout
+
+
+def test_required_check_from_another_app_does_not_count(tmp_path):
+    # rust-tests must come from GitHub Actions (app_id); the same name from another app is no proof
+    runs = [_run("changes"), _run("frontend-check"), _run("rust-tests", app=999)]
+    r, log, _ = run(tmp_path, "--max-min", "0.02", checks=(runs,), extra_state={"branch": REQUIRED, "rules": []})
+    assert r.returncode == 5 and not merged(log)
+    # frontend-check has no app (any source): a legacy status with that context satisfies it
+    runs = [_run("changes"), _run("rust-tests")]
+    status = {"state": "success", "total_count": 1, "statuses": [{"context": "frontend-check", "state": "success"}]}
+    r, log, _ = run(tmp_path / "s", checks=(runs,), extra_state={"branch": REQUIRED, "rules": [], "status": status})
+    assert r.returncode == 0 and merged(log), r.stdout
+
+
+def test_every_run_of_a_required_name_must_pass(tmp_path):
+    runs = GREEN_REQUIRED + [_run("rust-tests", conclusion="failure")]
+    r, log, _ = run(tmp_path, checks=(runs,), extra_state={"branch": REQUIRED, "rules": []})
+    assert r.returncode == 4 and not merged(log)
+
+
+def test_optional_legacy_status_failure_does_not_block(tmp_path):
+    status = {"state": "failure", "total_count": 1, "statuses": [{"context": "vercel", "state": "failure"}]}
+    r, log, _ = run(tmp_path, checks=(GREEN_REQUIRED,), extra_state={"branch": REQUIRED, "rules": [], "status": status})
+    assert r.returncode == 0 and merged(log), r.stdout
+    assert "vercel (failure)" in r.stdout
+
+
+def test_ruleset_required_checks_count_too(tmp_path):
+    rules = [{"type": "pull_request", "parameters": {}},
+             {"type": "required_status_checks", "ruleset_id": 1, "parameters": {
+                 "strict_required_status_checks_policy": False,
+                 "required_status_checks": [{"context": "e2e", "integration_id": ACTIONS}]}}]
+    unprotected = {"name": "main", "protected": False, "protection": {"enabled": False, "required_status_checks": {
+        "enforcement_level": "off", "contexts": [], "checks": []}}}
+    r, log, _ = run(tmp_path, "--max-min", "0.02", checks=([_run("e2e", status="queued"), _run("lint")],),
+                    extra_state={"branch": unprotected, "rules": rules})
+    assert r.returncode == 5 and not merged(log)
+    assert "required checks on main (ruleset): e2e" in r.stdout
+    r, log, _ = run(tmp_path / "g", checks=([_run("e2e"), _run("lint", status="queued")],),
+                    extra_state={"branch": unprotected, "rules": rules})
+    assert r.returncode == 0 and merged(log), r.stdout
+    # both sources together
+    r, log, _ = run(tmp_path / "b", "--max-min", "0.02", checks=(GREEN_REQUIRED,),
+                    extra_state={"branch": REQUIRED, "rules": rules})
+    assert r.returncode == 5 and not merged(log)
+
+
+def test_unknown_or_no_required_checks_wait_for_every_check(tmp_path):
+    optional_queued = (GREEN_REQUIRED + [_run("rust-tests-windows", status="queued")],)
+    no_checks = {"name": "main", "protected": True, "protection": {"enabled": True, "required_status_checks": {
+        "enforcement_level": "off", "contexts": [], "checks": []}}}
+    hidden = {"name": "main", "protected": True}  # a token without the right to see the protection details
+    cases = {"no-branch-read": {"rules": []}, "branch-500": {"branch": None, "rules": []},
+             "rules-404": {"branch": REQUIRED}, "rules-500": {"branch": REQUIRED, "rules": None},
+             "branch-403": {"branch": REQUIRED, "rules": [], "err403": "/branches/"},
+             "hidden": {"branch": hidden, "rules": []}, "none-required": {"branch": no_checks, "rules": []}}
+    for name, state in cases.items():
+        r, log, _ = run(tmp_path / name, "--max-min", "0.02", checks=optional_queued, extra_state=state)
+        assert r.returncode == 5 and not merged(log), (name, r.stdout)
+        assert "-> every check counts" in r.stdout, (name, r.stdout)
+    # and a failed optional check stays red there, as before
+    r, log, _ = run(tmp_path / "red", checks=(GREEN_REQUIRED + [_run("rust-tests-windows", conclusion="cancelled")],),
+                    extra_state={"branch": no_checks, "rules": []})
+    assert r.returncode == 4 and not merged(log)
+
+
+def test_required_checks_are_read_for_the_prs_base_branch(tmp_path):
+    r, log, _ = run(tmp_path, checks=(GREEN_REQUIRED,), base_seq=["development"],
+                    extra_state={"branch": REQUIRED, "rules": []})
+    # (the fixture has no development branch to fetch for the evidence check; CI is what counts here)
+    assert "required checks on development (branch protection)" in r.stdout and "CI green" in r.stdout, r.stdout
+    assert "/branches/development" in log and "/rules/branches/development" in log
+
+
+def test_docs_only_pr_with_skipped_required_jobs_merges_without_the_suite_grace(tmp_path):
+    # The second real case: `changes` green, the path-filtered jobs skipped (GitHub counts a skipped job as
+    # success for a required check), three empty app suites one minute old. Without required checks the
+    # helper waited the 10-minute grace for those suites; with them the suites do not matter.
+    runs = [_run("changes"), _run("rust-tests", conclusion="skipped"), _run("frontend-check", conclusion="skipped"),
+            _run("rust-tests-windows", conclusion="skipped")]
+    r, log, _ = run(tmp_path, "--max-min", "0.05", checks=(runs,),
+                    extra_state={"branch": REQUIRED, "rules": [], "suites": APP_SUITES})
+    assert r.returncode == 0 and merged(log), r.stdout
+    assert "check-suites" not in log
+    # without required checks the young empty suites still hold it, as before
+    r, log, _ = run(tmp_path / "old", "--max-min", "0.02", checks=(runs,), extra_state={"suites": APP_SUITES})
+    assert r.returncode == 5 and not merged(log)
+
+
+def test_same_context_required_by_protection_and_ruleset(tmp_path):
+    # classic protection binds rust-tests to Actions, a ruleset names it without an app: both are required
+    rules = [{"type": "required_status_checks", "parameters": {"required_status_checks": [{"context": "rust-tests"}]}}]
+    r, log, _ = run(tmp_path, checks=(GREEN_REQUIRED,), extra_state={"branch": REQUIRED, "rules": rules})
+    assert r.returncode == 0 and merged(log), r.stdout
+    assert "(branch protection + ruleset)" in r.stdout
+
+
+def test_rules_that_block_on_more_than_status_checks_count_every_check(tmp_path):
+    for kind in ("workflows", "code_scanning", "required_deployments", "merge_queue", "something_new"):
+        rules = [{"type": kind, "parameters": {}},
+                 {"type": "required_status_checks", "parameters": {"required_status_checks": [{"context": "changes"}]}}]
+        r, log, _ = run(tmp_path / kind, "--max-min", "0.02",
+                        checks=(GREEN_REQUIRED + [_run("rust-tests-windows", status="queued")],),
+                        extra_state={"branch": REQUIRED, "rules": rules})
+        assert r.returncode == 5 and not merged(log), (kind, r.stdout)
+        assert f"ruleset rule {kind} may block on more than status checks -> every check counts" in r.stdout
+    bad = [{"type": "required_status_checks"}]  # no parameters
+    r, log, _ = run(tmp_path / "bad", "--max-min", "0.02", checks=(GREEN_REQUIRED + [_run("x", status="queued")],),
+                    extra_state={"branch": REQUIRED, "rules": bad})
+    assert r.returncode == 5 and not merged(log) and "every check counts" in r.stdout
+
+
+def test_contexts_only_protection_and_app_id_minus_one(tmp_path):
+    prot = _protection(("changes", -1), contexts=["changes", "frontend-check"])
+    r, log, _ = run(tmp_path, checks=([_run("changes", app=999), _run("frontend-check"), _run("x", status="queued")],),
+                    extra_state={"branch": prot, "rules": []})
+    assert r.returncode == 0 and merged(log), r.stdout
+    assert "required checks on main (branch protection): changes, frontend-check" in r.stdout
+
+
+def test_required_check_bound_to_an_app_but_reported_as_status_counts_every_check(tmp_path):
+    prot = _protection(("vercel", 8761))
+    ok = {"state": "success", "total_count": 1, "statuses": [{"context": "vercel", "state": "success"}]}
+    r, log, _ = run(tmp_path, checks=([_run("build")],), extra_state={"branch": prot, "rules": [], "status": ok})
+    assert r.returncode == 0 and merged(log), r.stdout
+    assert "reported only as a legacy status -> every check counts" in r.stdout
+    r, log, _ = run(tmp_path / "q", "--max-min", "0.02", checks=([_run("build", status="queued")],),
+                    extra_state={"branch": prot, "rules": [], "status": ok})
+    assert r.returncode == 5 and not merged(log)
+
+
+def test_required_legacy_status_red_exits_4(tmp_path):
+    prot = _protection(("ci/legacy", None))
+    red = {"state": "failure", "total_count": 1, "statuses": [{"context": "ci/legacy", "state": "failure"}]}
+    r, log, _ = run(tmp_path, checks=([_run("other", status="queued")],), extra_state={"branch": prot, "rules": [], "status": red})
+    assert r.returncode == 4 and not merged(log)
+    assert "required check failed: ci/legacy (failure)" in r.stdout
+
+
+def test_merge_refused_for_a_status_check_falls_back_to_every_check(tmp_path):
+    r, log, _ = run(tmp_path, "--max-min", "0.03",
+                    checks=(GREEN_REQUIRED + [_run("rust-tests-windows", status="queued")],),
+                    extra_state={"branch": REQUIRED, "rules": [], "merge_status": 405,
+                                 "merge_msg": 'Required status check "e2e" is expected.'})
+    assert r.returncode == 5 and not merged(log), r.stdout
+    assert "merge refused for a status check" in r.stdout
+    assert "a merge was refused for a status check the rules did not show -> every check counts" in r.stdout
+    assert log.count("pulls/7/merge") == 1
+
+
+def test_red_required_check_at_the_pin_recheck_is_not_merged(tmp_path):
+    red = [_run("changes"), _run("frontend-check"), _run("rust-tests", conclusion="failure")]
+    r, log, _ = run(tmp_path, "--max-min", "0.03", checks=(GREEN_REQUIRED, red),
+                    extra_state={"branch": REQUIRED, "rules": []})
+    assert r.returncode == 4 and not merged(log), r.stdout
+
+
+def test_status_is_read_with_100_per_page_in_required_mode(tmp_path):
+    r, log, _ = run(tmp_path, checks=(GREEN_REQUIRED,), extra_state={"branch": REQUIRED, "rules": []})
+    assert r.returncode == 0 and "/status?per_page=100" in log
