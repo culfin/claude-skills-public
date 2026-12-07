@@ -26,7 +26,8 @@ class AgentModelCheck(unittest.TestCase):
         spec = out["hookSpecificOutput"]
         self.assertEqual(spec["permissionDecision"], "deny")
         self.assertIn("models.md", spec["permissionDecisionReason"])
-        self.assertIn("haiku|sonnet|opus", spec["permissionDecisionReason"])
+        self.assertIn("haiku|sonnet|opus|fable", spec["permissionDecisionReason"])
+        self.assertIn("critical = fable", spec["permissionDecisionReason"])
 
     def assertAllowed(self, payload):
         code, out = run(payload)
@@ -43,7 +44,7 @@ class AgentModelCheck(unittest.TestCase):
         self.assertDenied(call(tool="Task", description="d", prompt="x"))
 
     def test_named_model_passes(self):
-        for m in ("haiku", "sonnet", "opus"):
+        for m in ("haiku", "sonnet", "opus", "fable"):
             self.assertAllowed(call(description="d", prompt="x", subagent_type="Explore", model=m))
 
     def test_fork_is_exempt(self):

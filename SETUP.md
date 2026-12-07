@@ -30,7 +30,7 @@ checks it only when it is there.
 
 `models.md` asks for a model in every subagent dispatch; without one the subagent inherits the
 session's (usually most expensive) model. This PreToolUse hook denies an `Agent` call without
-`model` ("Modell nach models.md angeben: haiku|sonnet|opus"); the agent retries with a model.
+`model` ("Modell nach models.md angeben: haiku|sonnet|opus|fable"); the agent retries with a model.
 `subagent_type: "fork"` passes (a fork ignores `model`).
 
 Hooks load from the settings of the session's config directory: `~/.claude/settings.json`, or

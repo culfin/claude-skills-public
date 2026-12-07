@@ -11,8 +11,7 @@ Technical terms, skill names, paths, YAML keys and commit prefixes (`roadmap:`, 
 
 # /dev — Milestone Orchestrator
 
-Runs ROADMAP.md phases back to back: clarify, specify, implement, gate. Subagents
-implement and review; the main session only steers.
+Runs ROADMAP.md phases back to back; subagents implement and review, the main session steers.
 
 **Code changes only through `/dev`.** Asked to change code in a repo with ROADMAP.md outside a `/dev` run ("quick fix") →
 write no code; offer `/dev debug` for a defect, else `/dev add` then `/dev next` (a task: `QUESTION`
@@ -83,7 +82,7 @@ no `AskUserQuestion`, no stack detection, no file writes. The steps below run on
    CI: <SHAs not green, Pre-Phase step 1, if any>
    Updates: N skill updates waiting — /dev updates   (only if pending/ has files; count only)
    ```
-   Show `@gate: full` when set, `$TECH_STACKS` only on first start or if changed.
+   Show `@gate: full` when set, `$TECH_STACKS` only on first start or change.
 8. **Start the run — no menu.** `/dev` and `/dev next` go straight on: `[!]` and `[~]` phases resume
    per "Resume logic" (4), otherwise the next phase starts. Looking without starting is `/dev status`.
 
@@ -100,7 +99,7 @@ Beyond dev, the user decides:
 - Migrations and data changes on staging or production databases
 - Production deploys, releases, tags, force-pushes, deleting branches (except the run's own task and agent branches)
 - outgoing messages to real recipients (mail, push, webhooks) and payment transactions
-- Writing to external storage, registries or object storage
+- writing to external storage or registries
 - anything that touches secrets, keys or credentials
 
 Procedure: stop, say in one sentence what would happen and what cannot be undone,
@@ -120,7 +119,7 @@ task skip it. **OpenBot task:** each turn end is a report — wait inside the tu
 
 - clarification questions only the user can answer (`befragung.md`);
 - irreversible actions (section above);
-- a gate finding still critical after 3 attempts (or 6 gate rounds in total, `gate.md` Step B), or a task finding after 5 fix rounds that every ruling would only guess (`execution-waves.md`);
+- a gate finding still critical after 3 attempts (or 6 rounds, `gate.md` Step B), or a task finding after 5 fix rounds that every ruling would only guess (`execution-waves.md`);
 - the context hint (below);
 - Milestone End (`commands.md`);
 - plus the gate's own stops (`gate.md`, `ci.md`).

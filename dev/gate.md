@@ -1,6 +1,6 @@
 # Quality Gate
 
-The gate cannot be skipped or configured away; it scales with risk (tier).
+The gate cannot be skipped or configured away; its tier scales with risk.
 
 ## Project Commands per Stack
 
@@ -25,7 +25,7 @@ python3 "$DEV_DIR/scripts/gate-tier.py" --base <phase base> --type <@type> --tas
 `<phase base>` is the phase file's `Phase base:` line; a CI repair never changes it (none recorded →
 the parent of its `roadmap: claim` commit; a `Phase head:` line: `state-old-format.md`). `*.md` files count only towards sensitive paths,
 not size. Line 1 is `small` or `large`, the `- …` lines are the reasons; copy both into the checklist
-header. Exit 2 means git failed — fix the base ref, never guess a tier. `@gate: full` forces large (`--gate full`).
+header. Exit 2: git failed — fix the base ref, never guess a tier. `@gate: full` forces large (`--gate full`).
 A sensitive path the script missed → rerun the tier with `--gate full`, name the path in the gate summary; never argue the tier.
 
 ## Phase Types
@@ -62,7 +62,7 @@ Appended to the phase file (`state.md`) at `[~]` → `[!]`.
 <!-- Step A, conditional: per the Step A table -->
 - [ ] Security review
 - [ ] Tech-Stack Review: Next.js docs
-- [ ] Tech-Stack Review: <stack id>  <!-- one per matching stack (except `nextjs`, which has the item above), e.g. shadcn -->
+- [ ] Tech-Stack Review: <stack id>  <!-- one per matching stack except `nextjs` (item above) -->
 - [ ] Performance review
 - [ ] Accessibility review
 - [ ] Taste pre-flight
@@ -70,7 +70,7 @@ Appended to the phase file (`state.md`) at `[~]` → `[!]`.
 - [ ] Polish review                <!-- web UI -->
 - [ ] Design check
 - [ ] Second opinion: codex diff      <!-- "Codex" -->
-<!-- Steps B and C, only when Step B fixes a defect (test patches alone: Fix review only, Step B; refactor: Similar-bugs also when code moved) -->
+<!-- Steps B and C, only when Step B ran (which items: Step B, Step C) -->
 - [ ] Fix review
 - [ ] Similar-bugs scan
 - [ ] Second opinion: codex fix
@@ -103,7 +103,7 @@ Appended to the phase file (`state.md`) at `[~]` → `[!]`.
   review and their Second opinion items are always rerun on the final state. If the scope or the acceptance criteria
   change, rerun the affected reviews.
 - **A command whose output was not read has not run.** A pipe (`| tail`, `2>/dev/null`) can
-  swallow the exit status; when in doubt, rerun without it.
+  swallow the exit status; in doubt, rerun without it.
 
 ---
 
@@ -169,10 +169,9 @@ existing test, security- or contract-critical ones first: name that test, break 
 restore. Still green → critical, the test cannot fail; no named red
 test → invalid, not passed.
 
-**Timeouts.** A subagent still running after 15 minutes is cancelled and restarted once, its scope
-split if useful. Still no report → its item stays open with "timeout", the phase
-stays `[!]`; Step D may go on. Only an independent substitute counts (another subagent with the
-same analyzer file, or an equivalent tool), never the implementer on its own change.
+**Timeouts.** A subagent running over 15 minutes: cancel, restart once (scope split if useful).
+Still no report → item open with "timeout", phase `[!]`, Step D may go on. Only an independent
+substitute counts (same analyzer file in another subagent, or an equivalent tool), never the implementer on its own change.
 
 ## Step B — Fix
 
@@ -189,7 +188,7 @@ same analyzer file, or an equivalent tool), never the implementer on its own cha
   (S: `--guard <check>` if one could enforce it); it counts repeats; `cause rule:` → the cause phase
   (`commands.md`, "Quality and cause phases"). Hand-overs → `## Traps`.
 - **Critical findings, all of them, go to one foreground fix dispatch** (model per `models.md`) with the Spec
-  checker's test patches — one agent sees how fixes interact; it follows `receiving-code-review`.
+  checker's test patches; it follows `receiving-code-review`.
   Lowering the floor (skipping a test, loosening a check) is not a fix. When the cause of a finding
   or red run is unclear, the fix agent follows `superpowers:systematic-debugging`.
 - **Fix review** — afterwards, rerun only the analyses that had a critical finding, with the
@@ -211,7 +210,7 @@ input, whole codebase. A confirmed twin goes back through Step B; complex ones: 
 ## Step D — Verify
 
 1. **Typecheck + lint + tests and Production Build in parallel** — two background commands
-   ("Project Commands per Stack"; their end wakes you; an OpenBot task: `runtime.md`); one after the other only if both write the same output directory.
+   ("Project Commands per Stack"; their end wakes you; an OpenBot task: `runtime.md`); sequential only if both write the same output directory.
    Before `[gate-pass]` also run `python3 "$DEV_DIR/scripts/floor-guard.py" --base <phase base>` (`--root` as for the tier); its result
    (`floor-guard: 0 critical` or the list) joins that evidence. Full runs that rules send to CI: affected suites locally, evidence `<n> passed; full: CI <sha>`; `[x]` waits for that SHA `green`, then names that run's counts and id (`ci.md`). A critical finding blocks: undo it,
    or record it in `.floor-guard-allow` with the reason after the user's explicit approval. Notes
@@ -246,8 +245,8 @@ Permanent, in `docs/gates/phase-<N>.md` before the gate commit:
 ## Evidence check and Gate commit
 
 **Evidence check:** `python3 "$DEV_DIR/scripts/check-evidence.py" check --before-commit` must
-exit 0. It lists every open, evidence-less or stale item; rerun those checks (`covered:`
-items: only the Fix review). It checks consistency, not truth — reading the evidence stays your job.
+exit 0. It lists open, evidence-less or stale items; rerun those (`covered:`
+items: only the Fix review). It checks consistency, not truth: reading the evidence stays your job.
 
 **Gate commit** — once every other item is `[x]`, before any post-phase skill:
 `chore: quality gate — Phase N <name> [gate-pass]`.

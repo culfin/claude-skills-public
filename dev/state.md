@@ -1,6 +1,6 @@
 # State — the phase file and the shared STATE.md
 
-A phase has exactly one branch at a time; its branch is
+A phase has one branch at a time,
 `phase-<N>-<slug>`; consecutive phases of a run may share branch and worktree. **Its file
 `.dev/phase-<N>.md`** lies next to ROADMAP.md (`<N>` verbatim: 3, 6a, 4.1): created at the claim,
 committed with the phase (never git-ignored), deleted at completion, written only by the claiming
@@ -44,15 +44,14 @@ Next: Step B fix dispatch with the build error, then Step D again
 - **Handoff:** written at pause and interruption, at most 8 lines — where it stopped, Next, Open,
   Traps. Approvals are only those recorded in the phase file or ROADMAP.md.
 - **Traps:** what a later phase must know (findings: the register, below). An older `## Minor (deferred)` stays valid, carried like `## Traps`.
-- **`## UI review — approved findings`:** `/dev ui` during the phase appends the approved IDs
-  (`- UI-1`, details in `UI-REVIEW.md`). Each ID is fixed to its criterion in `UI-REVIEW.md`
-  in 4c, or before the gate goes on if the phase is `[!]` (a code change: touched gate checks
-  reopen). An ID leaves once `UI-REVIEW.md` says `fixed` or `not fixed: <reason>`; the phase does not
-  become `[x]` while one is listed.
+- **`## UI review — approved findings`:** `/dev ui` during the phase appends approved IDs
+  (`- UI-1`, details in `UI-REVIEW.md`), each fixed to its criterion there in 4c, or before the gate
+  goes on if the phase is `[!]` (a code change reopens touched gate checks). An ID leaves once
+  `UI-REVIEW.md` says `fixed` or `not fixed: <reason>`; no `[x]` while one is listed.
 
 ## Gate records — `docs/gates/`
 
-Permanent, one path per record (Milestone End and Pre-Release Review read them):
+Permanent, one path per record (Milestone End, Pre-Release Review read them):
 
 - `docs/gates/phase-<N>.md` — `## Gate summary — Phase N: <Name>` (`gate.md`); from completion on
   also its `## CI` SHAs (a later CI repair opens its checklist here) and `## Traps`.
@@ -86,4 +85,4 @@ under another session's claim. It stays after the phase and moves with it.
 
 No marker `<prefix>.dev/.gitkeep` on `origin/<main>` → read `state-old-format.md`.
 
-**Not for either file:** plan details, code-level decisions, debug state, velocity metrics.
+**Not for either file:** plan details, code-level decisions, debug state, metrics.
