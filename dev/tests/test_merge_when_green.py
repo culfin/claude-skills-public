@@ -787,6 +787,36 @@ REFUSE_FORMS = ["on: pull_request\n", "on: [push, PULL_REQUEST_TARGET]\n", "on: 
                 'on:\n  "pull_request":\n', "name: Pull_Request\non: push\n", "on:\n  pull_request_target:\n"]
 
 
+# v4.46.1 RED: quoted items in a flow list (`tags: ["v*"]`, `branches: ['main']`, `paths: ["src/**"]`) failed the
+# line shapes, so a tag-only release workflow exited 7 although the same list in block form passed.
+FLOW_QUOTED = {
+    'on:\n  push:\n    tags: ["v*"]\n  workflow_dispatch:\n': {"push", "workflow_dispatch"},
+    "on:\n  push:\n    tags: ['v*', 'release-*']\n": {"push"},
+    'on:\n  push:\n    tags:\n      - "v*"\n  workflow_dispatch:\n': {"push", "workflow_dispatch"},
+    "on:\n  push:\n    tags: [v1, \"v2.*\"]\n    paths: ['src/**', \"docs/*.md\", lib]\n": {"push"},
+    'on:\n  push:\n    branches: ["main"]\n': {"push"},
+    "on:\n  push:\n    branches: ['main', \"main\"]\n    paths-ignore: ['**.md']\n": {"push"},
+    'on:\n  push:\n    branches:\n      - "main"\n    tags: ["v*"]\n': {"push"},
+    "on:\n  schedule:\n    - cron: '0 6 * * *'\n  push:\n    tags-ignore: [\"*-rc*\"]\n": {"schedule", "push"},
+}
+FLOW_QUOTED_NONE = [
+    'on:\n  push:\n    branches: ["main", "dev"]\n', "on:\n  push:\n    branches: ['main*']\n",
+    'on:\n  push:\n    branches: ["*"]\n', 'on:\n  push:\n    paths: ["src/**"]\n',
+    'on:\n  push:\n    tags: ["v*]\n', "on:\n  push:\n    tags: ['v*\"]\n", 'on:\n  push:\n    tags: ["v*" ,*a]\n',
+    'on:\n  push:\n    tags: ["v #1"]\n', "on: push\n", "on: [push, workflow_dispatch]\n",
+]
+
+
+def test_check_triggers_reads_quoted_items_in_flow_lists():
+    m = _slug_module()
+    for text, want in FLOW_QUOTED.items():
+        assert m.check_triggers(text, "main") == want, text
+    for text in FLOW_QUOTED_NONE:
+        assert m.check_triggers(text, "main") is None, text
+    for text in ("on: [push, pull_request]\n", "on: pull_request\n", 'on:\n  pull_request:\n    branches: ["main"]\n'):
+        assert m.check_triggers(text, "main") == m.PR_TRIGGER, text
+
+
 def test_check_triggers_accepts_the_simple_forms():
     m = _slug_module()
     for text, want in ACCEPT.items():
