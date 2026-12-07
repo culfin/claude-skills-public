@@ -818,6 +818,41 @@ def archive(root, name, dry_run=False, today=None):
     return 0
 
 
+def recorded(root):
+    """{path relative to root: text} of every file under docs/gates/ and docs/roadmap-archive/ (the gate and
+    archive records a part of STATE.md may already have been moved to)."""
+    out = {}
+    for d in ("docs/gates", "docs/roadmap-archive"):
+        for f in sorted((Path(root) / d).glob("*.md")) if (Path(root) / d).is_dir() else ():
+            if f.is_file():
+                out[f"{d}/{f.name}"] = f.read_text(encoding="utf-8", errors="replace")
+    return out
+
+
+def already_in(records, target, forms):
+    """The record (target first, then the others in name order) that holds one of `forms` verbatim, or None."""
+    for rel in [target] + [r for r in records if r != target]:
+        text = records.get(rel)
+        if text is not None and any(f and f in text for f in forms):
+            return rel
+    return None
+
+
+def same_heading(records, target, heads):
+    """A gate record of the same phase number (`phase-<N>.md`, `phase-<N>-m<M>.md`, target first) with a line
+    equal to one of `heads` (the part's first line, normalized or as written), or None. Only for gate targets:
+    archived sections such as `## Progress` share their heading by nature."""
+    m = re.fullmatch(r"docs/gates/phase-([0-9A-Za-z.]+?)(?:-m[0-9.]+)?\.md", target)
+    if not m:
+        return None
+    sib = re.compile(rf"docs/gates/phase-{re.escape(m.group(1))}(?:-m[0-9.]+)?\.md")
+    for rel in [target] + [r for r in records if r != target and sib.fullmatch(r)]:
+        text = records.get(rel)
+        if text is not None and any(line.strip() in heads for line in text.splitlines() if line.strip()):
+            return rel
+    return None
+
+
 def migrate(root, dry_run=False, today=None, branch=None):
     root = Path(root)
     state = root / "STATE.md"
@@ -835,10 +870,30 @@ def migrate(root, dry_run=False, today=None, branch=None):
 
     moves, kept = plan_migration(slines, own, today, branch, existing, repeated(rtext), phase_milestones(rtext))
     create = [c for c in create if c not in {m[2] for m in moves}]
-    parts, untagged = {}, {}
-    for idx, head, target, mbranch in moves:
+    records = recorded(root)
+    parts, untagged, go, there, differ = {}, {}, [], [], []
+    for move in moves:
+        idx, head, target, mbranch = move
         gate = GATE_HEAD.match(slines[idx[0]])
-        chunk = gate_chunk(slines, idx) if gate else "\n".join(slines[i] for i in idx).strip("\n")
+        raw = "\n".join(slines[i] for i in idx).strip("\n")
+        chunk = gate_chunk(slines, idx) if gate else raw
+        if target.startswith("docs/"):
+            # A restored older STATE.md (merge conflict) brings back parts moved before, maybe to another file
+            # (another day's archive, a split by milestone, a milestone archive): the same text anywhere in
+            # docs/gates/ or docs/roadmap-archive/ is only removed from STATE.md; another version of a record
+            # with the same heading stays in STATE.md, to be compared by hand.
+            found = already_in(records, target, {chunk.strip(), raw.strip()})
+            if found:
+                there.append(move)
+                print(f"already in {found}: '{head}' ({'would be removed' if dry_run else 'removed'} from STATE.md, "
+                      "not appended again)")
+                continue
+            other = same_heading(records, target, {chunk.split("\n", 1)[0].strip(), raw.split("\n", 1)[0].strip()})
+            if other:
+                differ.append(move)
+                kept.append((head, f"a different version is in {other} — compare them and merge by hand"))
+                continue
+        go.append(move)
         old = existing(target)
         extra = "; appended to the existing file" if old and chunk.strip() not in old else ""
         print(f"{'would move' if dry_run else 'moved'}: '{head}' → {target} ({words(chunk)} words{extra})")
@@ -855,7 +910,8 @@ def migrate(root, dry_run=False, today=None, branch=None):
         print(f"{'would create' if dry_run else 'created'}: {MARKER}")
     for head, why in kept:
         print(f"kept: '{head}' ({why})")
-    print(f"migrate: {len(moves)} moves, {len(kept)} kept" + (" — dry run, nothing written" if dry_run else ""))
+    print(f"migrate: {len(go)} moves, " + (f"{len(there)} already there, " if there else "") + f"{len(kept)} kept"
+          + (" — dry run, nothing written" if dry_run else ""))
     if dry_run:
         return 0
     (root / MARKER).parent.mkdir(parents=True, exist_ok=True)
@@ -863,6 +919,7 @@ def migrate(root, dry_run=False, today=None, branch=None):
         (root / MARKER).write_text("", encoding="utf-8")
     for rel in create:
         (root / rel).write_text(f"Branch: {branch}\n", encoding="utf-8")
+    moves = go + there
     if not moves:
         return 0
     for target, (mbranch, chunks) in parts.items():

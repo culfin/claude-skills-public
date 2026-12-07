@@ -30,7 +30,11 @@ again on every CI read. Without required checks, or when either source is unread
 hidden from the token), a ruleset holds a rule that may block on more (workflows, code_scanning, required_deployments,
 merge_queue, any unknown type), a check bound to an app is reported only as a legacy status, or a merge was refused
 for a status check (from then on, for that base), every check counts as before, and empty third-party suites wait out --empty-suite-grace-min (an app such as Cursor Bugbot
-or Claude can still add a run to its suite, so this stays).
+or Claude can still add a run to its suite, so this stays). Every check counts only for checks that were reported, so the
+check names a refused merge gives (`Required status check "e2e" is expected.`) are kept for that base and must be
+reported and pass too (until then: pending). A merge refused for a status check again, with nothing new to wait for
+(every check it names reported and green, or none named) -> exit 10: GitHub requires a check this helper cannot see
+come (a workflow its path filter or trigger skips, a check bound to another app, a rule the token cannot read).
 Order: CI checks green -> evidence check (the [<dir>/].dev/phase-<N>.md files the PR itself adds or changes vs. its
 merge base, on the head; a finished phase whose file the PR deletes, a docs/gates/check-*.md record or a '(CI repair)'
 checklist, on the commit it was written for, and no code change after the newest of them unless it comes unchanged
@@ -58,7 +62,9 @@ without the flag (red stays red, pending pending). The branch is kept (no --dele
 Exit codes: 0 merged (or dry-run ok; with --follow-deploy: deploy green or none), 1 the REST merge itself failed, 2 usage,
 3 merge conflict with the base branch (mergeable_state dirty, checked first and after a refused merge), 4 CI red, 5 CI or capacity not ready within
 --max-min or GitHub rate limited until then ("rate limited"), 6 evidence check failed or PR head/base not fetchable, 7 variable, runner list, PR head or (--no-pr-ci) a workflow file unreadable (never merges blind), 8 a deploy run of
-the merge commit red, 9 deploy runs not finished within --deploy-max-min.
+the merge commit red, 9 deploy runs not finished within --deploy-max-min, 10 GitHub refused the merge for a status check
+again although every check it names and every reported check passed (above; a person fixes the rule or the workflow;
+the helper never forces a merge, no admin override).
 The merge is pinned: the head SHA seen green is the one evidence-checked and the one passed
 as `sha=` to the REST merge (like --match-head-commit); if the head moves, or the merge answers 409
 "Head branch was modified", everything starts over.
@@ -551,6 +557,7 @@ PLAIN_RULES = {"pull_request", "required_status_checks", "non_fast_forward", "de
                "copilot_code_review", "file_path_restriction", "file_extension_restriction", "max_file_size",
                "max_file_path_length"}
 DISTRUST = set()  # base refs whose required checks proved incomplete (a merge refused for a status check)
+NAMED = {}  # base ref -> check names GitHub gave when it refused a merge for a status check (must be reported)
 SAID = set()  # messages said once per run (tell)
 CI_WHY = ""  # what a pending ci_state() waits for
 
@@ -612,6 +619,23 @@ def required_checks(slug, base_ref):
     if any(type(c) is not str or not c for c, _ in checks):
         return None, "required checks unreadable"
     return checks, (" + ".join(sorted(set(found.values()))) if checks else "none set")
+
+
+def refusal(r):
+    """(message, check names) of a merge answer: the JSON message (gh prints the body; quotes escaped there),
+    the names quoted after "status check" (`Required status check "e2e" is expected.`)."""
+    try:
+        msg = json.loads(r.body).get("message") or ""
+    except (ValueError, AttributeError):
+        msg = r.body or ""
+    msg = str(msg).strip() or (r.err or "").strip()
+    return msg, set(re.findall(r'status checks?\s+"([^"]+)"', msg, re.I))
+
+
+def _named_missing(runs, statuses, base_ref):
+    """The check names GitHub gave for base_ref (NAMED) that no check run or legacy status reports yet."""
+    seen = {x.get("name") for x in runs} | {x.get("context") for x in statuses}
+    return sorted(n for n in NAMED.get(base_ref, ()) if n not in seen)
 
 
 def _run_state(r):
@@ -718,6 +742,11 @@ def ci_state(slug, sha, no_pr_ci=False, base_sha=None, base_ref=None):
                 or legacy not in (None, "success")
                 or any(x.get("status") != "completed" and suite_counts(x) for x in suites)
                 or (rtotal is not None and rtotal != len(runs)) or (stotal is not None and stotal != len(suites))):
+            return "pending"
+        missing = _named_missing(runs, status.get("statuses") or [], base_ref)
+        if missing:  # every check counts, but only reported ones: wait for those GitHub said it requires
+            CI_WHY = (f"GitHub requires {', '.join(missing)} (named when it refused the merge): not reported yet"
+                      + ("; status list incomplete" if (status.get("total_count") or 0) > len(status.get("statuses") or []) else ""))
             return "pending"
         if not runs and no_pr_ci:
             # the base too: a pull_request_target workflow runs from the base branch, not from the PR head
@@ -1156,13 +1185,24 @@ def run(a, slug):
             say(f"merge method {methods[0]} not allowed here -> {methods[1]}")
             methods = methods[1:]
             continue
-        if r.status == 405 and re.search(r"status check", r.body, re.I) and now[1] not in DISTRUST:
-            DISTRUST.add(now[1])  # the rules showed less than GitHub enforces: from now on every check counts
-            say(f"merge refused for a status check ({r.body.strip()[:160]}) -> waiting for every check")
-            if expired("CI not green"):
-                return 5
-            time.sleep(a.poll)
-            continue
+        if r.status == 405 and re.search(r"status check", r.body, re.I):
+            msg, names = refusal(r)
+            new = names - NAMED.get(now[1], set())
+            if now[1] not in DISTRUST or new:
+                DISTRUST.add(now[1])  # the rules showed less than GitHub enforces: from now on every check counts
+                NAMED.setdefault(now[1], set()).update(names)  # ... and these must be reported, too
+                say(f"merge refused for a status check ({msg[:160]}) -> waiting for every check"
+                    + (f", including {', '.join(sorted(new))}" if new else ""))
+                if expired("CI not green"):
+                    return 5
+                time.sleep(a.poll)
+                continue
+            # every reported check and every check GitHub named passed, and it still refuses: waiting cannot fix it
+            say(f"merge refused again for a status check ({msg[:200]}) although every reported check"
+                + (f" and {', '.join(sorted(names))}" if names else "") + f" passed on {sha[:7]} -> no merge, nothing forced. "
+                "GitHub requires a check that does not come: a workflow its path filter or trigger skips, a check "
+                "bound to another app, a rule this token cannot read. Fix the rule or the workflow, then start again.")
+            return 10
         if r.status == 405 and re.search(r"out of date|not up to date", r.body, re.I):
             say("merge refused: branch out of date -> updating the branch, then waiting for CI again")
             if not update_branch(slug, a.pr, sha):

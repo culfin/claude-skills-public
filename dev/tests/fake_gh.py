@@ -20,7 +20,9 @@ entries served instead of the workflows listing).
 runs_seq (workflow runs of the merge commit per query, last repeats), run_list (`run list`).
 checks_seq entries may also be a list of check-run objects, served as given. branch (served by
 repos/O/R/branches/<b>, classic protection; absent = 404, null = 500), rules (list served by
-repos/O/R/rules/branches/<b>, active rulesets; absent = 404, null = 500).
+repos/O/R/rules/branches/<b>, active rulesets; absent = 404, null = 500). merge_requires (check names GitHub
+enforces: a merge is answered 405 'Required status check "<name>" is expected.' while the check runs served last
+hold no successful run of that name).
 repo (repository settings served by repos/O/R, default all three merge methods allowed; null = HTTP 500): a
 merge with a method it forbids is answered 405 (repo_hidden: served without the fields, still enforced) "<Method> are not allowed on this repository."; merge_noop
 (the merge answers 200 {"merged": false} and merges nothing); mergeable_seq (mergeable_state per pulls query,
@@ -164,6 +166,9 @@ elif re.fullmatch(r"repos/[^/]+/[^/]+/pulls/7/merge", path):
             st["merge_409"] -= 1
             save()
         emit(409, message="Head branch was modified. Review and try the merge again.")
+    missing = [n for n in st.get("merge_requires", []) if n not in st.get("last_ok", [])]
+    if missing:
+        emit(405, message=f'Required status check "{missing[0]}" is expected.')
     if st.get("merge_status"):
         emit(st["merge_status"], message=st.get("merge_msg", "Pull Request is not mergeable"))
     if st.get("merge_noop"):
@@ -177,6 +182,8 @@ elif re.fullmatch(r"repos/[^/]+/[^/]+/commits/[0-9a-f]+/check-runs", path):
     s = pop("checks_seq")
     ok = {"status": "completed", "conclusion": "success"}
     if isinstance(s, list):  # check runs as given (name, status, conclusion, app)
+        st["last_ok"] = [r.get("name") for r in s if r.get("conclusion") == "success"]
+        save()
         emit(200, {"total_count": len(s), "check_runs": s[(page - 1) * per:page * per]})
     runs = {
         "SUCCESS": [ok],
