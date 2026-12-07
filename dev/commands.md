@@ -152,7 +152,7 @@ After the commit: show the updated roadmap in the chat, the moved phase marked "
 
 **Precondition:** wait for and repair the release's CI SHAs (the SHAs in the gate files of all milestones since the last release tag) as in Milestone End step 0, then continue.
 
-1. **Mandatory Parallel Block** — as Milestone End step 2 (Bug hunt, Performance review, Security review; full mode, capable tier), but each over the **entire codebase**. Security review must be green before release.
+1. **Mandatory Parallel Block** — as Milestone End step 2 (Bug hunt, Performance review, Security review; full mode, capable tier; Security review: critical), but each over the **entire codebase**. Security review must be green before release.
 2. **Mandatory: Dead-code scan** (`analyzers/dead-code.md`, full mode, entire codebase). Fix findings, then re-run typecheck + lint (`gate.md`, "Project Commands per Stack").
 3. **Design polish**, by platform (`$TECH_STACKS`):
    - **Web:** run `vibepolish` in launch-audit mode (findings only, no fixes) over the whole app (motion and fonts on marketing pages: `tech-stack-triggers.md`, "Motion — which source wins", and `analyzers/design-detector.md` step 3); then the design pass (`design/INDEX.md`) over the whole app — uncertain findings (triage: `design/INDEX.md`) only after the user approves them.

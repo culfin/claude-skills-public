@@ -13,8 +13,8 @@ triage, research subagents) that it is enforced here instead of only written dow
 import json
 import sys
 
-REASON = ("Modell nach models.md angeben: haiku|sonnet|opus (dev skill: models.md; "
-          "cheap = haiku, standard = sonnet, capable = opus). Without `model` the subagent "
+REASON = ("Modell nach models.md angeben: haiku|sonnet|opus|fable (dev skill: models.md; "
+          "cheap = haiku, standard = sonnet, capable = opus, critical = fable). Without `model` the subagent "
           "inherits the session model. Retry the same call with `model` set.")
 
 

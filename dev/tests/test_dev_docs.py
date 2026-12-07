@@ -67,6 +67,21 @@ class DevDocsTests(unittest.TestCase):
         self.assertIn('"matcher": "Agent|Task"', setup)
         self.assertIn("`$CLAUDE_CONFIG_DIR/settings.json`", setup)
 
+    def test_critical_tier_only_for_named_cases(self):
+        # Package H2 2026-12-07 (owner: "fable 5.2 ... für besonders schwere und kritische themen"): the costliest
+        # model only for these rows; everything else keeps its tier.
+        m = " ".join(text("models.md").split())
+        self.assertIn("critical = fable", m)
+        self.assertIn("no fable: capable", m)
+        self.assertIn("| Security review | **capable**; **critical** if the phase touches sign-in, permissions, "
+                      "payments, crypto, secrets, health or personal data, or shared-data migrations, and in "
+                      "pre-release full scans |", m)
+        self.assertIn("| Fix agent (gate) | **standard**; **capable** from round 3; **critical** from round 4 or "
+                      "after a capable fix failed on that finding |", m)
+        self.assertIn("| Spec checker with `Domain model:`; `/dev debug` with the cause unproven after a capable "
+                      "pass | **critical** |", m)
+        self.assertIn("Security review: critical", " ".join(text("commands.md").split()))
+
     def test_every_dispatch_ends_with_the_process_footer(self):
         # A subagent stopped foreign vitest workers by PID on a shared machine (2026-11-23, 2026-11-27).
         self.assertIn("end its prompt with `dispatch-footer.md`, verbatim", text("models.md"))
