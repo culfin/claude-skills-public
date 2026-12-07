@@ -30,6 +30,13 @@ if [ "$(readlink "$HOME/.claude/skills/dev" 2>/dev/null)" = "$REPO/dev" ]; then
   else
     info "stop hook not registered (optional reminder for /dev check)"
   fi
+  if python3 -c 'import json,os,sys;s=json.load(open(os.path.expanduser("~/.claude/settings.json")));sys.exit(0 if "dev/hooks/agent-model-check.py" in json.dumps(s.get("hooks",{}).get("PreToolUse",[])) else 1)' 2>/dev/null; then
+    if [ -x "$REPO/dev/hooks/agent-model-check.py" ] && (cd "$REPO/dev/hooks" && python3 -m unittest -q test_agent_model_check >/dev/null 2>&1); then
+      ok "model hook registered, executable, tests green"
+    else fail "model hook registered but not executable or its tests fail"; fi
+  else
+    info "model hook not registered (optional, SETUP.md)"
+  fi
 fi
 
 DEV_DESIGN_DIR="${DEV_DESIGN_DIR:-$HOME/.claude/dev-design}"

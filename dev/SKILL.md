@@ -11,7 +11,7 @@ Technical terms, skill names, paths, YAML keys and commit prefixes (`roadmap:`, 
 
 # /dev — Milestone Orchestrator
 
-Runs a project's ROADMAP.md phases back to back: clarify, specify, implement, gate. Subagents
+Runs ROADMAP.md phases back to back: clarify, specify, implement, gate. Subagents
 implement and review; the main session only steers.
 
 **Code changes only through `/dev`.** Asked to change code in a repo with ROADMAP.md outside a `/dev` run ("quick fix") →
