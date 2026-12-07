@@ -20,12 +20,22 @@ DEV = Path(__file__).resolve().parents[1]
 SCRIPT = DEV / "scripts" / "codex-build.sh"
 UTIL = DEV / "scripts" / "codex-build-util.py"
 SMOKE = DEV / "scripts" / "codex-build-smoke.sh"
+TASK = DEV / "scripts" / "codex-task.sh"
 
 STUB = r'''#!/usr/bin/env python3
 import json, os, re, subprocess, sys, time, tomllib
 args = sys.argv[1:]
 if args == ["--version"]:
     print("codex-cli 0.0.0-stub")
+    sys.exit(0)
+if args[:2] == ["debug", "models"]:
+    if os.environ.get("STUB_MODELS") == "fail":
+        sys.exit(1)
+    levels = [{"effort": e} for e in ("low", "medium", "high", "xhigh")]
+    print(json.dumps({"models": [
+        {"slug": "gpt-6.2-sol", "supported_reasoning_levels": levels},
+        {"slug": "gpt-old", "supported_reasoning_levels": levels[:2],
+         "upgrade": {"model": "gpt-6.2-sol", "retirement_at": "2026-12-23T20:00:00Z"}}]}))
     sys.exit(0)
 prompt = args[-1]
 kind = "check" if prompt.startswith("permission-check:") else "build"
@@ -219,6 +229,10 @@ for act in actions:
     if act == "lockdir":
         write("build/locked/x.txt", "x\n")
         os.chmod(os.path.join(root, "build/locked"), 0)
+    if act == "authedit":
+        write("src/auth/login.py", "ok = True\n")
+    if act == "locators":
+        write("e2e/a.spec.py", "role('button', name='Save')\n")
     if act == "sleep":
         time.sleep(float(os.environ.get("STUB_SLEEP", "30")))
     if act == "quota":
@@ -317,12 +331,15 @@ class CodexBuildTests(unittest.TestCase):
         self.root = wt
         return wt
 
-    def run_build(self, mode="edit", extra_args=(), **env_extra):
+    def run_build(self, mode="edit", extra_args=(), script=None, **env_extra):
         env = dict(os.environ, DEV_CODEX_BIN=str(self.stub), STUB_LOG=str(self.log), STUB_MODE=mode,
                    TMPDIR=str(self.tmpdir), HOME=str(self.home), STUB_MARK=str(self.mark),
-                   STUB_PIDFILE=str(self.pidfile), DEV_CODEX_PREFIXES=str(self.base / "noprefix"))
+                   STUB_PIDFILE=str(self.pidfile), DEV_CODEX_PREFIXES=str(self.base / "noprefix"),
+                   DEV_CODEX_FAILLOG=str(self.base / "failures.jsonl"))
+        for k in ("DEV_CODEX_MODEL", "DEV_CODEX_EFFORT"):
+            env.pop(k, None)
         env.update(env_extra)
-        p = subprocess.run(["bash", str(SCRIPT), "--brief", str(self.brief), "--head", self.head,
+        p = subprocess.run(["bash", str(script or SCRIPT), "--brief", str(self.brief), "--head", self.head,
                             "--out", str(self.out), *extra_args],
                            cwd=self.root, capture_output=True, text=True, env=env, timeout=90)
         return p.returncode, p.stdout, p.stderr
@@ -343,6 +360,82 @@ class CodexBuildTests(unittest.TestCase):
     def assert_no_secret(self, *texts):
         for t in texts:
             self.assertNotIn("never-printed-42", t)
+
+    # Model and effort (codex-config.py)
+
+    def test_build_uses_fixed_model_and_build_effort(self):
+        rc, out, err = self.run_build("edit")
+        self.assertEqual(rc, 0, out + err)
+        argv = self.calls()[-1]["argv"]
+        self.assertEqual(argv[argv.index("-m") + 1], "gpt-6.2-sol")
+        self.assertIn('model_reasoning_effort="medium"', argv)
+        self.assertIn("model: gpt-6.2-sol medium", self.out.read_text())
+
+    def test_build_unknown_model_is_exit_3_and_logged(self):
+        rc, out, err = self.run_build("edit", DEV_CODEX_MODEL="gpt-unknown")
+        self.assertEqual(rc, 3, out + err)
+        self.assertIn("fallback: unknown codex model gpt-unknown", out)
+        self.assertEqual(self.calls(), [])
+        rec = json.loads((self.base / "failures.jsonl").read_text().splitlines()[-1])
+        self.assertEqual(rec["kind"], "build")
+
+    # --task (codex-task.sh)
+
+    def drop_opt_in(self):
+        (self.root / "ROADMAP.md").write_text("# Roadmap\n")
+        git(self.root, "commit", "-qam", "no codex builder")
+        self.head = git(self.root, "rev-parse", "HEAD").strip()
+
+    def test_task_needs_no_opt_in_but_an_allow_list(self):
+        self.drop_opt_in()
+        rc, out, err = self.run_build("edit", script=TASK)
+        self.assertEqual(rc, 2, out + err)
+        self.assertIn("--allow", err)
+        rc, out, err = self.run_build("edit", ["--allow", "*.py"], script=TASK)
+        self.assertEqual(rc, 0, out + err)
+        report = self.out.read_text()
+        self.assertTrue(report.startswith("worker: codex-task\n"), report)
+        self.assertIn("model: gpt-6.2-sol medium", report)
+        self.assertIn(" M calc.py", self.status())
+        call = self.calls()[-1]
+        self.assertIn("bounded, mechanical task", call["argv"][-1])
+        self.assertIn("- *.py", call["argv"][-1])
+        self.assertIn('"permissions.dev-build.network.enabled=false"'.strip('"'), call["argv"])
+
+    def test_allow_only_with_task_and_relative(self):
+        rc, out, err = self.run_build("edit", ["--allow", "*.py"])
+        self.assertEqual(rc, 2, out + err)
+        for bad in ("/etc/*", "../x/*"):
+            rc, out, err = self.run_build("edit", ["--allow", bad], script=TASK)
+            self.assertEqual(rc, 2, out + err)
+
+    def test_task_change_outside_allow_is_reset(self):
+        rc, out, err = self.run_build("edit", ["--allow", "calc.py"], script=TASK)
+        self.assertEqual(rc, 3, out + err)
+        self.assertIn("fallback: task changed paths outside --allow: feature.py", out)
+        self.assertEqual(self.status(), "")
+
+    def test_task_never_touches_sensitive_paths(self):
+        rc, out, err = self.run_build("authedit", ["--allow", "*"], script=TASK)
+        self.assertEqual(rc, 3, out + err)
+        self.assertIn("sensitive path: src/auth/login.py", out)
+        self.assertEqual(self.status(), "")
+
+    def test_task_hook_change_is_refused(self):
+        rc, out, err = self.run_build("hooks", ["--allow", "*"], script=TASK)
+        self.assertEqual(rc, 3, out + err)
+        self.assertIn("task changed hooks or scripts", out)
+
+    def test_task_report_only_is_fine(self):
+        rc, out, err = self.run_build("report", ["--allow", "*.md"], script=TASK)
+        self.assertEqual(rc, 0, out + err)
+        self.assertIn("files:\n", self.out.read_text())
+        self.assertEqual(self.status(), "")
+
+    def test_task_mass_edit_inside_allow(self):
+        rc, out, err = self.run_build("locators", ["--allow", "e2e/*.spec.py"], script=TASK)
+        self.assertEqual(rc, 0, out + err)
+        self.assertIn("- e2e/a.spec.py", self.out.read_text())
 
     # Exit 0
 

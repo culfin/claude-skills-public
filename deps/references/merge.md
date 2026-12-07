@@ -236,7 +236,11 @@ For each major update:
    a) Read migration guide from changelog/docs
    b) gh pr checkout <N>   (or, if the PR cannot be updated: a branch from the dev branch with
       the version bump + migration, opened as its own PR; close the Dependabot PR as superseded)
-   c) Find affected files via grep, apply code changes (rename APIs, update imports, adjust config)
+   c) Find affected files via grep, apply code changes (rename APIs, update imports, adjust config).
+      When the guide names every change and the dev skill's `scripts/codex-task.sh` is installed with
+      Codex: hand them to it in a worktree of that branch (brief = the guide's changes, `--allow` =
+      the affected files; never auth, secrets, migrations or data), then review its diff yourself
+      before d). Exit 3 → apply them yourself.
    d) Commit "refactor: migrate to {package} v{version}" on that branch, install, validate locally
       (typecheck + lint + test)
    e) Push the branch; wait for required CI on its new head SHA (not the PR's old run)

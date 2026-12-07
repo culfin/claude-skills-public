@@ -37,6 +37,15 @@ args = sys.argv[1:]
 if args == ["--version"]:
     print("codex-cli 0.0.0-stub")
     sys.exit(0)
+if args[:2] == ["debug", "models"]:
+    if os.environ.get("STUB_MODELS") == "fail":
+        sys.exit(1)
+    levels = [{"effort": e} for e in ("low", "medium", "high", "xhigh")]
+    print(json.dumps({"models": [
+        {"slug": "gpt-6.2-sol", "supported_reasoning_levels": levels},
+        {"slug": "gpt-old", "supported_reasoning_levels": levels[:2],
+         "upgrade": {"model": "gpt-6.2-sol", "retirement_at": "2026-12-23T20:00:00Z"}}]}))
+    sys.exit(0)
 prompt = args[-1]
 kind = "check" if "deny-check" in prompt else "review"
 mode = os.environ.get("STUB_CHECK_MODE" if kind == "check" else "STUB_MODE", "valid")
@@ -119,7 +128,10 @@ class CodexReviewTests(unittest.TestCase):
 
     def env(self, mode="valid", answer=None, **extra):
         env = dict(os.environ, DEV_CODEX_BIN=str(self.stub), STUB_LOG=str(self.log), STUB_MODE=mode,
-                   STUB_ANSWER=json.dumps(VALID) if answer is None else answer, TMPDIR=str(self.tmpdir))
+                   STUB_ANSWER=json.dumps(VALID) if answer is None else answer, TMPDIR=str(self.tmpdir),
+                   DEV_CODEX_FAILLOG=str(self.tmpdir / "failures.jsonl"))
+        for k in ("DEV_CODEX_MODEL", "DEV_CODEX_EFFORT"):
+            env.pop(k, None)
         env.update(extra)
         return env
 
@@ -424,15 +436,48 @@ class CodexReviewTests(unittest.TestCase):
                 rc, out, err = self.run_review(answer=json.dumps(dict(VALID, checked=checked)))
                 self.assertEqual(rc, 0, out + err)
 
-    def test_reasoning_effort_only_when_set(self):
+    def test_model_and_effort_fixed_by_default(self):
+        # Never Codex's own default: the model and the review effort from codex-config.py.
         rc, out, err = self.run_review()
         self.assertEqual(rc, 0, out + err)
-        self.assertFalse(any("model_reasoning_effort" in a for a in self.calls()[-1]["argv"]))
-        rc, out, err = self.run_review(DEV_CODEX_EFFORT="medium")
+        argv = self.calls()[-1]["argv"]
+        self.assertEqual(argv[argv.index("-m") + 1], "gpt-6.2-sol")
+        self.assertIn('model_reasoning_effort="high"', argv)
+        self.assertIn("codex: gpt-6.2-sol high", err.splitlines())
+        # The deny check runs with the same model.
+        self.assertTrue(all("-m" in c["argv"] for c in self.all_calls()))
+
+    def test_model_and_effort_overridable(self):
+        rc, out, err = self.run_review(DEV_CODEX_EFFORT="medium", DEV_CODEX_MODEL="gpt-old")
         self.assertEqual(rc, 0, out + err)
-        self.assertIn('model_reasoning_effort="medium"', self.calls()[-1]["argv"])
-        rc, out, err = self.run_review(DEV_CODEX_EFFORT="medium; rm -rf /")
-        self.assertEqual(rc, 2, out + err)
+        argv = self.calls()[-1]["argv"]
+        self.assertEqual(argv[argv.index("-m") + 1], "gpt-old")
+        self.assertIn('model_reasoning_effort="medium"', argv)
+        self.assertIn("being retired", err)
+
+    def test_unknown_model_or_effort_is_exit_3_with_reason(self):
+        for env, reason in ((dict(DEV_CODEX_MODEL="gpt-9-nonexistent"), "unknown codex model gpt-9-nonexistent"),
+                            (dict(DEV_CODEX_MODEL="gpt-old", DEV_CODEX_EFFORT="high"),
+                             "effort high not supported by gpt-old"),
+                            (dict(DEV_CODEX_EFFORT="medium; rm -rf /"), "invalid codex reasoning effort"),
+                            (dict(STUB_MODELS="fail"), "model check failed")):
+            with self.subTest(env=env):
+                rc, out, err = self.run_review(**env)
+                self.assertEqual(rc, 3, out + err)
+                self.assertIn(f"fallback: {reason}", out)
+                self.assertFalse(self.out.exists())
+        self.assertEqual(self.all_calls(), [])     # Codex never ran with a model it does not know
+
+    def test_fallback_is_logged_for_the_morning_report(self):
+        faillog = Path(self.tmp.name) / "fail.jsonl"
+        rc, out, err = self.run_review(DEV_CODEX_MODEL="nope", DEV_CODEX_FAILLOG=str(faillog))
+        self.assertEqual(rc, 3, out + err)
+        rec = json.loads(faillog.read_text().splitlines()[-1])
+        self.assertEqual((rec["kind"], rec["role"]), ("review", "diff"))
+        self.assertIn("unknown codex model nope", rec["reason"])
+        common = subprocess.run(["git", "-C", str(self.root), "rev-parse", "--path-format=absolute",
+                                 "--git-common-dir"], capture_output=True, text=True).stdout.strip()
+        self.assertEqual(os.path.realpath(rec["repo"]), os.path.realpath(common))
 
     def test_tokens_used_reported_on_stderr(self):
         rc, out, err = self.run_review()

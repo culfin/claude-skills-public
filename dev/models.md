@@ -9,6 +9,6 @@
 | Security review | **capable**; **critical** if the phase touches sign-in, permissions, payments, crypto, secrets, health or personal data, or shared-data migrations, and in pre-release full scans |
 | Fix agent (gate) | **standard**; **capable** from round 3; **critical** from round 4 or after a capable fix failed on that finding |
 | Spec checker with `Domain model:`; `/dev debug` with the cause unproven after a capable pass | **critical** |
-| Triage (issues, questions in packages) by given rules only; a pure lookup | **cheap**; triage weighing content: **standard** |
-| Second opinion (gate, `codex-review.sh`) | Codex's default |
+| Rule-decided work: triage or sorting by given rules; one edit across many files (translations, locators, renames) | Codex installed: `scripts/codex-task.sh`, then Claude's Diff review; never auth, secrets, migrations, data. Else, and a pure lookup: **cheap**; triage weighing content: **standard** |
+| Codex scripts | model, effort: `scripts/codex-config.py` |
 | Milestone End and pre-release full scans | **capable** |

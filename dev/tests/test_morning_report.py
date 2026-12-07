@@ -14,7 +14,7 @@ def run(tmp_path, state, *extra):
     log = tmp_path / "gh.log"
     log.write_text("")
     env = {**os.environ, "DEV_GH_BIN": str(HERE / "fake_gh.py"), "FAKE_GH_STATE": str(tmp_path / "state.json"),
-           "FAKE_GH_LOG": str(log)}
+           "FAKE_GH_LOG": str(log), "DEV_CODEX_FAILLOG": str(tmp_path / "failures.jsonl")}
     return subprocess.run([sys.executable, str(SCRIPT), "--repo", str(tmp_path), "--now", NOW, *extra],
                           capture_output=True, text=True, env=env, timeout=30)
 
@@ -47,7 +47,7 @@ def test_sections(tmp_path):
 
 def test_empty_sections_say_none(tmp_path):
     r = run(tmp_path, {"pr_list": [], "run_list": []})
-    assert r.returncode == 0 and r.stdout.count("- none") == 4
+    assert r.returncode == 0 and r.stdout.count("- none") == 5
 
 
 def test_gh_failure_is_one_line_exit_7(tmp_path):
@@ -74,3 +74,33 @@ def test_red_workflow_found_by_id_not_name(tmp_path):
     run_call = next(l for l in log.splitlines() if l.startswith("run list"))
     assert "--branch main" in run_call and "workflowDatabaseId" in run_call
     assert int(run_call.split("--limit ")[1].split()[0]) >= 200
+
+
+def git_repo(path):
+    subprocess.run(["git", "init", "-q", str(path)], check=True)
+    return os.path.realpath(subprocess.run(["git", "-C", str(path), "rev-parse", "--path-format=absolute",
+                                            "--git-common-dir"], capture_output=True, text=True).stdout.strip())
+
+
+def test_codex_failures_of_the_last_24_hours(tmp_path):
+    common = git_repo(tmp_path)
+    other = git_repo(tmp_path / "other")
+    now = 1768026600            # NOW as epoch
+    recs = [(now - 3600, common, "review", "diff", "quota"), (now - 7200, common, "review", "fix", "quota"),
+            (now - 600, common, "review", "fix", "timeout after 900 s"),
+            (now - 1800, common, "build", "", "unknown codex model gpt-x (not in codex debug models)"),
+            (now - 90000, common, "review", "diff", "quota"),          # older than 24 h
+            (now - 60, other, "review", "diff", "quota")]              # another repository
+    (tmp_path / "failures.jsonl").write_text("".join(
+        json.dumps({"t": t, "repo": r, "kind": k, "role": role, "reason": why}) + "\n" for t, r, k, role, why in recs)
+        + "not json\n")
+    r = run(tmp_path, {"pr_list": [], "run_list": []})
+    assert r.returncode == 0, r.stderr
+    assert section(r.stdout, "Codex failures (24 h)").strip().splitlines() == [
+        "- 2× quota (diff 1, fix 1)", "- 1× model (build 1)", "- 1× timeout (fix 1)"]
+
+
+def test_codex_failures_none(tmp_path):
+    git_repo(tmp_path)
+    r = run(tmp_path, {"pr_list": [], "run_list": []})
+    assert section(r.stdout, "Codex failures (24 h)").strip() == "- none"

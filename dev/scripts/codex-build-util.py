@@ -7,6 +7,7 @@
   remove      --top T --list F                 delete NUL-separated paths strictly inside T
   refdiff     BEFORE AFTER OWN_BRANCH          classify changed refs: own, shared, other
   sweep       --top T --scratch S --before F --pgid N --sid N
+  scope       --report F --allow GLOB...           --task: changed files inside --allow, none sensitive
 
 Git always runs against the recorded git dir and work tree, without system or global config,
 hooks or fsmonitor: nothing Codex wrote runs. Every check fails closed: a failing git listing or
@@ -14,7 +15,9 @@ an unreadable directory ends the command with exit 4 and `unreadable: <path>` or
 failed`, never a silently shorter list.
 """
 import argparse
+import fnmatch
 import json
+import re
 import os
 import shutil
 import signal
@@ -26,6 +29,10 @@ HOOK_FILES = {"lefthook.yml", "lefthook.yaml", ".lefthook.yml", ".lefthook.yaml"
               ".pre-commit-config.yaml"}
 HOOK_DIRS = {".husky", ".githooks"}
 CAP = 50
+# Paths codex-task.sh never changes (matched case-insensitively on the whole relative path).
+SENSITIVE = re.compile(
+    r"(auth|login|passw|secret|credential|crypt|permission|rbac|\bacl\b|session|oauth|jwt|"
+    r"migrat|seed|payment|billing|stripe|schema\.prisma|\.sql$|(^|/)\.env)", re.I)
 
 
 def git(a, *args):
@@ -391,6 +398,37 @@ def cmd_sweep(a):
     return 0
 
 
+def report_section(text, name):
+    """The `- path` lines of one section of an analyze report (paths as show() wrote them)."""
+    items, inside_section = [], False
+    for line in text.splitlines():
+        if re.fullmatch(r"[a-z-]+:", line):
+            inside_section = line == f"{name}:"
+        elif inside_section and line.startswith("- "):
+            items.append(line[2:])
+    return items
+
+
+def cmd_scope(a):
+    """--task: every changed file matches an --allow glob, none is sensitive, no hook changed.
+    Exit 0 silent, else exit 3 and one reason line."""
+    text = open(a.report, encoding="utf-8", errors="surrogateescape").read()
+    hooks = report_section(text, "hooks-changed")
+    if hooks:
+        print(f"task changed hooks or scripts: {', '.join(hooks[:5])}")
+        return 3
+    files = report_section(text, "files")
+    bad = [p for p in files if SENSITIVE.search(p)]
+    if bad:
+        print(f"task touched a sensitive path: {', '.join(bad[:5])}")
+        return 3
+    outside = [p for p in files if not any(fnmatch.fnmatchcase(p, g) for g in a.allow)]
+    if outside:
+        print(f"task changed paths outside --allow: {', '.join(outside[:5])}")
+        return 3
+    return 0
+
+
 def main():
     ap = argparse.ArgumentParser()
     sub = ap.add_subparsers(dest="cmd", required=True)
@@ -412,10 +450,13 @@ def main():
         s.add_argument(k, required=True)
     s.add_argument("--pgid", default=""); s.add_argument("--sid", default="")
     s.add_argument("--dry-run", action="store_true")
+    s = sub.add_parser("scope"); s.add_argument("--report", required=True)
+    s.add_argument("--allow", action="append", required=True)
     a = ap.parse_args()
     try:
         return {"env-targets": cmd_env_targets, "snapshot": cmd_snapshot, "analyze": cmd_analyze,
-                "remove": cmd_remove, "refdiff": cmd_refdiff, "sweep": cmd_sweep}[a.cmd](a)
+                "remove": cmd_remove, "refdiff": cmd_refdiff, "sweep": cmd_sweep,
+                "scope": cmd_scope}[a.cmd](a)
     except CheckFailed as e:
         print(show(str(e)))
         return 4

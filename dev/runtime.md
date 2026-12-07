@@ -14,6 +14,9 @@ Workflow and gate are the same on every host; this file maps the skill's words t
   `AskUserQuestion` = `request_user_input` where offered, else the chat question above; `Skill` = read
   the skill's `SKILL.md`; no `run_in_background` or Monitor — run tests, builds and `ci-watch.sh` in the
   foreground, long suites in parts.
+- **Codex review items on a Codex host** (`gate.md`, "Codex"): a fresh Claude subagent gives it
+  (same prompt, input, Codex's rule; evidence `substitute: <reason>`, `@…`); none could run →
+  `skipped: <reason>`. Exit 3 of `codex-review.sh` stays `skipped: codex failed — …`, never a substitute.
 - **Models:** a model per subagent only where the host supports it (`models.md`); else it inherits
   the current model. **Model hook** (`hooks/agent-model-check.py`, `SETUP.md`): denies a Claude Code
   `Agent` call without `model` (except `fork`); denied → repeat the call with the tier's model.

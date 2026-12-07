@@ -3,13 +3,16 @@
 
   python3 morning-report.py --repo DIR [--since 18:00] [--now ISO|EPOCH] [--branch main]
 
-Sections: Merged (PRs merged since --since), Open, Red (open PRs whose CI has a failure) and Main (the latest
-run of each workflow on --branch, default the repo's default branch, when it ended red). --since is HH:MM
+Sections: Merged (PRs merged since --since), Open, Red (open PRs whose CI has a failure), Main (the latest
+run of each workflow on --branch, default the repo's default branch, when it ended red) and Codex (fallbacks of
+the Codex scripts in this repository's worktrees in the 24 hours before --now, by reason: quota, timeout, model,
+sandbox, other; from codex-failures.py). --since is HH:MM
 (the latest such time in the past, so 18:00 at 07:30 means yesterday evening) or an ISO date-time; --now
 replaces the wall clock. If gh fails, the report is one failure line and exit 7.
 Exit codes: 0 ok, 2 bad input, 7 gh failed.
 """
 import argparse
+import importlib.util
 import datetime
 import json
 import os
@@ -55,6 +58,14 @@ def gh_json(repo, *args):
     if r.returncode:
         raise RuntimeError(r.stderr.strip() or f"gh {args[0]} {args[1]} failed")
     return json.loads(r.stdout or "[]")
+
+
+def codex_failures(repo, now):
+    path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "codex-failures.py")
+    spec = importlib.util.spec_from_file_location("codex_failures", path)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod.summary_lines(repo, 24, now.timestamp())
 
 
 def red(pr):
@@ -106,7 +117,8 @@ def main(argv=None):
     print(f"# {name} morning report (since {since.strftime('%Y-%m-%d %H:%M')})")
     for title, items in (("Merged", [fmt(p) for p in merged]), ("Open", [fmt(p) for p in rest]),
                          ("Red", [fmt(p) for p in reds]),
-                         ("Main", [f"- {r.get('workflowName')} red: {r.get('url')}" for r in main_red])):
+                         ("Main", [f"- {r.get('workflowName')} red: {r.get('url')}" for r in main_red]),
+                         ("Codex failures (24 h)", codex_failures(a.repo, now))):
         print(f"\n## {title}")
         print("\n".join(items) if items else "- none")
     return 0
