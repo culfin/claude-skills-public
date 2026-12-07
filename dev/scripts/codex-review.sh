@@ -130,8 +130,8 @@ binpath=$(command -v "$bin")
 realbin=$(python3 -c 'import os,sys; print(os.path.realpath(sys.argv[1]))' "$binpath")
 bindirs=("$(cd "$(dirname "$binpath")" && pwd -P)" "$(dirname "$realbin")")
 home=$(cd "$HOME" 2>/dev/null && pwd -P) || home=$HOME
-guarded=("$top" "$common")
-[[ "$(basename "$common")" == .git ]] && guarded+=("$(dirname "$common")")
+guarded=("$top" "$common") mainco=
+[[ "$(basename "$common")" == .git ]] && mainco=$(dirname "$common") && guarded+=("$mainco")
 for d in "${bindirs[@]}"; do
     [[ "$d" == / || "$d" == "$home" || "$home" == "$d"/* ]] && fallback "unsafe-codex-location"
     for g in "${guarded[@]}"; do
@@ -188,8 +188,9 @@ for p in ${DEV_CODEX_PREFIXES:-/opt/homebrew /usr/local /home/linuxbrew/.linuxbr
         [[ -d "$p/$sub" ]] && grant "$(cd "$p/$sub" && pwd -P)" read
     done
 done
-# Toolchains installed in $HOME (node, pnpm, cargo …): their install dir, or only bin/ when that dir
-# sits directly in $HOME (~/.cargo also holds registry credentials); never $HOME or a deny above.
+# Toolchains installed in $HOME (node, pnpm, cargo …): bin/lib/libexec/include/share of their install
+# dir (not etc/: a global npmrc), or only bin/ when that dir sits directly in $HOME (~/.cargo also
+# holds registry credentials); never $HOME, the repository or anything under a deny above.
 for t in ${DEV_CODEX_TOOLS-node pnpm npm cargo rustc python3 uv go bun deno}; do
     tp=$(command -v "$t" 2>/dev/null) || continue
     d=$(dirname "$(python3 -c 'import os,sys; print(os.path.realpath(sys.argv[1]))' "$tp")")
@@ -198,7 +199,8 @@ for t in ${DEV_CODEX_TOOLS-node pnpm npm cargo rustc python3 uv go bun deno}; do
     for c in "${creds[@]}" "${guarded[@]}"; do
         [[ "$d" == "$c" || "$d" == "$c"/* || "$c" == "$d"/* ]] && continue 2
     done
-    grant "$d" read
+    if [[ "$(basename "$d")" == bin ]]; then grant "$d" read; continue; fi
+    for sub in bin lib libexec include share; do [[ -d "$d/$sub" ]] && grant "$d/$sub" read; done
 done
 [[ -d "$home/.rustup/toolchains" ]] && grant "$home/.rustup/toolchains" read
 fs+=', glob_scan_max_depth=3, "/"={"**/.env"="deny", "**/.env.*"="deny"}}'
@@ -299,7 +301,8 @@ python3 "$here/codex-result.py" model-schema --schema "$schema" >"$work/schema.j
 # copied into it), others copied to $work/files with the path rewritten; secrets never.
 text="$(python3 "$here/codex-result.py" localize-prompt --prompt "$prompt" --analyzers "$here/../analyzers" \
     --to "$work/analyzers" --top "$top" --checkout "$wt" --files "$work/files" --home "$home" \
-    --root "$base" --root /tmp --root "$(getconf DARWIN_USER_TEMP_DIR 2>/dev/null || echo /tmp)" --deny "$common" ${maps[@]+"${maps[@]}"})" || fallback "prompt unreadable: $prompt"
+    --root "$base" --root /tmp --root "$(getconf DARWIN_USER_TEMP_DIR 2>/dev/null || echo /tmp)" \
+    --root "$(cd "$here/.." && pwd -P)" ${mainco:+--root "$mainco"} --deny "$common" ${maps[@]+"${maps[@]}"})" || fallback "prompt unreadable: $prompt"
 text="$text
 
 ${listed}Analyzer files (CONTRACT.md and the others): $work/analyzers/

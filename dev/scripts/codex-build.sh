@@ -290,13 +290,21 @@ profile() {
 
 # run_codex <dir> <scratch> <log> <answer> <codex exec args...>: sets rc, timed_out, codex_sid.
 run_codex() {
-    local dir=$1 tmp=$2 log=$3 ans=$4; shift 4
+    local dir=$1 tmp=$2 log=$3 ans=$4 xdb= seed; shift 4
+    # macOS xcrun shims (/usr/bin/git …) ignore $TMPDIR for their lookup cache: unwritable in the
+    # sandbox, each call took 20-45 s. The cache lives in the scratch dir, seeded from the one
+    # codex-review.sh keeps (≤ 1 day) when there is one; else Codex fills it on the first call.
+    if [[ -x /usr/bin/xcrun && "$(uname)" == Darwin ]]; then
+        seed="${XDG_CACHE_HOME:-$home/.cache}/dev-codex/xcrun-db"
+        [[ -s "$seed" && -z "$(find "$seed" -mtime +0 2>/dev/null)" ]] && cp "$seed" "$tmp/xcrun_db"
+        xdb=", xcrun_db=$(q "$tmp/xcrun_db")"
+    fi
     set -m      # own process group, so the watchdog and the trap reach every Codex child
     ( cd "$dir" && exec "$bin" exec --ephemeral --ignore-user-config --ignore-rules --skip-git-repo-check \
         --color never -C "$dir" \
         -c 'default_permissions="dev-build"' -c "permissions.dev-build.filesystem=$fs" \
         -c 'permissions.dev-build.network.enabled=false' -c 'approval_policy="never"' \
-        -c "shell_environment_policy.set={TMPDIR=$(q "$tmp"), GIT_CONFIG_GLOBAL=\"/dev/null\", GIT_TERMINAL_PROMPT=\"0\"}" \
+        -c "shell_environment_policy.set={TMPDIR=$(q "$tmp"), GIT_CONFIG_GLOBAL=\"/dev/null\", GIT_TERMINAL_PROMPT=\"0\"$xdb}" \
         "${codexargs[@]}" -o "$ans" "$@" </dev/null >"$log" 2>&1 ) &
     pid=$!
     set +m

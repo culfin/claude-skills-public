@@ -233,6 +233,9 @@ class CodexReviewTests(unittest.TestCase):
             self.assertEqual(len(env), 1, overrides)
             env = tomllib.loads("x = " + env[0].split("=", 1)[1])["x"]
             self.assertEqual((env["TMPDIR"], env["GIT_CONFIG_GLOBAL"]), (writes[0], "/dev/null"))
+            if sys.platform == "darwin" and os.path.exists("/usr/bin/xcrun"):
+                # xcrun ignores $TMPDIR: without a writable cache every /usr/bin/git call took 20-45 s.
+                self.assertEqual(env["xcrun_db"], writes[0] + "/xcrun_db")
             # --sandbox would switch Codex back to the legacy sandbox and drop the deny rule
             self.assertFalse({"-s", "--sandbox"} & set(argv), argv)
             self.assertNotIn("--dangerously-bypass-approvals-and-sandbox", argv)
@@ -626,6 +629,34 @@ class CodexReviewTests(unittest.TestCase):
         self.assertIn("Not committed at the reviewed commit, copied into the checkout", prompt)
         self.assert_clean()
 
+    def test_localize_keeps_home_and_secrets_closed(self):
+        base = self.root.parent
+        home, tmp, files = base / "h", base / "t", base / "w" / "files"      # w = the script's $work
+        for d in (home, tmp):
+            d.mkdir()
+        (home / "notes.md").write_text("private\n")
+        (tmp / "credentials.json").write_text("{}\n")
+        (tmp / "id_ed25519").write_text("key\n")
+        (tmp / "spec.md").write_text("spec\n")
+        clone = base / "w" / "clone"
+        git(base, "clone", "-q", str(self.root), str(clone))
+        prompt = base / "p.md"
+        prompt.write_text(f"Repo: {self.root}. Code: {self.root}/calc.py\nNotes: {home}/notes.md\n"
+                          f"Keys: {tmp}/credentials.json {tmp}/id_ed25519\nSpec: {tmp}/spec.md\n")
+        p = subprocess.run([sys.executable, str(DEV / "scripts" / "codex-result.py"), "localize-prompt",
+                            "--prompt", str(prompt), "--analyzers", str(DEV / "analyzers"), "--to", str(base / "w" / "an"),
+                            "--top", str(self.root), "--checkout", str(clone), "--files", str(files),
+                            "--home", str(home), "--root", str(tmp)], capture_output=True, text=True)
+        self.assertEqual(p.returncode, 0, p.stderr)
+        out = p.stdout
+        self.assertIn(f"Repo: {clone}. Code: {clone}/calc.py", out)        # committed: no copy
+        self.assertIn(f"Notes: {home}/notes.md", out)                      # $HOME outside a root: untouched
+        self.assertIn(f"Spec: {files}/1/spec.md", out)
+        self.assertIn("credentials.json (may not go to Codex)", out)
+        self.assertIn("id_ed25519 (may not go to Codex)", out)
+        self.assertEqual(sorted(str(f.relative_to(files)) for f in files.rglob("*") if f.is_file()), ["1/spec.md"])
+        self.assertEqual(git(clone, "status", "--porcelain"), "")           # nothing copied into the clone
+
     def test_write_rule_checked_without_the_model(self):
         rc, out, err = self.run_review(STUB_SANDBOX="leak")
         self.assertEqual((rc, out.strip()), (3, "fallback: write-rule-not-enforced"), err)
@@ -649,13 +680,18 @@ class CodexReviewTests(unittest.TestCase):
             d.mkdir(parents=True)
             (d / name).write_text("#!/bin/sh\n")
             (d / name).chmod(0o755)
+        for sub in ("lib", "etc"):
+            (home / ".local/lib/nodejs/node-v1" / sub).mkdir()
         path = ":".join(str(d) for d in tools.values()) + ":" + os.environ["PATH"]
         rc, out, err = self.run_review(HOME=str(home), PATH=path, DEV_CODEX_TOOLS="node cargo deno uv go")
         self.assertEqual(rc, 0, out + err)
         perm = [a for a in self.calls()[0]["argv"] if a.startswith("permissions.dev-review.filesystem=")][0]
         table = tomllib.loads("x = " + perm.split("=", 1)[1])["x"]
         home = home.resolve()
-        self.assertEqual(table.get(str(home / ".local/lib/nodejs/node-v1")), "read")   # the install dir
+        node = home / ".local/lib/nodejs/node-v1"
+        self.assertEqual((table.get(str(node / "bin")), table.get(str(node / "lib"))), ("read", "read"))
+        self.assertNotIn(str(node), table)
+        self.assertNotIn(str(node / "etc"), table)                                     # a global npmrc lives there
         self.assertEqual(table.get(str(home / ".cargo/bin")), "read")                  # bin only: ~/.cargo has credentials
         self.assertNotIn(str(home / ".cargo"), table)
         self.assertEqual(table.get(str(home / "bin")), "read")

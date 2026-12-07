@@ -24,9 +24,10 @@ directory. With --top/--checkout/--files every other path the prompt names becom
 the most frequent sandbox failure was Codex refused a requirement, diff or brief the prompt named
 in the working repository or /tmp: an --input original → its copy; a file of --top → the clone's
 file (missing there: copied into the clone, never over a tracked one, relative names too); a file
-or small directory under --home or a --root → a copy in --files. Never copied: `.env*`, credential
-folders, --deny, $HOME or a root itself, files over 2 MB, trees over 200 files or 5 MB; those are
-listed at the end as "not available here".
+or small directory under a --root (temp dirs, the skill, the main checkout) → a copy in --files;
+elsewhere in $HOME nothing. Never copied: credential names (`.env*`, `.npmrc`, keys, `*secret*` …),
+credential folders, --deny, $HOME or a root itself, files over 2 MB, trees over 200 files or 5 MB;
+those are listed at the end as "not available here".
 `model-schema`: prints the schema for Codex's --output-schema without `minimum`/`minLength`, so the
 model can still answer `files_read: 0` honestly instead of being forced into a made-up number; the
 bounds are checked here.
@@ -104,8 +105,14 @@ SKIP_DIRS = {".git", "node_modules"}
 CRED_DIRS = (".ssh", ".aws", ".config", ".codex", ".gnupg", ".docker", ".kube", "Library/Keychains")
 
 
+# Names that hold credentials: never copied, wherever they sit (the profile denies only folders).
+SECRET_NAME = re.compile(r"^(?:\.env(?:\..*)?|\.npmrc|\.netrc|\.pypirc|\.pgpass|\.git-credentials|\.htpasswd"
+                         r"|id_(?:rsa|dsa|ecdsa|ed25519)(?:\.pub)?|.*\.(?:pem|key|p12|pfx|keystore|jks)"
+                         r"|.*(?:credential|secret|password).*|.*tokens?\.(?:txt|json|ya?ml|toml))$", re.I)
+
+
 def is_env(name):
-    return name == ".env" or name.startswith(".env.")
+    return bool(SECRET_NAME.match(name))
 
 
 def under(path, root):
@@ -128,27 +135,22 @@ def tree(src):
     return files
 
 
-def copy_into(src, dest, keep_existing=False):
-    """Copies a file or a small tree; the number of files written, None when it is too large."""
+def copy_into(src, dest):
+    """Copies a file or a small tree to a new place; the number of files, None when too large."""
     if os.path.isfile(src):
         if os.path.getsize(src) > FILE_MAX:
             return None
-        if keep_existing and os.path.exists(dest):
-            return 0
         os.makedirs(os.path.dirname(dest), exist_ok=True)
         shutil.copyfile(src, dest)
         return 1
     files = tree(src)
     if files is None:
         return None
-    n = 0
-    for rel in files:
-        if not (keep_existing and os.path.exists(os.path.join(dest, rel))):
-            os.makedirs(os.path.dirname(os.path.join(dest, rel)), exist_ok=True)
-            shutil.copyfile(os.path.join(src, rel), os.path.join(dest, rel))
-            n += 1
     os.makedirs(dest, exist_ok=True)
-    return n
+    for rel in files:
+        os.makedirs(os.path.dirname(os.path.join(dest, rel)), exist_ok=True)
+        shutil.copyfile(os.path.join(src, rel), os.path.join(dest, rel))
+    return len(files)
 
 
 def localize_prompt(text, src, dest, top=None, checkout=None, files=None, inputs=(), home=None,
@@ -168,11 +170,11 @@ def localize_prompt(text, src, dest, top=None, checkout=None, files=None, inputs
     work = os.path.dirname(checkout)
     inputs = {os.path.realpath(o): c for o, c in inputs}
     secret = [os.path.join(home, d) for d in CRED_DIRS] + [os.path.realpath(d) for d in deny]
-    roots = [home] + [os.path.realpath(r) for r in roots]
+    roots = [os.path.realpath(r) for r in roots]
     added, missing, done, n = [], [], {}, 0
 
     def unsafe(real):
-        return (any(is_env(part) for part in real.split(os.sep)) or any(under(real, s) for s in secret)
+        return (is_env(os.path.basename(real)) or any(under(real, s) for s in secret)
                 or real in (home, "/") or any(real == os.path.realpath(r) for r in roots))
 
     def place(token):
@@ -190,17 +192,18 @@ def localize_prompt(text, src, dest, top=None, checkout=None, files=None, inputs
             return None
         if real in inputs:
             return inputs[real] + token[len(raw):]
+        rel = os.path.relpath(real, top) if under(real, top) else None
+        there = os.path.join(checkout, rel) if rel else None
+        if rel and os.path.exists(there):    # in the reviewed commit: its version, nothing copied
+            tail = "/" if raw.endswith("/") and not there.endswith("/") else ""
+            return None if not os.path.isabs(raw) else os.path.normpath(there) + tail + token[len(raw):]
         if unsafe(real):
             missing.append(f"{raw} (may not go to Codex)")
             return None
-        if under(real, top):
-            rel = os.path.relpath(real, top)
+        if rel:
             if rel.split(os.sep)[0] in SKIP_DIRS:
                 return None
-            there = os.path.join(checkout, rel)
-            if os.path.isfile(real) and os.path.exists(there):
-                return None if not os.path.isabs(raw) else there + token[len(raw):]
-            copied = copy_into(real, there, keep_existing=True)
+            copied = copy_into(real, there)
             if copied is None:
                 missing.append(f"{raw} (too large)")
                 return None
@@ -210,7 +213,7 @@ def localize_prompt(text, src, dest, top=None, checkout=None, files=None, inputs
         if not os.path.isabs(raw) and not raw.startswith("~/"):
             return None
         if not any(under(real, r) for r in roots):
-            return None                      # a system path: readable as it is, or not needed
+            return None          # $HOME at large stays closed; system paths are readable or not needed
         n += 1
         there = os.path.join(files, str(n), os.path.basename(real.rstrip(os.sep)))
         if copy_into(real, there) is None:
