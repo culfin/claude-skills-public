@@ -72,9 +72,21 @@ Brings an existing project to the standard above, as its own branch and PR; no p
    `## Core Value`), keeps every other key and comment, and fixes the head. Over ~5,000 words it moves
    completed milestones, then done phases, verbatim to `docs/roadmap-archive/`. It never changes a
    phase's state; a line it would lose → exit 2, nothing written.
-2. Exit 2 → merge the named blocks by hand, dropping no setting, and rerun. `left:` → move the
+2. **Guards first:** the dry run's `guards:` names the repo's tests that read ROADMAP.md or the archive.
+   Read them before the real run; what they require goes into the frontmatter, never into a hand fix
+   after the tool (the next align or milestone end would undo it):
+   ```yaml
+   defaults:
+     archive:
+       keep: ['[—]', '-core']     # a phase line containing one of these stays in ROADMAP.md
+       prefix: roadmap-erledigt-  # archive file names; without it: the existing files' prefix
+   ```
+   After the run, run those tests (the project's test command); red → restore ROADMAP.md, STATE.md and the
+   archive (`git checkout`, new files deleted), adjust `defaults.archive`, rerun. Commit only green.
+3. Exit 2 → merge the named blocks by hand, dropping no setting, and rerun. `left:` → move the
    finished prose it names (old decisions, reports, history) by hand, verbatim, to
    `docs/roadmap-archive/<slug>.md`, a pointer line in its place; open phases stay as they are.
-3. `state-check.py check` shows no `frontmatter:` and, unless only open phases are left, no `size:`
+   `left: STATE.md` → `state-old-format.md`, "Migration", as its own commit.
+4. `state-check.py check` shows no `frontmatter:` and, unless only open phases are left, no `size:`
    for ROADMAP.md. Commit ROADMAP.md, STATE.md and `docs/roadmap-archive/` as `roadmap: align to the
    /dev standard`, push, open the PR (`runtime.md`; OpenBot task: `DONE` with the PR, the lead merges).

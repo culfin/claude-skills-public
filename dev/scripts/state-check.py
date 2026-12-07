@@ -11,8 +11,10 @@
 
 - `size:` STATE.md over STATE_LIMIT words or ROADMAP.md over ROADMAP_LIMIT words. Every session
   start reads both; one project measured 71 000 words in STATE.md and 120 000 in ROADMAP.md, read
-  again on every turn. With STATE.md too large the three largest sections follow; with ROADMAP.md
-  too large, every completed milestone is listed as `archivable:`.
+  again on every turn. With STATE.md too large the three largest sections follow (text above the
+  first `## ` counts as one) — `align` leaves STATE.md alone, `migrate` and moving by hand shrink it;
+  with ROADMAP.md too large, every completed milestone is listed as `archivable:` (unless all of its
+  phases are kept, below).
 - `frontmatter:` ROADMAP.md's frontmatter is not the /dev standard — `defaults:` with
   `second-opinion: codex`, `flow: lean`, `builder: codex` and no `gate:` (owner decision for every
   project) — or still in an old layout: `phase-types:`/`skills:` at the top level, a phase type holding
@@ -60,6 +62,20 @@ one line pointing to the archive; nothing is deleted. Gate summaries are moved o
 phase number of the milestone is unique in ROADMAP.md (numbering restarted per milestone would
 make the match ambiguous). `--dry-run` prints what would move and writes nothing.
 
+Project rules for `archive` and `align`, in ROADMAP.md's frontmatter (a block, not `{…}`):
+
+    defaults:
+      archive:
+        keep: ['[—]', '-core']     # a phase line containing one of these stays in ROADMAP.md
+        prefix: roadmap-erledigt-  # archive file name: <prefix><slug>.md
+
+Kept phases (with their indented lines) stay under their milestone heading, below the `Done:` line;
+a milestone with only kept phases left is not touched again. The archive file of a milestone is the
+one its `Done:` line names; else `<prefix><slug>.md` — without `prefix:`, the prefix the existing
+archive files share before their milestone slug (from `Done:` lines and `# <heading> — archived`
+first lines; mixed → none). After writing, `guards:` lists the repo's test files (git grep, test
+paths only) that mention ROADMAP.md, roadmap-archive or the prefix: run them before the commit.
+
 Phase files `.dev/phase-<N>.md` and gate files `docs/gates/phase-<N>.md` live next to ROADMAP.md;
 <N> is the phase id verbatim from ROADMAP.md (3, 6a, 4.1), only `[0-9A-Za-z.]`. Line 1 of a phase
 file is `Branch: <branch>`.
@@ -75,6 +91,8 @@ file is `Branch: <branch>`.
 - size: over ROADMAP_LIMIT words → `archive` for every completed milestone; still over → the
   `[x]`/`[—]` phases of open milestones (each with its indented lines) move verbatim to the
   milestone's archive file, a `Done: …` line in their place (a later `archive` merges it).
+`defaults.archive` applies; `guards:` follows as for `archive`; STATE.md over STATE_LIMIT → a
+`left: STATE.md` line (align does not touch it: `migrate`, then by hand).
 Before anything is written every original line is checked: unchanged in ROADMAP.md or verbatim in
 the archive (only the old first heading and merged `Done:` lines may go); open phases must be
 unchanged. A miss → exit 2, nothing written. `--dry-run` prints the same and writes nothing.
@@ -354,15 +372,21 @@ def check(root, main=None, branch=None, today=None):
     out = []
     if words(stext) > STATE_LIMIT:
         lines = stext.splitlines()
-        big = sorted(((words("\n".join(lines[s:e])), lines[s].strip()) for s, e in sections(lines, 2)),
+        secs = sections(lines, 2)
+        top = secs[0][0] if secs else len(lines)  # text above the first '## ' counts as a section too
+        big = sorted([(words("\n".join(lines[s:e])), lines[s].strip()) for s, e in secs]
+                     + ([(words("\n".join(lines[:top])), "(above the first ##)")] if top else []),
                      reverse=True)[:3]
         out.append(f"size: STATE.md has {words(stext)} words (limit {STATE_LIMIT}); largest: "
-                   + "; ".join(f"{h} ({n})" for n, h in big))
+                   + "; ".join(f"{h} ({n})" for n, h in big) + " — align leaves STATE.md alone: `migrate` "
+                   "first if `migrate:` is listed, then move finished sections verbatim to docs/roadmap-archive/")
     if words(rtext) > ROADMAP_LIMIT:
         out.append(f"size: ROADMAP.md has {words(rtext)} words (limit {ROADMAP_LIMIT})")
         lines = rtext.splitlines()
+        keep = settings(rtext)[0]["keep"]
         done = [(h[:60], words("\n".join(lines[s:e]))) for h, s, e, ps in milestones(rtext)
-                if all(st in DONE for _, st in ps)]
+                if all(st in DONE for _, st in ps)
+                and any(not is_kept(lines[a], keep) for a, *_ in phase_blocks(lines, s, e))]
         if done:
             out.append(f"archivable: {len(done)} completed milestones, {sum(n for _, n in done)} words — "
                        + "; ".join(h for h, _ in done[:5]) + ("; …" if len(done) > 5 else ""))
@@ -470,7 +494,106 @@ def slug(text):
     return re.sub(r"[^a-z0-9]+", "-", text.lower()).strip("-")[:60] or "milestone"
 
 
-STUB = re.compile(r"^Done: (\d+) phases? \((.+)\) — details in `[^`]+`\s*$")
+STUB = re.compile(r"^Done: (\d+) phases? \((.+)\) — details in `([^`]+)`\s*$")
+ARCHIVE_DIR = "docs/roadmap-archive"
+ARCHIVE_HEAD = re.compile(r"^# (.+?) — (?:done phases, )?archived \d{4}-\d{2}-\d{2}")
+TEST_PATH = re.compile(r"(^|/)(tests?|specs?|__tests__|e2e|guards?)/|(^|/)test_[^/]*$|_test\.\w+$|\.(test|spec)\.\w+$")
+
+
+def phase_blocks(rlines, s, e):
+    """[(start, end, phase id, state char)] of the phases in lines s..e, each with its indented lines."""
+    out, i = [], s
+    while i < e:
+        m = PHASE.match(rlines[i])
+        if not m:
+            i += 1
+            continue
+        j = i + 1
+        while j < e and (not rlines[j].strip() or _indent(rlines[j]) > _indent(rlines[i])):
+            j += 1
+        while j - 1 > i and not rlines[j - 1].strip():
+            j -= 1
+        out.append((i, j, m.group(3), m.group(1)))
+        i = j
+    return out
+
+
+def is_kept(line, keep):
+    return any(k in line for k in keep)
+
+
+def settings(text):
+    """`defaults.archive` of ROADMAP.md: ({"keep", "prefix"}, error or None)."""
+    return archive_settings(split_fm(text)[0])
+
+
+def archive_settings(fm):
+    out = {"keep": [], "prefix": ""}
+    top = {b["key"]: b for b in blocks(fm or [], 0) if b["key"]}
+    a = {b["key"]: b for b in children(top.get("defaults"))[0] if b["key"]}.get("archive") if "defaults" in top else None
+    if not a:
+        return out, None
+    if _value(a["head"]):
+        return out, "write `defaults.archive:` as a block, `keep:` and `prefix:` on their own lines"
+    for b in children(a)[0]:
+        if b["key"] == "prefix":
+            out["prefix"] = _value(b["head"])
+        elif b["key"] == "keep":
+            v = (KEY.match(b["head"]).group(3) or "").split(" #")[0].strip()
+            if v.startswith("["):
+                raw = re.findall(r"'[^']*'|\"[^\"]*\"|[^,\s][^,]*", v[1:v.rindex("]")] if "]" in v else v[1:])
+            else:
+                raw = [l.strip()[2:].split(" #")[0] for l in b["body"] if l.strip().startswith("- ")]
+            out["keep"] = [x.strip().strip("'\"") for x in raw if x.strip().strip("'\"")]
+    return out, None
+
+
+def detect_prefix(root, rtext):
+    """The name prefix the existing archive files share before their milestone slug ('' if none or mixed)."""
+    found = set()
+    lines = rtext.splitlines()
+    for a, b in sections(lines, 2):
+        for l in lines[a + 1:b]:
+            m = STUB.match(l)
+            stem = Path(m.group(3)).stem if m else ""
+            if m and stem.endswith(slug(lines[a][3:])):
+                found.add(stem[:-len(slug(lines[a][3:]))])
+    d = Path(root) / ARCHIVE_DIR
+    for f in sorted(d.glob("*.md")) if d.is_dir() else []:
+        first = f.read_text(encoding="utf-8").split("\n", 1)[0]
+        m = ARCHIVE_HEAD.match(first)
+        if m and not f.name.startswith("state-") and f.stem.endswith(slug(m.group(1))):
+            found.add(f.stem[:-len(slug(m.group(1)))])
+    return found.pop() if len(found) == 1 else ""
+
+
+def archive_rel(root, rtext, heading, prior, cfg):
+    """A milestone's archive file: the one its stub names, else <prefix><slug>.md (prefix set or detected)."""
+    if prior:
+        return prior[0][1].group(3)
+    pre = cfg["prefix"] or detect_prefix(root, rtext)
+    name = slug(heading)
+    return f"{ARCHIVE_DIR}/{name if name.startswith(pre) else pre + name}.md"
+
+
+def guards(root):
+    """Test files of the repo that read ROADMAP.md or the archive (git grep over tracked files)."""
+    top = git(root, "rev-parse", "--show-toplevel")
+    if not top:
+        return []
+    pre = settings((Path(root) / "ROADMAP.md").read_text(encoding="utf-8"))[0]["prefix"] \
+        if (Path(root) / "ROADMAP.md").is_file() else ""
+    terms = ["ROADMAP.md", "roadmap-archive"] + ([pre] if pre else [])
+    hits = git(top, "grep", "-l", "-I", "-F", *[x for t in terms for x in ("-e", t)]) or ""
+    return [f for f in hits.splitlines() if TEST_PATH.search(f) and not f.endswith(".md")]
+
+
+def say_guards(root):
+    g = guards(root)
+    if g:
+        print(f"guards: {', '.join(g[:8])}{' …' if len(g) > 8 else ''} — they read ROADMAP.md or the archive: "
+              "run them before the commit; red → restore the files, add what they need to "
+              "`defaults.archive` (keep:, prefix:), rerun")
 
 
 def archive(root, name, dry_run=False, today=None):
@@ -488,12 +611,23 @@ def archive(root, name, dry_run=False, today=None):
     if open_:
         print(f"archive: {heading} still has open phases: " + ", ".join(f"Phase {i}" for i in open_), file=sys.stderr)
         return 2
+    cfg, err = settings(rtext)
+    if err:
+        print(f"archive: {err}; nothing written", file=sys.stderr)
+        return 2
     rlines = rtext.splitlines()
-    rel = f"docs/roadmap-archive/{slug(heading)}.md"
-    target = root / rel
     # A milestone archived before keeps its stub line; a second archive adds to it instead of replacing it.
     prior = [(i, m) for i in range(s + 1, e) if (m := STUB.match(rlines[i]))]
-    body = "\n".join(l for i, l in enumerate(rlines[s:e], s) if i not in {j for j, _ in prior}).rstrip()
+    rel = archive_rel(root, rtext, heading, prior, cfg)
+    target = root / rel
+    stay = [(a, b) for a, b, _, _ in phase_blocks(rlines, s, e) if is_kept(rlines[a], cfg["keep"])]
+    stay_idx = {n for a, b in stay for n in range(a, b)}
+    ids = [m.group(3) for i in range(s, e) if (m := PHASE.match(rlines[i])) and i not in stay_idx]
+    if not ids:
+        print(f"archive: {heading} — nothing to move ({len(stay)} kept by defaults.archive.keep)")
+        return 0
+    body = "\n".join(l for i, l in enumerate(rlines[s:e], s)
+                     if i not in {j for j, _ in prior} and i not in stay_idx).rstrip()
     all_ids = [i for m in milestones(rtext) for i, _ in m[3]]
     unique = all(all_ids.count(i) == 1 for i in ids)
     moved, slines = [], []
@@ -509,9 +643,12 @@ def archive(root, name, dry_run=False, today=None):
     summaries = "\n\n".join("\n".join(slines[a:b]).rstrip() for a, b in moved)
     date = (today or datetime.date.today()).isoformat()
     print(f"archive: {heading} — {len(ids)} phases, {words(body)} words, {len(moved)} gate summaries → {rel}")
+    if stay:
+        print(f"kept: {len(stay)} phase{'s' if len(stay) != 1 else ''} in ROADMAP.md (defaults.archive.keep)")
     if not unique:
         print("archive: phase numbers repeat in ROADMAP.md — gate summaries stay in STATE.md")
     if dry_run:
+        say_guards(root)
         return 0
     target.parent.mkdir(parents=True, exist_ok=True)
     old = target.read_text(encoding="utf-8") if target.is_file() else ""
@@ -524,10 +661,12 @@ def archive(root, name, dry_run=False, today=None):
     count = len(ids) + sum(int(m.group(1)) for _, m in prior)
     span = ", ".join([m.group(2) for _, m in prior] + [span])
     stub = [rlines[s], "", f"Done: {count} phase{'s' if count != 1 else ''} ({span}) — details in `{rel}`", ""]
+    stub += [l for a, b in stay for l in rlines[a:b]] + ([""] if stay else [])
     roadmap.write_text("\n".join(rlines[:s] + stub + rlines[e:]).rstrip() + "\n", encoding="utf-8")
     if moved:
         keep = [l for i, l in enumerate(slines) if not any(a <= i < b for a, b in moved)]
         state.write_text("\n".join(keep).rstrip() + "\n", encoding="utf-8")
+    say_guards(root)
     return 0
 
 
@@ -820,21 +959,10 @@ def archive_done(root, heading, today=None):
     if len(hit) != 1:
         return []
     _, s, e, _ = hit[0]
-    found, i, first = [], s + 1, None
-    while i < e:
-        m = PHASE.match(rlines[i])
-        if m and first is None:
-            first = i
-        if m and m.group(1) in DONE:
-            j = i + 1
-            while j < e and (not rlines[j].strip() or _indent(rlines[j]) > _indent(rlines[i])):
-                j += 1
-            while j - 1 > i and not rlines[j - 1].strip():
-                j -= 1
-            found.append((i, j, m.group(3)))
-            i = j
-        else:
-            i += 1
+    cfg = settings("\n".join(rlines))[0]
+    every = phase_blocks(rlines, s + 1, e)
+    first = every[0][0] if every else None
+    found = [(a, b, pid) for a, b, pid, st in every if st in DONE and not is_kept(rlines[a], cfg["keep"])]
     if not found:
         return []
     runs = []
@@ -844,8 +972,8 @@ def archive_done(root, heading, today=None):
         else:
             runs.append([pid, pid])
     spans = [f"Phase {a}" if a == b else f"Phase {a} – Phase {b}" for a, b in runs]
-    rel = f"docs/roadmap-archive/{slug(heading)}.md"
     prior = [(n, STUB.match(rlines[n])) for n in range(s + 1, e) if STUB.match(rlines[n])]
+    rel = archive_rel(root, "\n".join(rlines), heading, prior, cfg)
     count = len(found) + sum(int(m.group(1)) for _, m in prior)
     span = ", ".join([m.group(2) for _, m in prior] + spans)
     stub = f"Done: {count} phase{'s' if count != 1 else ''} ({span}) — details in `{rel}`"
@@ -899,6 +1027,7 @@ def align(root, dry_run=False, today=None):
     orig = (root / "ROADMAP.md").read_text(encoding="utf-8")
     fm, body = split_fm(orig)
     new_fm, notes, core, err = align_frontmatter(fm)
+    err = err or archive_settings(fm)[1]
     if err:
         print(f"align: {err} — merge by hand, then rerun; nothing written")
         return 2
@@ -955,6 +1084,11 @@ def align(root, dry_run=False, today=None):
             return 2
         for n in notes:
             print(n)
+        st = tmp / "STATE.md"
+        if st.is_file() and words(st.read_text(encoding="utf-8")) > STATE_LIMIT:
+            print(f"left: STATE.md has {words(st.read_text(encoding='utf-8'))} words (limit {STATE_LIMIT}) — align "
+                  "leaves it alone: state-check.py migrate --dry-run, then migrate; still over → move its largest "
+                  "finished sections verbatim to docs/roadmap-archive/ (`check` names them)")
         if words(text) > ROADMAP_LIMIT:
             lines = text.split("\n")
             big = sorted(((words("\n".join(lines[s:e])), lines[s].strip()) for s, e in sections(lines, 2)),
@@ -980,6 +1114,8 @@ def align(root, dry_run=False, today=None):
             for f, dst in changed:
                 dst.parent.mkdir(parents=True, exist_ok=True)
                 shutil.copy2(f, dst)
+        if any(ARCHIVE_DIR in str(d) for _, d in changed):
+            say_guards(root)
     return 0
 
 
