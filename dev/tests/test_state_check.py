@@ -872,6 +872,152 @@ Done when: a user signs in
         self.assertEqual(r.returncode, 0, r.stderr)
         self.assertIn("builder: codex", (self.root / "ROADMAP.md").read_text())
 
+    # --- project archive settings (defaults.archive), guards, STATE.md left to migrate ---
+
+    KEEP_FM = ("---\nproject: shop\ndefaults:\n  second-opinion: codex\n  flow: lean\n  builder: codex\n"
+               "  archive:\n    keep:\n      - '[—]'   # the guard test reads them\n      - '-core'\n---\n")
+
+    def guard(self, name="tests/roadmap-guard.test.ts", text="readFileSync('ROADMAP.md')"):
+        f = self.root / name
+        f.parent.mkdir(parents=True, exist_ok=True)
+        f.write_text(text)
+        git(self.root, "add", "-A")
+        git(self.root, "commit", "-qm", "guard")
+
+    def archive_out(self, name):
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf):
+            rc = sc.archive(self.root, name, today=TODAY)
+        return rc, buf.getvalue()
+
+    def test_archive_settings_are_read_from_the_frontmatter(self):
+        fm = self.KEEP_FM.replace("---\n", "", 1).split("---\n")[0].split("\n")
+        self.assertEqual(sc.archive_settings(fm), ({"keep": ["[—]", "-core"], "prefix": ""}, None))
+        self.assertEqual(sc.archive_settings(["defaults:", "  archive:", "    prefix: roadmap-erledigt-"]),
+                         ({"keep": [], "prefix": "roadmap-erledigt-"}, None))
+        self.assertEqual(sc.archive_settings(["defaults:", "  archive:", "    keep: ['[—]', '-core']"])[0]["keep"],
+                         ["[—]", "-core"])
+        self.assertIsNotNone(sc.archive_settings(["defaults:", "  archive: { keep: [x] }"])[1])
+        doc = (SCRIPT.parents[1] / "roadmap-creation.md").read_text()
+        example = doc.split("```yaml\n")[-1].split("```")[0].split("\n")
+        self.assertEqual(sc.archive_settings([l[3:] for l in example])[0],
+                         {"keep": ["[—]", "-core"], "prefix": "roadmap-erledigt-"})
+
+    def test_archive_leaves_kept_phases_in_the_roadmap(self):
+        (self.root / "ROADMAP.md").write_text(self.KEEP_FM + self.body())
+        rc, out = self.archive_out("Milestone 1")
+        self.assertEqual(rc, 0, out)
+        road = (self.root / "ROADMAP.md").read_text()
+        self.assertIn("## Milestone 1: Base\n\nDone: 1 phase (Phase 1) — details in "
+                      "`docs/roadmap-archive/milestone-1-base.md`\n\n- [—] Phase 2 — Old idea @type:ui\n", road)
+        arch = (self.root / "docs/roadmap-archive/milestone-1-base.md").read_text()
+        self.assertIn("- [x] Phase 1 — Database", arch)
+        self.assertNotIn("Phase 2", arch)
+        self.assertIn("kept: 1 phase", out)
+        # a second run has nothing left to move and changes nothing
+        before = road, arch
+        rc, out = self.archive_out("Milestone 1")
+        self.assertEqual(rc, 0)
+        self.assertEqual(((self.root / "ROADMAP.md").read_text(),
+                          (self.root / "docs/roadmap-archive/milestone-1-base.md").read_text()), before)
+
+    def test_align_keeps_guarded_phases_and_a_rerun_changes_nothing(self):
+        text = self.big().replace("  builder: claude\n  gate: slim\n", "  builder: codex\n  archive:\n"
+                                  "    keep: ['[—]', '-core']\n").replace("Phase 3 — Login", "Phase 3 — Login-core")
+        (self.root / "ROADMAP.md").write_text(text)
+        rc, out = self.align()
+        self.assertEqual(rc, 0, out)
+        road = (self.root / "ROADMAP.md").read_text()
+        self.assertIn("- [—] Phase 2 — Old idea @type:ui", road)
+        self.assertIn("- [x] Phase 3 — Login-core @type:auth", road)
+        self.assertNotIn("- [x] Phase 1 — List", road)
+        self.assertNotIn("- [x] Phase 5 — Logout", road)
+        files = {p: p.read_text() for p in self.root.rglob("*.md")}
+        rc, out = self.align()
+        self.assertEqual(rc, 0)
+        self.assertIn("align: nothing to change", out)
+        self.assertEqual({p: p.read_text() for p in self.root.rglob("*.md")}, files)
+
+    def test_archive_names_use_the_prefix_from_the_frontmatter(self):
+        (self.root / "ROADMAP.md").write_text(self.KEEP_FM.replace("    keep:\n      - '[—]'   # the guard test reads them\n"
+                                                                   "      - '-core'\n", "    prefix: roadmap-erledigt-\n")
+                                              + self.body())
+        self.assertEqual(self.archive_out("Milestone 1")[0], 0)
+        self.assertTrue((self.root / "docs/roadmap-archive/roadmap-erledigt-milestone-1-base.md").is_file())
+        self.assertIn("`docs/roadmap-archive/roadmap-erledigt-milestone-1-base.md`", (self.root / "ROADMAP.md").read_text())
+
+    def test_archive_names_follow_the_existing_archive_files(self):
+        arch = self.root / "docs/roadmap-archive"
+        arch.mkdir(parents=True)
+        (arch / "roadmap-erledigt-milestone-0-setup.md").write_text("# Milestone 0: Setup — archived 2026-09-01\n\n- [x] Phase 0 — Repo\n")
+        (arch / "state-2026-09-01.md").write_text("# STATE.md — archived 2026-09-01\n")
+        self.assertEqual(self.archive_out("Milestone 1")[0], 0)
+        self.assertTrue((arch / "roadmap-erledigt-milestone-1-base.md").is_file())
+        self.assertFalse((arch / "milestone-1-base.md").exists())
+
+    def test_archive_names_follow_the_stub_lines(self):
+        road = ROADMAP.replace("## Milestone 2: Next", "## Milestone 0: Setup\n\nDone: 1 phase (Phase 0) — details in "
+                               "`docs/roadmap-archive/erledigt-milestone-0-setup.md`\n\n## Milestone 2: Next")
+        self.write(claim3="@claim:main@2026-10-06", roadmap=road)
+        self.assertEqual(self.archive_out("Milestone 1")[0], 0)
+        self.assertTrue((self.root / "docs/roadmap-archive/erledigt-milestone-1-base.md").is_file())
+
+    def test_plain_names_stay_plain(self):
+        arch = self.root / "docs/roadmap-archive"
+        arch.mkdir(parents=True)
+        (arch / "milestone-0-setup.md").write_text("# Milestone 0: Setup — archived 2026-09-01\n")
+        (arch / "milestone-00-tools.md").write_text("# Milestone 00: Tools — archived 2026-09-01\n")
+        self.assertEqual(self.archive_out("Milestone 1")[0], 0)
+        self.assertTrue((arch / "milestone-1-base.md").is_file())
+
+    def test_a_second_archive_keeps_the_file_its_stub_names(self):
+        road = ROADMAP.replace("## Milestone 1: Base\n", "## Milestone 1: Base\n\nDone: 1 phase (Phase 0) — details in "
+                               "`docs/roadmap-archive/m1.md`\n\n")
+        self.write(claim3="@claim:main@2026-10-06", roadmap=road)
+        self.assertEqual(self.archive_out("Milestone 1")[0], 0)
+        self.assertIn("- [x] Phase 1 — Database", (self.root / "docs/roadmap-archive/m1.md").read_text())
+        self.assertIn("Done: 3 phases (Phase 0, Phase 1 – Phase 2) — details in `docs/roadmap-archive/m1.md`",
+                      (self.root / "ROADMAP.md").read_text())
+
+    def test_guards_are_the_tests_that_read_roadmap_or_archive(self):
+        self.guard()
+        self.guard("tests/test_archive.py", "glob('docs/roadmap-archive/*.md')")
+        self.guard("tests/api.test.ts", "fetch('/api')")
+        self.guard("scripts/build.sh", "cat ROADMAP.md")
+        self.assertEqual(sc.guards(self.root), ["tests/roadmap-guard.test.ts", "tests/test_archive.py"])
+
+    def test_archive_and_align_name_the_guards(self):
+        self.guard()
+        rc, out = self.archive_out("Milestone 1")
+        self.assertIn("guards: tests/roadmap-guard.test.ts", out)
+        git(self.root, "checkout", "-q", "--", "ROADMAP.md")
+        (self.root / "ROADMAP.md").write_text(self.big())
+        rc, out = self.align()
+        self.assertIn("guards: tests/roadmap-guard.test.ts", out)
+
+    def test_no_guards_no_guard_line(self):
+        rc, out = self.archive_out("Milestone 1")
+        self.assertNotIn("guards:", out)
+
+    def test_align_points_a_large_state_to_migrate(self):
+        (self.root / "STATE.md").write_text("# State\n\n## Diary\n" + "word " * 3100 + "\n")
+        (self.root / "ROADMAP.md").write_text(self.OLD_FM + self.body())
+        rc, out = self.align()
+        self.assertEqual(rc, 0, out)
+        self.assertIn("left: STATE.md has 31", out)
+        self.assertIn("state-check.py migrate", out)
+        found = [f for f in self.check() if f.startswith("size: STATE.md")]
+        self.assertIn("align leaves STATE.md alone", found[0])
+
+    def test_large_state_names_text_above_the_first_section(self):
+        (self.root / "STATE.md").write_text("# State\n" + "word " * 3100 + "\n\n## Handoff\nx\n")
+        self.assertIn("(above the first ##) (3102)", [f for f in self.check() if f.startswith("size:")][0])
+
+    def test_completed_milestone_of_kept_phases_only_is_not_archivable(self):
+        (self.root / "ROADMAP.md").write_text(self.KEEP_FM.replace("'-core'", "'Phase 1 —'") + self.body()
+                                              + "\n## Notes\n" + "word " * 5100)
+        self.assertFalse(any(f.startswith("archivable:") for f in self.check()))
+
 
 if __name__ == "__main__":
     unittest.main()
