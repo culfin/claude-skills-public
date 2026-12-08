@@ -54,6 +54,12 @@
   this counts parts of every phase; after that only those `migrate` would move for this branch.
 - `upstream:` the current branch tracks another branch (a worktree made from origin/main tracks it): with
   `push.default=upstream` a bare `git push` lands there. Unset it, push only with an explicit refspec.
+- `quality:` docs/quality/register.jsonl has open P1 entries no phase plans (`planned: phase N`) and the next `[ ]`
+  phase of the current milestone (the first with an open phase) is no `Quality:` phase, while that milestone has
+  no running or done one (here, on main or on a recent branch: one per milestone). `cause:` a key the cause rule
+  hits (quality-register.py) has no open `Cause:` phase. Both are silent when the next phase's indented
+  `Decisions:` line holds the owner's approval `feature first: "<owner's words>" <YYYY-MM-DD>` (or
+  `feature first: card "<card title>" <YYYY-MM-DD>`): it covers that phase only. No register, no finding.
 - `behind:` the current branch is behind its upstream — ROADMAP.md and STATE.md here are outdated;
   pull first (counts against the last fetch, `check` fetches nothing).
 
@@ -135,6 +141,7 @@ and writes nothing.
 """
 import argparse
 import datetime
+import importlib.util
 import re
 import shutil
 import subprocess
@@ -170,6 +177,8 @@ ARCHIVED = re.compile(rf"^##\s+(current position|aktuelle position|progress|fort
 GATE_HEAD = re.compile(r"^#{2,4}\s+Gate[- ]summary\b(.*?)\bPhase\s+(\d[\w.]*)(.*)$", re.I)
 # A milestone right after the phase number: `Phase 4 (M2)`, `(M 2)`, `(M5 ad-hoc)`, `(Milestone 3)`, `(Meilenstein 3)`.
 GATE_MILESTONE = re.compile(r"^\s*\(\s*(?:M|Milestone|Meilenstein)\s*(\d+(?:\.\d+)*)\b", re.I)
+RITE = re.compile(r"^[\s:—–*_-]*(Quality|Cause)[*_]*:[*_]*\s*([a-z0-9, -]*)", re.I)
+FEATURE_FIRST = re.compile(r'\bfeature first: (?:card )?"([^"]*\S[^"]*)" (\d{4}-\d{2}-\d{2})\b')
 
 
 def words(text):
@@ -563,12 +572,13 @@ def check(root, main=None, branch=None, today=None):
         scan.append((ref, git(root, "rev-parse", ref)))
     skip = {ref, branch, f"origin/{branch}"}
     scan += [(name, sha) for name, sha in recent_refs(root, today) if name not in skip]
-    seen_sha, reported = set(), set()
+    seen_sha, reported, others = set(), set(), []
     for name, sha in scan:
         if sha in seen_sha:
             continue
         seen_sha.add(sha)
         theirs = git(root, "show", f"{sha}:{prefix}ROADMAP.md")
+        others.append(theirs)
         for pid, (st, who, when) in phases(theirs or "").items():
             mine = own.get(pid)
             if not mine:
@@ -603,6 +613,7 @@ def check(root, main=None, branch=None, today=None):
     k = len(phase_moves(moves)) + (0 if done else sum(1 for h, _ in kept if not HANDOFF.match(h)))
     if k:
         out.append(f"migrate: STATE.md holds {k} phase sections — run state-check.py migrate --dry-run")
+    out += register_findings(root, rtext, [t for t in others if t])
     upstream = git(root, "rev-parse", "--abbrev-ref", "@{u}")
     current = git(root, "branch", "--show-current")
     remote = git(root, "config", f"branch.{current}.remote") if current else None
@@ -614,6 +625,92 @@ def check(root, main=None, branch=None, today=None):
         if n:
             out.append(f"behind: {branch or 'HEAD'} is {n} commits behind {upstream} — "
                        "pull before trusting ROADMAP/STATE here")
+    return out
+
+
+def register_module():
+    path = Path(__file__).resolve().with_name("quality-register.py")
+    spec = importlib.util.spec_from_file_location("quality_register", path)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+def rites(text, heading=None, span=None):
+    """[(phase id, state, kind, keys)] of the Quality/Cause phases in ROADMAP text, only under `heading` (or in
+    the milestone at line `span`) if given."""
+    out = []
+    for h, s, e, _ in milestones(text or ""):
+        if heading is not None and h != heading or span is not None and (s, e) != span:
+            continue
+        for line in (text or "").splitlines()[s:e]:
+            m = PHASE.match(line)
+            r = m and RITE.match(m.group(4))
+            if r:
+                out.append((m.group(3), m.group(1), r.group(1).capitalize(),
+                            [k.strip() for k in r.group(2).split(",") if k.strip()]))
+    return out
+
+
+def feature_first(lines, start):
+    """The owner's approval in the indented lines under the phase line at `start`, if valid."""
+    for line in lines[start + 1:]:
+        if not line.startswith((" ", "\t")) or PHASE.match(line):
+            break
+        m = FEATURE_FIRST.search(line)
+        if m:
+            try:
+                datetime.date.fromisoformat(m.group(2))
+                return True
+            except ValueError:
+                pass
+    return False
+
+
+def register_findings(root, rtext, others):
+    """`quality:` and `cause:` — register work no phase ahead of the features takes (docstring)."""
+    if not (root / "docs" / "quality" / "register.jsonl").is_file():
+        return []
+    qr = register_module()
+    entries = qr.merge_dupes(qr.load(root)[0])
+    current = next(((h, s, e) for h, s, e, ps in milestones(rtext) if any(st not in DONE for _, st in ps)), None)
+    if not current:
+        return []
+    heading, s, e = current
+    lines = rtext.splitlines()
+    nxt = next((i for i in range(s, e) if (m := PHASE.match(lines[i])) and m.group(1) == " "), None)
+    if nxt is not None and feature_first(lines, nxt):
+        return []
+    nid = PHASE.match(lines[nxt]).group(3) if nxt is not None else None
+    out = []
+    p1 = [str(x.get("id")) for x in entries if x.get("priority") == "P1" and x.get("status") == "open"]
+    mine = rites(rtext, span=(s, e))
+    theirs = [r for t in others for r in rites(t, heading)]
+    quality = [r for r in mine if r[2] == "Quality"]
+    first = nxt is not None and RITE.match(PHASE.match(lines[nxt]).group(4) or "")
+    if p1 and not (first and first.group(1).capitalize() == "Quality"):
+        running = [r for r in quality + [t for t in theirs if t[2] == "Quality"] if r[1] in "xX~!"]
+        if not running:
+            ids = ", ".join(p1[:5]) + (", …" if len(p1) > 5 else "")
+            ahead = [r[0] for r in quality if r[1] == " "]
+            where = (f"Phase {ahead[0]} (Quality) is not next in {heading} — Phase {nid} is" if ahead
+                     else f"no Quality phase ahead of Phase {nid} in {heading}" if nid
+                     else f"no Quality phase in {heading}")
+            out.append(f"quality: {len(p1)} open P1 not planned ({ids}); {where} — make it the next phase and run it "
+                       "before any feature (next.md, \"State findings\")")
+    taken = {k: pid for t in [rtext] + others for pid, st, kind, keys in rites(t) if kind == "Cause"
+             and st in " ~!" for k in keys}
+    keys = sorted({str(x.get("key")) for x in entries if qr.status_kind(x.get("status")) == "open"})
+    due = []
+    for k in keys:
+        if k not in taken and qr.cause_rule(entries, k, phases={}).startswith("\ncause rule:"):
+            n = sum(len(x.get("seen", [])) for x in entries
+                    if x.get("key") == k and qr.status_kind(x.get("status")) == "open")
+            due.append(f"{k} ({n}x)")
+    if due:
+        out.append(f"cause: {len(due)} key{'s' if len(due) > 1 else ''} with the cause rule and no Cause phase: "
+                   + ", ".join(due[:5]) + (", …" if len(due) > 5 else "")
+                   + " — plan `Phase <N>: Cause: <key>` next, after the Quality phase (next.md, \"State findings\")")
     return out
 
 
