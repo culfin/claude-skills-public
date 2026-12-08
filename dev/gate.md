@@ -18,7 +18,7 @@ reaches: new and changed test files and the tests of changed modules (`vitest re
 `jest --findRelatedTests <files>`, `pytest <files>`, `cargo test -p <crate>`), lint on the changed files,
 typecheck where cheap — never the whole suite, lint or build. Evidence `<n> passed; full: CI <job>` (no
 test reached: `no related tests; full: CI <job>`), the build `full: CI <job>`; the merge waits for it
-green. No such job → the full run locally, only as `python3 "$DEV_DIR/scripts/machine.py" heavy run <repo>
+green, required check or not. No such job → the full run locally, only as `python3 "$DEV_DIR/scripts/machine.py" heavy run <repo>
 --holder <branch> --wait-min 60 -- <command>` in the background (`runtime.md`).
 
 ---
@@ -97,7 +97,7 @@ Appended to the phase file (`state.md`) at `[~]` → `[!]`.
   `- [x] Typecheck + lint + tests — 0 errors, 412 passed @3f9c2a1b7d04`. Tick it right after the
   check with `python3 "$DEV_DIR/scripts/check-evidence.py" mark "<item>" "<evidence>"`. No evidence, no
   checkmark. **Test items name how
-  many tests ran,** per suite (`unit 412 passed, e2e 18 passed`), or `no tests configured`: a runner
+  many tests ran,** per suite (`unit 412 passed, e2e 18 passed`), or `no tests configured` (none reached: `no related tests; full: CI <job>`): a runner
   that found no tests exits green too.
 - A trigger that does not fire → the item is not listed.
 - **Skipped is closed, never passed.** Only Taste pre-flight, UX review, Polish review
@@ -234,7 +234,7 @@ input, whole codebase. A confirmed twin goes back through Step B; complex ones: 
    "<its build command>"` (built in the base tree; a `note:` may name it). It is a heavy run: always inside
    `machine.py heavy run` (above). A test green there cannot fail: critical, a fix
    round — unless it pins behaviour the change must keep: `; guard <file::name>: <why>`. `error:` → rerun.
-2. **E2E Tests** after the build — small tier only if UI files or a user flow changed, large tier
+2. **E2E Tests** — the changed flows' specs (a build they need: in `heavy run`), the full suite per "Local or CI"; small tier only if UI files or a user flow changed, large tier
    wherever the phase touches flows (`e2e-testing.md`).
 3. **A code change forced by a red test, build or E2E run is a fix round** and goes through Step B:
    add or refresh `Fix review` (Diff review on the fix diff, plus any analysis whose area the fix

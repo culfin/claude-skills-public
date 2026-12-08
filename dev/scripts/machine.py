@@ -23,7 +23,7 @@ load it makes itself either: a second `heavy run` of the same holder joins (Step
 and the slot stays until the last of them has ended.
 A port is free when no entry holds it and nothing listens on it. Entries expire (ports after 12 h, heavy locks
 after 3 h), so a crashed session blocks nobody for long; a `heavy run` entry goes as soon as its process is gone
-and stays as long as it lives. Renew by taking again with the same holder. A server that outlives its entry (a
+and stays while it lives, at most 12 h. Renew by taking again with the same holder. A server that outlives its entry (a
 prototype the owner still opens) keeps its port with --keep <port>: taken even though it listens, exit 4 when
 another holder has it.
 State: $DEV_MACHINE_HOME/state.json (default ~/.claude/dev-machine), guarded by a file lock.
@@ -44,7 +44,7 @@ import sys
 import time
 from pathlib import Path
 
-PORT_TTL, HEAVY_TTL = 12 * 3600, 3 * 3600
+PORT_TTL, HEAVY_TTL, RUN_TTL = 12 * 3600, 3 * 3600, 12 * 3600
 
 
 class Broken(Exception):
@@ -73,8 +73,8 @@ def heavy_alive(e, now) -> bool:
         return False
     if "pids" in e:
         e["pids"] = [p for p in e["pids"] if alive(p)]
-        if e["pids"]:
-            return True
+        if e["pids"]:  # a hung command or a reused pid holds no slot past RUN_TTL
+            return now - e.get("at", 0) < RUN_TTL
         if not e.get("lock"):
             return False
     return now - e.get("at", 0) < HEAVY_TTL
@@ -196,9 +196,9 @@ def acquire(project, holder, wait_min, pid=None):
             mine = st["heavy"].get(project)
             if mine and mine["holder"] == holder:  # its own slot: never waits, not for its own load either
                 mine["at"] = time.time()
-                if pid is None:
+                if pid is None or "pids" not in mine:  # an entry without runs is a lock (also an older one)
                     mine["lock"] = True
-                else:
+                if pid is not None:
                     mine.setdefault("pids", []).append(pid)
                 return 0, None
             load = load1()
@@ -248,36 +248,42 @@ def heavy_run(a) -> int:
     if not cmd:
         print("heavy run needs a command: heavy run <project> --holder <name> -- <command> [args...]", file=sys.stderr)
         return 2
-    child = None
+    run = {"phase": "waiting", "child": None, "pending": []}
 
     def on_signal(signum, _frame):
-        if child is not None and child.poll() is None:
-            child.send_signal(signum)  # the command ends, then the slot is freed below
+        child = run["child"]
+        if run["phase"] == "running" and child is not None:
+            if child.poll() is None:
+                child.send_signal(signum)  # the command ends, then the slot is freed below
+        elif run["phase"] == "starting":
+            run["pending"].append(signum)  # Popen may already have forked: passed on once it returns
         else:
             raise Interrupted(signum)
 
-    for sig in (signal.SIGTERM, signal.SIGHUP, signal.SIGINT):
+    sigs = (signal.SIGTERM, signal.SIGHUP, signal.SIGINT)
+    for sig in sigs:
         signal.signal(sig, on_signal)
     pid = os.getpid()
     try:
         rc, why = acquire(a.project, a.holder, a.wait_min, pid)
-    except Interrupted as exc:
-        return 128 + exc.args[0]
-    if rc:
-        print(f"heavy run not started: {why}", file=sys.stderr)
-        return rc
-    try:
+        if rc:
+            print(f"heavy run not started: {why}", file=sys.stderr)
+            return rc
+        run["phase"] = "starting"
         try:
-            child = subprocess.Popen(cmd)
+            run["child"] = subprocess.Popen(cmd)
         except OSError as exc:
             print(f"heavy run: {cmd[0]}: {exc.strerror or exc}", file=sys.stderr)
             return 127
-        code = child.wait()
+        run["phase"] = "running"
+        for signum in run["pending"]:
+            on_signal(signum, None)
+        code = run["child"].wait()
         return 128 - code if code < 0 else code
     except Interrupted as exc:
         return 128 + exc.args[0]
     finally:
-        for sig in (signal.SIGTERM, signal.SIGHUP, signal.SIGINT):
+        for sig in sigs:
             signal.signal(sig, signal.SIG_IGN)
         release(a.project, a.holder, pid)
 

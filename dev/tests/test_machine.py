@@ -134,7 +134,7 @@ def test_heavy_status_shows_the_heavy_locks_only(tmp_path):
     assert "heavy p1: a" in out and "port" not in out
 
 
-# --- The brake (owner 2026-12-08, card "Mac mini entlasten"): heavy local runs wait while the machine is loaded,
+# --- The brake (owner 2026-12-08, shared machine overloaded): heavy local runs wait while the machine is loaded,
 # `heavy run` wraps a command so its slot is released at its end, and a crashed holder blocks nobody.
 
 def _dead_pid():
@@ -280,3 +280,55 @@ def test_heavy_run_frees_its_slot_when_terminated(tmp_path):
 def test_heavy_run_is_a_listed_command(tmp_path):
     r = m(tmp_path, "heavy", "check", "p")
     assert "heavy run" in r.stderr
+
+
+def test_heavy_run_keeps_a_lock_taken_by_an_older_machine_py(tmp_path):
+    # Entries written before `heavy run` existed carry neither `lock` nor `pids`: they are locks.
+    (tmp_path / "state.json").write_text(json.dumps({"heavy": {"p1": {"holder": "a", "at": time.time()}}, "ports": {}}))
+    assert m(tmp_path, "heavy", "run", "p1", "--holder", "a", "--", sys.executable, "-c", "pass").returncode == 0
+    assert "heavy p1: a" in m(tmp_path, "heavy", "status").stdout
+
+
+def test_a_run_entry_expires_after_twelve_hours_even_if_its_pid_lives(tmp_path):
+    # a hung command or a reused pid must not hold a slot for ever
+    (tmp_path / "state.json").write_text(json.dumps(
+        {"heavy": {"p1": {"holder": "long", "at": time.time() - 13 * 3600, "pids": [os.getpid()]}}, "ports": {}}))
+    assert "no heavy run" in m(tmp_path, "heavy", "status").stdout
+
+
+def test_a_signal_while_the_command_starts_reaches_the_command(tmp_path, monkeypatch):
+    # SIGTERM between fork and Popen's return: the command must get it, not run on without a slot.
+    import importlib.util
+    import signal
+    spec = importlib.util.spec_from_file_location("machine_mod", SCRIPT)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    monkeypatch.setenv("DEV_MACHINE_HOME", str(tmp_path))
+    monkeypatch.setenv("DEV_LOAD", "0")
+
+    class Child:
+        signals = []
+
+        def poll(self):
+            return None if not self.signals else -signal.SIGTERM
+
+        def send_signal(self, sig):
+            self.signals.append(sig)
+
+        def wait(self):
+            return -signal.SIGTERM if self.signals else 0
+
+    def popen(cmd):
+        os.kill(os.getpid(), signal.SIGTERM)  # arrives while Popen still runs
+        return Child()
+
+    monkeypatch.setattr(mod.subprocess, "Popen", popen)
+    old = {s: signal.getsignal(s) for s in (signal.SIGTERM, signal.SIGHUP, signal.SIGINT)}
+    try:
+        rc = mod.main(["heavy", "run", "p1", "--holder", "a", "--", "x"])
+    finally:
+        for s, h in old.items():
+            signal.signal(s, h)
+        monkeypatch.undo()  # the real Popen again for m()
+    assert Child.signals == [signal.SIGTERM] and rc == 128 + signal.SIGTERM
+    assert "no heavy run" in m(tmp_path, "heavy", "status").stdout

@@ -1616,3 +1616,48 @@ def test_base_copy_is_removed_afterwards(tmp_path):
 def test_default_script_outside_repo_needs_no_base_copy(tmp_path):
     r, log, _ = run(tmp_path, pr_phase="good")
     assert r.returncode == 0 and "evidence script:" not in r.stdout
+
+
+# --- A full run left to CI (gate.md, "Local or CI", 2026-12-08): the job the evidence names (`full: CI <job>`)
+# must have passed on the head — also when it is not a required check, and a skipped or missing run is no proof.
+
+CI_PHASE = ("## Quality Gate — Phase 1: x\n- [x] Typecheck + lint + tests — 17 passed; full: CI test @abc\n"
+            "- [x] Production Build — full: CI Production build @abc\n")
+ONLY_LINT = _protection(("lint", ACTIONS))
+
+
+def test_named_ci_job_red_but_not_required_exits_4(tmp_path):
+    checks = ([_run("lint"), _run("test", conclusion="failure"), _run("Production build")],)
+    r, log, _ = run(tmp_path, checks=checks, pr_phase=CI_PHASE, extra_state={"branch": ONLY_LINT, "rules": []})
+    assert r.returncode == 4 and not merged(log), r.stdout
+    assert "full: CI test" in r.stdout and "failure" in r.stdout
+
+
+def test_named_ci_job_skipped_or_missing_exits_6(tmp_path):
+    for i, runs in enumerate(([_run("lint"), _run("test", conclusion="skipped"), _run("Production build")],
+                              [_run("lint"), _run("Production build")])):
+        d = tmp_path / str(i)
+        d.mkdir()
+        r, log, _ = run(d, checks=(runs,), pr_phase=CI_PHASE, extra_state={"branch": ONLY_LINT, "rules": []})
+        assert r.returncode == 6 and not merged(log), (i, r.stdout)
+        assert "full: CI test" in r.stdout, r.stdout
+
+
+def test_named_ci_job_pending_is_waited_for(tmp_path):
+    pending = [_run("lint"), _run("test", status="in_progress"), _run("Production build")]
+    done = [_run("lint"), _run("test (ubuntu, 20)"), _run("test (macos, 20)"), _run("Production build")]
+    r, log, sha = run(tmp_path, checks=(pending, pending, done), pr_phase=CI_PHASE,
+                      extra_state={"branch": ONLY_LINT, "rules": []})
+    assert r.returncode == 0 and f"MERGED {sha}" in log, r.stdout
+
+
+def test_named_ci_job_of_a_finished_phase_counts_too(tmp_path):
+    # the completion commit deletes the phase file: its evidence is read on the gate point
+    gate = ("feat: phase 1", {"src/code": "v1", ".dev/phase-1.md": CI_PHASE.replace("@abc", "@v1")})
+    history_repo(tmp_path, [gate, DONE])
+    ev = tmp_path / "ev.py"
+    ev.write_text(FAKE_EV)
+    r, log, _ = run(tmp_path, ev_arg=str(ev), checks=([_run("lint"), _run("Production build")],),
+                    extra_state={"branch": ONLY_LINT, "rules": []})
+    assert r.returncode == 6 and not merged(log), r.stdout
+    assert "full: CI test" in r.stdout

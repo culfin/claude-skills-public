@@ -689,7 +689,7 @@ class DevDocsTests(unittest.TestCase):
         self.assertIn("adds one only off `<main>`", text("runtime.md"))
 
     def test_full_runs_go_to_ci_targeted_runs_stay_local(self):
-        # Owner 2026-12-08, card "Mac mini entlasten" (answer "A und B"): full vitest/eslint/cargo runs of Step D ran
+        # Owner 2026-12-08, card on the overloaded shared machine (answer "A und B"): full vitest/eslint/cargo runs of Step D ran
         # locally in several projects at once (~480 % CPU) while the CI runners were idle. v4.11.0 sent full runs
         # to CI only when "rules" said so, and then the item waited for the SHA green in an extra commit; the
         # eval's baseline ran the whole suite locally 6/6 ("no project rule sends full runs to CI").
@@ -698,10 +698,16 @@ class DevDocsTests(unittest.TestCase):
                        "or `push` without a branch filter) and runs a check → that CI job is its full run.",
                        "Locally only what the diff reaches: new and changed test files and the tests of changed modules",
                        "never the whole suite, lint or build.", "Evidence `<n> passed; full: CI <job>`",
-                       "`no related tests; full: CI <job>`", "the merge waits for it green.",
+                       "`no related tests; full: CI <job>`",
                        "No such job → the full run locally, only as `python3 \"$DEV_DIR/scripts/machine.py\" heavy run "
                        "<repo> --holder <branch> --wait-min 60 -- <command>` in the background",
                        "**Typecheck + lint + tests and Production Build** per \"Local or CI\""):
+            self.assertIn(needle, gate)
+        # Review 2026-12-08: E2E needs a build the rule forbade locally; the count rule did not name its exception;
+        # the merge waited only for required checks (now also for the job the evidence names).
+        for needle in ("**E2E Tests** — the changed flows' specs (a build they need: in `heavy run`), the full suite "
+                       "per \"Local or CI\"", "or `no tests configured` (none reached: `no related tests; full: CI <job>`)",
+                       "the merge waits for it green, required check or not."):
             self.assertIn(needle, gate)
         for gone in ("Full runs that rules send to CI", "waits for that SHA `green`"):
             self.assertNotIn(gone, gate)
@@ -1211,7 +1217,7 @@ class DevDocsTests(unittest.TestCase):
         gate = " ".join(text("gate.md").split())
         self.assertIn("lacks (a native Node module) come out red there for that alone, which proves nothing: rerun "
                       "with `--prepare \"<its build command>\"` (built in the base tree", gate)
-        # 2026-12-08 (card "Mac mini entlasten"): every base run is heavy and goes through the brake.
+        # 2026-12-08 (same card): every base run is heavy and goes through the brake.
         self.assertIn("It is a heavy run: always inside `machine.py heavy run` (above).", gate)
 
     def test_ci_watch_skipped_is_not_red(self):

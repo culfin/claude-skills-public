@@ -337,7 +337,7 @@ class EvidenceTests(unittest.TestCase):
         (self.root / ".github" / "workflows" / name).write_text(text or self.CI_YML)
 
     def test_full_run_in_ci_is_valid_test_evidence(self):
-        # Owner 2026-12-08 (card "Mac mini entlasten"): full suites and builds run in the PR's CI, locally only
+        # Owner 2026-12-08 (shared machine overloaded): full suites and builds run in the PR's CI, locally only
         # what the diff reaches; the evidence names the CI job, the merge waits for it green.
         self.workflow()
         i = self.sid()
@@ -349,7 +349,44 @@ class EvidenceTests(unittest.TestCase):
         self.workflow()
         i = self.sid()
         self.state([f"- [x] Typecheck + lint + tests — 37 passed; full: CI 1a2b3c4 @{i}"])
-        self.assertEqual(self.run_check(), [])
+        try:
+            ce.AS_OF = "2026-12-08"
+            self.assertEqual(self.run_check(), [])
+        finally:
+            ce.AS_OF = None
+        self.assertTrue(any("1a2b3c4" in p for p in self.run_check()))  # a new gate names the job
+
+    def test_full_run_in_ci_names_the_check_run_name(self):
+        # A job with `name:` reports its check run under that name; the merge helper looks for it there.
+        self.workflow()
+        i = self.sid()
+        self.state([f"- [x] Production Build — full: CI build @{i}"])
+        self.assertTrue(any("build" in p and "Production build" in p for p in self.run_check()))
+        self.workflow("on: [pull_request]\njobs:\n  b:\n    name: Build (release)\n    runs-on: x\n")
+        i = self.sid()
+        for job in ("Build (release)", "Build"):
+            self.state([f"- [x] Production Build — full: CI {job}, 0 warnings @{i}"])
+            self.assertEqual(self.run_check(), [], job)
+
+    def test_workflow_forms(self):
+        ok = ("on: [push, pull_request]\n", "on:\n  - push\n  - pull_request\n",
+              "on:\n  push:\n    branches: ['**']\n", "on:\n  pull_request:\n    types: [opened, synchronize]\n",
+              "on: {pull_request: {}}\n")
+        bad = ("on:\n  pull_request_review:\n", "on:\n  pull_request_target:\n",
+               "on:\n  pull_request:\n    types: [closed]\n", "on: {push: {branches: [main]}}\n",
+               "on:\n  workflow_dispatch:\n")
+        for text in ok:
+            self.assertTrue(ce.checks_branches(text), text)
+        for text in bad:
+            self.assertFalse(ce.checks_branches(text), text)
+
+    def test_no_ci_this_run_rules_out_a_ci_full_run(self):
+        self.workflow()
+        i = self.sid()
+        (self.root / "STATE.md").write_text(
+            "# State\n\n## Quality Gate — Phase 3: Login\n"
+            f"- [x] Typecheck + lint + tests — 37 passed; full: CI test @{i}\n\n## CI\n- no CI this run\n")
+        self.assertTrue(any("no CI this run" in p for p in self.run_check()))
 
     def test_full_run_in_ci_needs_a_workflow(self):
         i = self.sid()
@@ -366,7 +403,7 @@ class EvidenceTests(unittest.TestCase):
         problems = self.run_check()
         self.assertEqual(len(problems), 1, problems)
         self.assertIn("unit-tests", problems[0])
-        self.assertIn("found: Production build, build, test", problems[0])  # names the jobs it found
+        self.assertIn("found: Production build, test", problems[0])  # names the jobs it found
 
     def test_full_run_in_ci_needs_a_workflow_that_checks_the_branch(self):
         # A workflow that runs only after the merge (push to main, a schedule) proves nothing before it.
@@ -391,6 +428,16 @@ class EvidenceTests(unittest.TestCase):
         self.assertEqual(self.run_check(), [])
         self.state([f"- [x] Typecheck + lint + tests — 0 errors; no related tests @{i}"])
         self.assertTrue(any("no test count" in p for p in self.run_check()))
+
+    def test_no_related_tests_needs_the_ci_rule(self):
+        # before the rule's date a test item still needs its count: the exemption came with the CI-job check
+        i = self.sid()
+        self.state([f"- [x] Typecheck + lint + tests — 0 errors; no related tests; full: CI x @{i}"])
+        try:
+            ce.AS_OF = "2026-12-01"
+            self.assertTrue(any("no test count" in p for p in self.run_check()))
+        finally:
+            ce.AS_OF = None
 
     def test_ci_evidence_rule_not_applied_to_older_gates(self):
         i = self.sid()
