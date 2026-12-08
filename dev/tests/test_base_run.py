@@ -57,6 +57,10 @@ FAKE_VITEST = textwrap.dedent("""\
             results.append({{"name": path, "status": "failed", "assertionResults": [],
                             "message": "Error: native binding not loaded"}})
             continue
+        if "needsBuild" in text and not os.path.exists("native/addon.node"):
+            results.append({{"name": path, "status": "failed", "assertionResults": [],
+                            "message": "Error: Cannot find module './native/addon.node'"}})
+            continue
         cases = []
         for title in re.findall(r"it\\('([^']+)'", text):
             bad = "fails" in title
@@ -372,6 +376,78 @@ class BaseRunTests(unittest.TestCase):
         code, out, _ = self.run_script(base, "--config", "tools/native.vitest.ts")
         self.assertIn("note: --config tools/native.vitest.ts lies outside the package of the tests it was for (web); "
                       "not used", out)
+
+    def native_project(self, scripts=None, lock=None, extra=None):
+        """A vitest package whose tests load a native addon (native/addon.node) that a build step makes; the build
+        output is git-ignored, so the base worktree has none until --prepare builds it there."""
+        pkg = {"devDependencies": {"vitest": "^4.0.0"}, **({"scripts": scripts} if scripts else {}), **(extra or {})}
+        self.put("package.json", json.dumps(pkg))
+        if lock:
+            self.put(lock, "\n")
+        self.put("node_modules/.bin/vitest", FAKE_VITEST.format(python=sys.executable), mode=True)
+        self.put(".gitignore", "node_modules\nnative/*.node\n")
+        self.put("src/a.ts", "export const a = 1\n")
+        base = self.commit()
+        self.put("native/addon.node", "built from the working tree\n")  # the working tree's own build
+        self.put("tests/addon.test.ts", "// needsBuild\nit('fails on purpose', () => {})\n")
+        self.put("tests/weak.test.ts", "// needsBuild\nit('still adds', () => {})\n")
+        return base
+
+    def test_prepare_builds_the_native_module_in_the_base_tree(self):
+        base = self.native_project(scripts={"build:native": "napi build --platform native"})
+        status = git(self.root, "status", "--porcelain", "--ignored")
+        # Without a build in the base tree every native test fails to load: wrong red, and a note names the script.
+        code, out, err = self.run_script(base)
+        self.assertEqual(out[0], "base-run: 2 new, 2 red (0 assertion, 2 missing, 0 error), 0 green-on-base", out)
+        self.assertIn('note: package.json has a native build script (build:native) — the base tree has no native '
+                      'module until it is built there: --prepare "npm run build:native"', out)
+        # --prepare runs in the base tree, in order, before the tests: real red and green.
+        seen = self.root.parent / "prepare-env"
+        code, out, err = self.run_script(
+            base, "--prepare", "mkdir -p native", "--prepare",
+            f'touch native/addon.node && pwd > "{seen}" && echo "$CARGO_TARGET_DIR" >> "{seen}"')
+        self.assertEqual(code, 1, (out, err))
+        self.assertEqual(out[0], "base-run: 2 new, 1 red (1 assertion, 0 missing, 0 error), 1 green-on-base "
+                                 "[tests/weak.test.ts::still adds]", out)
+        self.assertFalse([l for l in out if "native build script" in l], out)
+        cwd, target = seen.read_text().splitlines()
+        tmp = Path(tempfile.gettempdir()).resolve()
+        self.assertTrue(Path(cwd).resolve().is_relative_to(tmp) and Path(cwd).name == "wt", cwd)
+        # Cargo output of the build goes to a target directory of the run's own, never the working tree's.
+        self.assertTrue(Path(target).is_relative_to(Path(cwd).parent) and not Path(target).exists(), target)
+        self.assertEqual((self.root / "native" / "addon.node").read_text(), "built from the working tree\n")
+        self.assertEqual(git(self.root, "status", "--porcelain", "--ignored"), status)
+        self.assertEqual(len(git(self.root, "worktree", "list").splitlines()), 1)
+
+    def test_prepare_failure_is_an_error_never_red_or_green(self):
+        base = self.native_project()
+        code, out, _ = self.run_script(base, "--prepare", "echo cargo: linker failed >&2; exit 3",
+                                       "--prepare", "touch never-runs")
+        self.assertEqual(code, 1)
+        self.assertEqual(out[0], "base-run: 0 new, 0 red (0 assertion, 0 missing, 0 error), 0 green-on-base; "
+                                 "error: --prepare `echo cargo: linker failed >&2; exit 3` failed: cargo: linker "
+                                 "failed — no test ran (not red, not green)", out)
+        self.assertFalse([l for l in out if l.startswith(("red (", "green-on-base"))], out)
+        self.assertEqual(len(git(self.root, "worktree", "list").splitlines()), 1)
+        code, out, _ = self.run_script(base, "--prepare", "sleep 30", "--prepare-timeout", "1")
+        self.assertEqual(code, 1)
+        self.assertTrue(out[0].endswith("; error: --prepare `sleep 30` timed out after 1s — no test ran (not red, "
+                                        "not green)"), out)
+
+    def test_native_build_hint_names_the_package_manager_and_the_napi_field(self):
+        base = self.native_project(scripts={"build": "tsc", "build:napi": "napi build --release"},
+                                   lock="pnpm-lock.yaml")
+        code, out, _ = self.run_script(base)
+        self.assertIn('note: package.json has a native build script (build:napi) — the base tree has no native module '
+                      'until it is built there: --prepare "pnpm run build:napi"', out)
+        # A napi package without a script that says so: the field alone is named.
+        self.put("package.json", json.dumps({"devDependencies": {"vitest": "^4.0.0"}, "napi": {"binaryName": "x"},
+                                             "scripts": {"build": "tsc"}}))
+        code, out, _ = self.run_script(base)
+        self.assertIn('note: package.json has a "napi" field — the base tree has no native module until it is built '
+                      'there: --prepare "<build command>"', out)
+        # Never run on its own: nothing was built, the native tests stay unjudged-by-build.
+        self.assertEqual(out[0], "base-run: 2 new, 2 red (0 assertion, 2 missing, 0 error), 0 green-on-base", out)
 
     def test_sigterm_cleans_up(self):
         base = self.vitest_project()

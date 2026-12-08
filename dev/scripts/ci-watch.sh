@@ -2,11 +2,14 @@
 # ci-watch.sh <sha> [<status-file>] — follows the CI runs of one commit in the background.
 # Final status (one line): green <ids> | red <name>=<conclusion> ... | none | timeout.
 # Why: /dev closes a phase after the local gate and goes on; CI of that exact commit is checked
-# here instead of blocking. Only runs of this SHA count, skipped/cancelled is not a pass, and a
-# failing gh call is never read as "no runs" — it only ever ends as timeout.
+# here instead of blocking. Only runs of this SHA count; success and neutral pass, cancelled is not a
+# pass; a skipped run (its jobs' `if:` false, e.g. a workflow only for Dependabot PRs) is neither: green
+# names the runs that passed, and when every run was skipped nothing tested the SHA -> none (after
+# DEV_CI_NONE_AFTER, as with no run), never green. A failing gh call is never read as "no runs" — it
+# only ever ends as timeout.
 # Superseded runs: /dev pushes the gate commit together with the completion commit, so CI runs only
 # for the head and the gate SHA has no run; a bookkeeping commit pushed later cancels the gate run
-# (cancel-in-progress). With no run of this SHA, or every non-success `cancelled`, the newest run on the
+# (cancel-in-progress). With no run of this SHA, or every red run `cancelled`, the newest run on the
 # branch (DEV_CI_BRANCH, else the current branch) whose commit descends from this SHA is followed
 # instead, in the same loop and time limits; the status line then ends in ` via <short sha>`.
 set -uo pipefail
@@ -24,6 +27,9 @@ interval="${DEV_CI_INTERVAL:-60}"; none_after="${DEV_CI_NONE_AFTER:-900}"; max="
 # Green counts only when the same runs are still all green one settle period later: a workflow_run
 # chain (deploy -> e2e) starts its next run only after the first one completed.
 settle="${DEV_CI_SETTLE:-120}"; seen=""
+# Conclusions as GitHub counts them for a check: success and neutral passed, skipped (a job `if:` false)
+# is not red; anything else is red (cancelled may be followed to a descendant, below).
+passed='(. == "success" or . == "neutral")'; notred="($passed or . == \"skipped\")"
 mkdir -p "$(dirname "$out")"
 put(){ printf '%s\n' "$1" > "$out.tmp" && mv "$out.tmp" "$out"; }
 put pending
@@ -45,17 +51,21 @@ while :; do
             if [[ -n "$branch" ]] && successor && [[ -n "$next" ]]; then sha=$next; via=${next:0:7}; continue; fi
             (( SECONDS - start >= none_after )) && { put none; exit 0; }
         elif [[ $(jq '[.[] | select(.status != "completed")] | length' <<< "$json") -eq 0 ]]; then
-            bad=$(jq -r '[.[] | select(.conclusion != "success") | "\(.name)=\(.conclusion)"] | join(" ")' <<< "$json")
-            if [[ -z "$bad" ]]; then
-                ids=$(jq -r '[.[].databaseId] | join(" ")' <<< "$json")
-                [[ "$ids" == "$seen" ]] && { put "green $ids${via:+ via $via}"; exit 0; }
-                seen=$ids; sleep "$settle"; continue
-            fi
-            other=$(jq '[.[] | select(.conclusion != "success" and .conclusion != "cancelled")] | length' <<< "$json")
-            if [[ "$other" -ne 0 || -z "$branch" ]]; then put "red $bad${via:+ via $via}"; exit 0; fi
-            if successor; then
-                [[ -z "$next" ]] && { put "red $bad${via:+ via $via}"; exit 0; }
-                sha=$next; via=${next:0:7}; continue
+            bad=$(jq -r "[.[] | select(.conclusion | $notred | not) | \"\(.name)=\(.conclusion)\"] | join(\" \")" <<< "$json")
+            ids=$(jq -r "[.[] | select(.conclusion | $passed) | .databaseId] | join(\" \")" <<< "$json")
+            if [[ -n "$bad" ]]; then
+                other=$(jq "[.[] | select((.conclusion | $notred | not) and .conclusion != \"cancelled\")] | length" <<< "$json")
+                if [[ "$other" -ne 0 || -z "$branch" ]]; then put "red $bad${via:+ via $via}"; exit 0; fi
+                if successor; then
+                    [[ -z "$next" ]] && { put "red $bad${via:+ via $via}"; exit 0; }
+                    sha=$next; via=${next:0:7}; continue
+                fi
+            elif [[ -n "$ids" ]]; then
+                all=$(jq -r '[.[].databaseId] | join(" ")' <<< "$json")
+                [[ "$all" == "$seen" ]] && { put "green $ids${via:+ via $via}"; exit 0; }
+                seen=$all; sleep "$settle"; continue
+            else  # every run skipped: nothing tested this SHA -> as with no run, never green
+                (( SECONDS - start >= none_after )) && { put none; exit 0; }
             fi
         fi
     fi

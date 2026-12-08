@@ -220,7 +220,10 @@ input, whole codebase. A confirmed twin goes back through Step B; complex ones: 
    or record it in `.floor-guard-allow` with the reason after the user's explicit approval. Notes
    (type or lint suppressions) never block; list them in the gate summary.
    **Base run:** `python3 "$DEV_DIR/scripts/base-run.py" --base <phase base>` runs the phase's new tests on
-   the base's code (E2E: `ci-only`); its first line is the evidence. A test green there cannot fail: critical, a fix
+   the base's code (E2E: `ci-only`); its first line is the evidence. Tests that load a build output the checkout
+   lacks (a native module) come out red there for that alone, which proves nothing: rerun with `--prepare "<its
+   build command>"` (built in the base tree; a `note:` may name it). With `--prepare` or `--install` it is a
+   heavy run, under `machine.py heavy lock` (`runtime.md`). A test green there cannot fail: critical, a fix
    round — unless it pins behaviour the change must keep: `; guard <file::name>: <why>`. `error:` → rerun.
 2. **E2E Tests** after the build — small tier only if UI files or a user flow changed, large tier
    wherever the phase touches flows (`e2e-testing.md`).

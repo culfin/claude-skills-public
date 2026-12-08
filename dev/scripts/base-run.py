@@ -2,6 +2,7 @@
 """Runs the phase's new tests against the phase base's code: a test that passes there cannot fail.
 
     base-run.py --base <phase base> [--root <dir>] [--timeout 300] [--install] [--config <file> …]
+                [--prepare <cmd> …] [--prepare-timeout 1800]
 
 A temporary worktree at <base> keeps the production code of the base; the test files the phase added,
 changed or renamed (tracked diff against <base> plus untracked files, from the working tree) are copied
@@ -27,6 +28,18 @@ Adapters, chosen per test file:
                     lock and cache, the project's build stays untouched)
     ci-only         Playwright, Cypress and other E2E specs: never run locally, listed for the CI
     not run         inline Rust tests in src/ (not separable from the code), other stacks
+
+--prepare <cmd> (repeatable, in order): a shell command run in the base tree at --root after node_modules and
+before any test — a build the tests need that a checkout lacks, e.g. a native (napi/Rust) module:
+`--prepare "pnpm run build:native"`. CARGO_TARGET_DIR points into the run's temp dir (removed afterwards, never
+the working tree's target/; a warm cache elsewhere: set it inside the command). A failure or a timeout
+(--prepare-timeout, default 1800 s) is the `error:`, and no test runs. The command must write only inside the
+base tree: a build into the project's venv, or into a workspace package through linked node_modules (use
+--install), changes the working tree. Without --prepare, a package.json of the tests (or of --root) with a native
+build script (a `build…native`/`build…napi` name, or napi/neon build, node-gyp, cargo build) or a "napi" field is
+named in a note; base-run never runs it by itself (any command, heavy, may write outside the tree). With --prepare
+or --install the run is heavy: hold machine.py's heavy lock (the caller's — base-run takes none, so it never
+releases or waits on the lock the caller holds for Step D).
 
 Only new tests count: the changed (or renamed) test files first run as the base has them; a test whose
 name that run already reports is an existing test and is not judged (a note counts them).
@@ -437,11 +450,53 @@ def editable_note(root):
     return None
 
 
+LOCKS = (("pnpm-lock.yaml", ["pnpm", "install", "--offline", "--frozen-lockfile"]),
+         ("yarn.lock", ["yarn", "install", "--offline", "--frozen-lockfile"]),
+         ("bun.lock", ["bun", "install", "--frozen-lockfile"]),
+         ("package-lock.json", ["npm", "ci", "--offline", "--no-audit", "--no-fund"]))
+NATIVE_SCRIPT = re.compile(r"\b(?:napi|neon) build\b|\bnode-gyp\b|\bcargo(?:-cp-artifact| build)\b")
+
+
+def native_hints(root, pkgs):
+    """Notes for each package (of the JS tests, and root) that builds a native module: base-run never runs that build
+    by itself (arbitrary, heavy, may write outside the tree); --prepare does it in the base tree."""
+    out = []
+    for pkg in sorted({Path(root), *pkgs}):
+        try:
+            data = json.loads((pkg / "package.json").read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            continue
+        scripts = data.get("scripts") if isinstance(data.get("scripts"), dict) else {}
+        found = [n for n, c in scripts.items() if re.search(r"build", n) and re.search(r"native|napi", n)
+                 or isinstance(c, str) and NATIVE_SCRIPT.search(c)]
+        rel = "package.json" if pkg == Path(root) else f"{pkg.relative_to(root)}/package.json"
+        cd = "" if pkg == Path(root) else f"cd {pkg.relative_to(root)} && "
+        why = "the base tree has no native module until it is built there: --prepare"
+        if found:
+            d = pkg
+            while not any((d / lock).is_file() for lock, _ in LOCKS) and d != Path(root) and d.parent != d:
+                d = d.parent
+            pm = next((cmd[0] for lock, cmd in LOCKS if (d / lock).is_file()), "npm")
+            out.append(f"note: {rel} has a native build script ({', '.join(found)}) — {why} "
+                       f'"{cd}{pm} run {found[0]}"')
+        elif "napi" in data:
+            out.append(f'note: {rel} has a "napi" field — {why} "<build command>"')
+    return out
+
+
+def prepare(cmds, tree, env, timeout):
+    """Runs each --prepare command in the base tree, in order; the first failure as an error line, else None."""
+    for cmd in cmds:
+        code, out = run(["/bin/sh", "-c", cmd], tree, env, timeout)
+        if code is None:
+            return f"error: --prepare `{cmd}` timed out after {timeout}s — no test ran (not red, not green)"
+        if code:
+            return f"error: --prepare `{cmd}` failed: {tail(out, code)} — no test ran (not red, not green)"
+    return None
+
+
 def install(tree, timeout):
-    for lock, cmd in (("pnpm-lock.yaml", ["pnpm", "install", "--offline", "--frozen-lockfile"]),
-                      ("yarn.lock", ["yarn", "install", "--offline", "--frozen-lockfile"]),
-                      ("bun.lock", ["bun", "install", "--frozen-lockfile"]),
-                      ("package-lock.json", ["npm", "ci", "--offline", "--no-audit", "--no-fund"])):
+    for lock, cmd in LOCKS:
         if (tree / lock).is_file():
             code, out = run(cmd, tree, dict(os.environ), timeout)
             if code != 0:
@@ -463,6 +518,10 @@ def main(argv=None):
                     help="a further vitest/jest config (relative to --root, inside the tests' package), tried "
                          "instead of the found ones for files the default one did not run; taken from the working "
                          "tree; repeatable")
+    ap.add_argument("--prepare", action="append", default=[], metavar="CMD",
+                    help="a shell command run in the base tree (at --root) before the tests, e.g. the native module's "
+                         "build; repeatable, in order; a failure is an error, no test runs")
+    ap.add_argument("--prepare-timeout", type=int, default=1800, help="seconds per --prepare command")
     try:
         a = ap.parse_args(argv)
     except SystemExit:
@@ -489,6 +548,11 @@ def main(argv=None):
     kinds = {f: kind_of(root, f) for f in tests}
     runnable = {f: k for f, k in kinds.items() if k in ("vitest", "jest", "pytest", "cargo")}
     errors, rows, before, track = [], [], set(), {"used": set(), "pkgs": set()}
+    js = [f for f, k in runnable.items() if k in ("vitest", "jest")]
+    if js and not a.prepare:
+        notes += native_hints(root, {package_dir(root, f) or root for f in js})
+    if a.prepare and not runnable:
+        notes.append("note: --prepare not run: no new test to run")
     if runnable:
         top = Path(git(root, "rev-parse", "--show-toplevel").strip()).resolve()
         prefix = root.relative_to(top) if root != top else Path(".")
@@ -527,28 +591,38 @@ def main(argv=None):
                         errors.append(f"error: {e}")
                 return out
 
-            # Pass 1: changed and renamed test files as the base has them name the existing tests.
-            old = {renamed.get(f, f): f for f in runnable if tests[f] == "M"}
-            if old:
-                failed_before = len(errors)
-                before = {(old[f], n) for f, n, _, _ in run_all(list(old), names=old) if n != "(file)"}
-                if len(errors) > failed_before:
-                    notes.append("note: the base run of the changed test files failed — their existing tests count "
-                                 "as new: " + "; ".join(e[7:] for e in errors[failed_before:]))
-                    del errors[failed_before:]
-            copied = [h for h in helpers if VITEST_FILE.match(h.rsplit("/", 1)[-1])]
-            if copied and "vitest" in runnable.values():
-                notes.append("note: vitest config from the working tree (added or changed by the phase): "
-                             + ", ".join(copied))
-            for f in list(runnable) + helpers + hand:  # the phase's tests, helpers and fixtures, from the working tree
-                if (root / f).is_file():
-                    (tree / f).parent.mkdir(parents=True, exist_ok=True)
-                    shutil.copy2(root / f, tree / f)
-            rows = run_all(list(runnable))
-            for c in hand:
-                if track["pkgs"] and tree / c not in track["used"]:
-                    notes.append(f"note: --config {c} lies outside the package of the tests it was for "
-                                 f"({', '.join(sorted(track['pkgs']))}); not used")
+            if a.prepare:  # build what the base's tests need (a native module) in the base tree, before any test
+                if not a.install and js and workspaces(root):
+                    notes.append("note: --prepare with linked node_modules — a build that writes into a workspace "
+                                 "package through node_modules writes into the working tree; use --install")
+                # cargo output in the run's own temp dir: never the working tree's target/, removed afterwards
+                penv = dict(env, CARGO_TARGET_DIR=str(tmp / "cargo-target"))
+                err = prepare(a.prepare, tree, penv, a.prepare_timeout)
+                if err:
+                    errors.append(err)
+            if not errors:
+                # Pass 1: changed and renamed test files as the base has them name the existing tests.
+                old = {renamed.get(f, f): f for f in runnable if tests[f] == "M"}
+                if old:
+                    failed_before = len(errors)
+                    before = {(old[f], n) for f, n, _, _ in run_all(list(old), names=old) if n != "(file)"}
+                    if len(errors) > failed_before:
+                        notes.append("note: the base run of the changed test files failed — their existing tests count "
+                                     "as new: " + "; ".join(e[7:] for e in errors[failed_before:]))
+                        del errors[failed_before:]
+                copied = [h for h in helpers if VITEST_FILE.match(h.rsplit("/", 1)[-1])]
+                if copied and "vitest" in runnable.values():
+                    notes.append("note: vitest config from the working tree (added or changed by the phase): "
+                                 + ", ".join(copied))
+                for f in list(runnable) + helpers + hand:  # the phase's tests, helpers and fixtures, from the working tree
+                    if (root / f).is_file():
+                        (tree / f).parent.mkdir(parents=True, exist_ok=True)
+                        shutil.copy2(root / f, tree / f)
+                rows = run_all(list(runnable))
+                for c in hand:
+                    if track["pkgs"] and tree / c not in track["used"]:
+                        notes.append(f"note: --config {c} lies outside the package of the tests it was for "
+                                     f"({', '.join(sorted(track['pkgs']))}); not used")
         except Fail as e:
             print(f"base-run: {e}", file=sys.stderr)
             return 2

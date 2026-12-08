@@ -1174,6 +1174,20 @@ class DevDocsTests(unittest.TestCase):
         self.assertIn("`base-run.py --base <its BASE>`", waves)
         self.assertIn("Typecheck + lint + tests, Base run, Production Build, E2E Tests", gate)  # rerun after a fix
 
+    def test_base_run_builds_what_the_base_lacks_under_the_heavy_lock(self):
+        # 2026-12-08: native tests on the base failed to load the unbuilt module and counted as red (missing).
+        gate = " ".join(text("gate.md").split())
+        self.assertIn("come out red there for that alone, which proves nothing: rerun with `--prepare \"<its build "
+                      "command>\"` (built in the base tree", gate)
+        self.assertIn("With `--prepare` or `--install` it is a heavy run, under `machine.py heavy lock` (`runtime.md`)",
+                      gate)
+
+    def test_ci_watch_skipped_is_not_red(self):
+        # 2026-12-08: a workflow whose only job is skipped on purpose was reported red.
+        ci = " ".join(text("ci.md").split())
+        self.assertIn("a `skipped` run (a job's `if:` false) is not red", ci)
+        self.assertIn("`none` → no run of this SHA appeared, or every run was skipped", ci)
+
     def test_weak_test_is_a_fix_round_not_a_register_note(self):
         # Owner 2026-12-08: a weak test triggers a fix round at once, never a register note (67 of 73
         # test-weakness entries stayed open). The register refuses them (quality-register.py add).

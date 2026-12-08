@@ -26,7 +26,8 @@ If `.github/workflows/` exists, CI checks the gate commit while `/dev` goes on:
    ## CI
    - <sha>
    ```
-   The watcher accepts only runs of exactly this SHA and treats `skipped`/`cancelled` as not green.
+   The watcher accepts only runs of exactly this SHA; `cancelled` is not green, a `skipped` run (a job's `if:`
+   false) is not red.
    Exception: no run of this SHA yet (pushed with a later commit), or one cancelled by a later push
    → it follows the run of a descendant commit on the branch; the status line then ends in `via <sha>`
    and counts for the gate SHA.
@@ -48,7 +49,8 @@ If `.github/workflows/` exists, CI checks the gate commit while `/dev` goes on:
    - `red …` or `timeout` → the repairer halts after the current step: show the failing run(s)
      (`gh run view <id> --log-failed`) and repair (below). A `timeout` from missing `jq` or failing
      `gh` (`gh auth status`) is a tooling problem: report it, never repair.
-   - `none` → no run of this SHA appeared (a `paths`/`on:` filter can exclude a commit on purpose).
+   - `none` → no run of this SHA appeared, or every run was skipped (a `paths`/`on:` filter or a job's `if:` can
+     exclude a commit on purpose).
      Not a halt and never green: add a line `- CI: none` to `docs/gates/phase-<N>.md`.
    - `pending` → go on between phases; at Milestone End, wait for it.
 

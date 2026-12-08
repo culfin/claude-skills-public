@@ -167,7 +167,9 @@ For each outdated package NOT covered by a Dependabot PR:
 
 ### Check CI status per PR
 From `statusCheckRollup`, determine:
-- All checks `COMPLETED` + `SUCCESS` → **green**
+- All checks `COMPLETED` with `SUCCESS`, `NEUTRAL` or `SKIPPED` (a job whose `if:` is false), at least one
+  `SUCCESS` → **green**
+- All checks `SKIPPED` → **not green**: nothing tested the head — report it, do not merge it on CI
 - Any check `COMPLETED` + `FAILURE` → **red**
 - Any check `IN_PROGRESS` / `QUEUED` / `PENDING` → **pending**
 
