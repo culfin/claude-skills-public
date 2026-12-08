@@ -502,5 +502,91 @@ class RegisterTests(unittest.TestCase):
         self.assertIn("merge=union", r.stdout)
 
 
+class WeakTestInPhaseDiffTests(unittest.TestCase):
+    """A weak test in a file the phase changes is a critical for this round's fix (gate.md Step B), not a note."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.root = Path(self.tmp.name)
+        g = lambda *a: subprocess.run(["git", "-C", str(self.root), *a], check=True, capture_output=True, text=True).stdout
+        g("init", "-q")
+        g("config", "user.email", "t@example.com")
+        g("config", "user.name", "t")
+        (self.root / "tests").mkdir()
+        (self.root / "tests" / "old.test.ts").write_text("expect(a).toBe(1)\n")
+        (self.root / "ROADMAP.md").write_text("# Roadmap\n")
+        g("add", "-A")
+        g("commit", "-qm", "base")
+        base = g("rev-parse", "HEAD").strip()
+        (self.root / ".dev").mkdir()
+        (self.root / ".dev" / "phase-7.md").write_text(f"Branch: phase-7-x\n\n## Position\n\nPhase base: {base}\n")
+        (self.root / "tests" / "price.test.ts").write_text("expect(price()).toBeDefined()\n")
+        (self.root / "src").mkdir()
+        (self.root / "src" / "price.ts").write_text("export const price = () => 1\n")
+        g("add", "src/price.ts")
+        g("commit", "-qm", "phase work")
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def add(self, cls, key, at, by="phase 7"):
+        out, err = io.StringIO(), io.StringIO()
+        with redirect_stdout(out), redirect_stderr(err):
+            code = qr.main(["--root", str(self.root), "add", "--class", cls, "--key", key, "--at", at, "--by", by,
+                            "--text", "passes on the old code", "--date", "2026-12-08"])
+        return code, out.getvalue(), err.getvalue()
+
+    def test_weak_test_in_phase_diff_is_refused(self):
+        (self.root / "tests" / "old.test.ts").write_text("expect(a).toBe(1)\nexpect(b).toBe(2)\n")
+        for cls, key, at, by in (("W-test", "test-cannot-fail", "tests/price.test.ts:1", "phase 7"),   # untracked, new
+                                 ("W", "pricing-test-fidelity", "tests/price.test.ts:1", "Phase 7"),
+                                 ("W-test", "loose-assertion", "tests/old.test.ts:2", "phase 7 round 2")):  # changed
+            with self.subTest(key=key, at=at):
+                code, out, err = self.add(cls, key, at, by=by)
+                self.assertEqual(code, 1, out)
+                self.assertIn("critical", err)
+                self.assertIn("gate.md", err)
+        self.assertFalse((self.root / "docs" / "quality" / "register.jsonl").exists())
+
+    def test_weak_test_outside_phase_diff_or_outside_a_phase_is_an_entry(self):
+        self.assertEqual(self.add("W-test", "test-cannot-fail", "tests/old.test.ts:1")[0], 0)
+        self.assertEqual(self.add("W-test", "test-cannot-fail", "tests/price.test.ts:1", by="check 2026-12-08")[0], 0)
+        self.assertEqual(self.add("W", "price-naming", "src/price.ts:1")[0], 0)
+        # A missing test for changed code is the Spec checker's (d) or a register entry, not "a weak test";
+        # a non-W class with "test" in its key is no test weakness.
+        self.assertEqual(self.add("W-test", "price-coverage", "src/price.ts:1")[0], 0)
+        self.assertEqual(self.add("R-latent", "test-database-credentials", "tests/price.test.ts:1")[0], 0)
+
+    def test_monorepo_paths_and_unknown_base(self):
+        app = self.root / "apps" / "web"
+        (app / ".dev").mkdir(parents=True)
+        (app / "tests").mkdir()
+        base = subprocess.run(["git", "-C", str(self.root), "rev-parse", "HEAD"], capture_output=True, text=True).stdout.strip()
+        (app / ".dev" / "phase-3.md").write_text(f"Phase base: {base}\n")
+        (app / "tests" / "a.test.ts").write_text("x\n")
+        out, err = io.StringIO(), io.StringIO()
+        with redirect_stdout(out), redirect_stderr(err):
+            code = qr.main(["--root", str(app), "add", "--class", "W-test", "--key", "test-cannot-fail", "--at",
+                            "tests/a.test.ts:1", "--by", "phase 3", "--text", "x", "--date", "2026-12-08"])
+        self.assertEqual(code, 1, out.getvalue())
+        # tests/price.test.ts at the top level is changed, apps/web/tests/price.test.ts is not.
+        (app / "tests" / "price.test.ts").write_text("x\n")
+        subprocess.run(["git", "-C", str(self.root), "add", "apps/web/tests/price.test.ts"], check=True)
+        subprocess.run(["git", "-C", str(self.root), "commit", "-qm", "app test"], check=True)
+        (app / ".dev" / "phase-3.md").write_text(
+            "Phase base: " + subprocess.run(["git", "-C", str(self.root), "rev-parse", "HEAD"], capture_output=True,
+                                            text=True).stdout.strip() + "\n")
+        with redirect_stdout(io.StringIO()), redirect_stderr(io.StringIO()):
+            code = qr.main(["--root", str(app), "add", "--class", "W-test", "--key", "test-cannot-fail", "--at",
+                            "tests/price.test.ts:1", "--by", "phase 3", "--text", "y", "--date", "2026-12-08"])
+        self.assertEqual(code, 0)
+        (app / ".dev" / "phase-3.md").write_text("Phase base: 0123456789abcdef0123\n")
+        err = io.StringIO()
+        with redirect_stdout(io.StringIO()), redirect_stderr(err):
+            qr.main(["--root", str(app), "add", "--class", "W-test", "--key", "test-cannot-fail", "--at",
+                     "tests/a.test.ts:1", "--by", "phase 3", "--text", "z", "--date", "2026-12-08"])
+        self.assertIn("weak-test check skipped", err.getvalue())
+
+
 if __name__ == "__main__":
     unittest.main()

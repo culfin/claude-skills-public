@@ -7,7 +7,11 @@ One finding per line on stdout: `<path>:<line>: <severity>: <kind>: <text>`, the
 finding (notes may be printed), 1 = at least one critical, 2 = usage or git error (nothing on
 stdout, so a caller never reads a failure as "clean").
 critical: skipped-test (generic skips only in test paths), removed-assertion (test paths),
-lowered-threshold, ci-bypass, allow-without-reason. note: type-suppression, lint-suppression.
+lowered-threshold, ci-bypass, allow-without-reason, and for an added or changed guard test (a test that
+reads source files: readFileSync/readFile, read_text/open, read_to_string, include_str!, a glob or grep over
+src/, app/, lib/ …) guard-without-self-test (no `self-test`/`planted` case: a violation written into the test
+that the same check must report) and guard-hand-list (three or more source paths written out, no glob or
+directory walk). note: type-suppression, lint-suppression.
 Markdown files and this tool's own script and test are not scanned. `.floor-guard-allow` in the
 root (`<path-glob> <kind> # reason`) suppresses one kind for matching paths; a line without a
 reason suppresses nothing.
@@ -35,7 +39,30 @@ NUMBER = re.compile(r"\d+(?:\.\d+)*")
 TEST_DIRS = {"test", "tests", "__tests__", "spec"}
 TEST_FILE = re.compile(r"^test_.+|.+_(test|spec)\.[^.]+$|.+\.(test|spec)\.[^.]+$")
 OWN_FILES = {"floor-guard.py", "test_floor_guard.py", ALLOW_FILE}
-CRITICAL = {"skipped-test", "removed-assertion", "lowered-threshold", "ci-bypass", "allow-without-reason"}
+CRITICAL = {"skipped-test", "removed-assertion", "lowered-threshold", "ci-bypass", "allow-without-reason",
+            "guard-without-self-test", "guard-hand-list"}
+# Guard tests: a test that reads source files (not fixtures) to forbid a pattern.
+READS = re.compile(r"readFileSync|readFile\(|readdir|globSync|\bglob\(|fast-glob|import\.meta\.glob|read_text\(|"
+                   r"read_bytes\(|read_to_string|include_str!|\brglob\(|os\.walk|WalkDir|ls-files|git\W+grep")
+# Weak reads count only on a line that also names a source path.
+READS_WEAK = re.compile(r"\bopen\(|\bgrep\b|\brg\s")
+COMMENT = re.compile(r"^\s*(?://|#(?!\[)|\*|/\*)")
+SOURCE_DIRS = r"(?:src|app|lib|server|client|components|pages|crates|packages|internal|cmd|Sources)"
+# A quoted source path (any `…/src…`; another source dir only at the start, with a path after it), or an unquoted
+# `src` / `<dir>/` word (`grep -rn x src/;`), not a data file (.json, .yaml, …: a locale or fixture).
+DATA = "".join(rf"(?<!\.{ext})" for ext in ("json", "yaml", "yml", "csv", "txt", "svg", "png", "jpg", "snap"))
+SOURCE_REF = re.compile(r"[\"'`](?:[^\"'`\s]*/)?(?:src|Sources)(?:/[^\"'`]*)?" + DATA + r"[\"'`]|"
+                        r"[\"'`](?:\.{1,2}/)*" + SOURCE_DIRS + r"/[^\"'`]*" + DATA + r"[\"'`]|"
+                        r"(?:^|\s)(?:\./)?(?:src|Sources|" + SOURCE_DIRS + r"/)/?(?=[\s;)&|]|$)")
+SOURCE_FILE = re.compile(r"[\"'`](?:\.{1,2}/)*" + SOURCE_DIRS + r"/[^\"'`*{]+\.\w+[\"'`]")
+# Enumerates its files (a call, not a word in a title).
+ENUMERATES = re.compile(r"glob\w*\(|readdir\w*\(|walk\w*\(|WalkDir|ls-files|\bfind\s|\bgrep\s+-\w*r|\brg\s|git\W+grep|"
+                        r"\.glob\(|\.rglob\(", re.I)
+# Builds its own file tree: its reads are of that tree, not of the project's source.
+TMP_TREE = re.compile(r"mkdtemp|tmp_path|tmpdir|tempfile|TempDir|os\.tmpdir|TemporaryDirectory")
+SELF_TEST = re.compile(r"self[-_ ]?test|planted", re.I)
+IMPORT = re.compile(r"^\s*(?:import|export)\b|\bfrom\s+[\"']|require\(|\.mock\(|^\s*(?:use|mod)\s")
+RUST_TEST = re.compile(r"#\[(?:cfg\()?test\)?\]")
 WORKFLOW = re.compile(r"^\.github/workflows/")
 HUNK = re.compile(r"^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@")
 
@@ -141,6 +168,39 @@ def scan(path, hunks):
     return out
 
 
+def guard_findings(root, path):
+    """A changed test file that reads source files must report a planted violation and find its files by glob."""
+    try:
+        with open(f"{root}/{path}", encoding="utf-8") as f:
+            lines = f.read().splitlines()
+    except (OSError, UnicodeDecodeError):
+        return []
+    first = 0
+    if not is_test_path(path):
+        rust = path.endswith(".rs") and next((i for i, t in enumerate(lines) if RUST_TEST.search(t)), None)
+        if rust is None or rust is False:
+            return []
+        first = rust  # a Rust source file: only its test module
+    body = [(n, t) for n, t in enumerate(lines, 1) if n > first and not COMMENT.match(t)]
+    if any(TMP_TREE.search(t) for _, t in body):
+        return []
+    refs = {n for n, t in body if not IMPORT.search(t) and SOURCE_REF.search(t)}
+    reads = [(n, t) for n, t in body if n in refs and (READS.search(t) or READS_WEAK.search(t))]
+    if not reads and refs:
+        weak = READS_WEAK if path.endswith(".py") else READS
+        reads = [(n, t) for n, t in body if (READS.search(t) or weak.search(t)) and not IMPORT.search(t)]
+    if not reads:
+        return []
+    text = "\n".join(t for _, t in body)
+    out = []
+    if not SELF_TEST.search(text):
+        out.append((reads[0][0], "guard-without-self-test", reads[0][1]))
+    listed = {m.group(0)[1:-1].lstrip("./") for _, t in body for m in SOURCE_FILE.finditer(t)}
+    if len(listed) >= 3 and not ENUMERATES.search(text):
+        out.append((reads[0][0], "guard-hand-list", f"{len(listed)} source files listed by hand"))
+    return out
+
+
 def load_allow(root):
     rules, findings = [], []
     try:
@@ -182,7 +242,7 @@ def main():
     for path in sorted(files):
         if path.endswith(".md") or path.rsplit("/", 1)[-1] in OWN_FILES:
             continue
-        for n, kind, text in sorted(scan(path, files[path])):
+        for n, kind, text in sorted(scan(path, files[path]) + guard_findings(args.root, path)):
             if not any(fnmatch.fnmatch(path, g) and kind == k for g, k in rules):
                 findings.append((path, n, kind, text.strip()[:100]))
     for path, n, kind, text in findings:
