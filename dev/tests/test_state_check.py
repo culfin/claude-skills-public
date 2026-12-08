@@ -1379,5 +1379,151 @@ Done when: a user signs in
         self.assertFalse(any(f.startswith("archivable:") for f in self.check()))
 
 
+REG_ROADMAP = """---
+project: demo
+---
+# Roadmap
+
+## Milestone 1: Base
+- [x] Phase 1 — Database @type:backend
+
+## Milestone 2: Export
+{extra_top}- [ ] Phase 2 — PDF export @type:ui
+{decisions}- [ ] Phase 3 — CSV export @type:backend
+{extra_end}"""
+
+
+class RegisterFindingTests(unittest.TestCase):
+    """`quality:` and `cause:` — open P1 entries or a cause-rule key with no Quality/Cause phase ahead of the
+    features: the rule existed as prose only and was not followed (0 planned P1 in 11 of 12 projects)."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.root = Path(self.tmp.name)
+        git(self.root, "init", "-q", "-b", "main")
+        git(self.root, "config", "user.email", "t@example.invalid")
+        git(self.root, "config", "user.name", "t")
+        (self.root / ".dev").mkdir()
+        (self.root / ".dev" / ".gitkeep").write_text("")
+        self.roadmap()
+        git(self.root, "add", "-A")
+        git(self.root, "commit", "-qm", "init")
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def roadmap(self, extra_top="", decisions="", extra_end=""):
+        (self.root / "ROADMAP.md").write_text(REG_ROADMAP.format(extra_top=extra_top, decisions=decisions,
+                                                                  extra_end=extra_end))
+
+    def register(self, *entries):
+        import json
+        d = self.root / "docs" / "quality"
+        d.mkdir(parents=True, exist_ok=True)
+        lines = []
+        for i, (cls, key, status, seen) in enumerate(entries, 1):
+            prio = {"F": "P1", "R-reachable": "P1", "R-latent": "P2"}.get(cls, "P3")
+            lines.append(json.dumps({"id": f"1-{i}", "key": key, "class": cls, "priority": prio,
+                                     "at": [f"src/m{i}.ts:{i}"], "text": f"finding {i}",
+                                     "seen": [{"by": f"phase {n}", "date": "2026-10-01"} for n in range(seen)],
+                                     "status": status}))
+        (d / "register.jsonl").write_text("\n".join(lines) + "\n")
+
+    def found(self, prefix, branch="main", main=None):
+        return [f for f in sc.check(self.root, main=main, branch=branch, today=TODAY) if f.startswith(prefix)]
+
+    def test_open_p1_without_a_quality_phase_is_reported(self):
+        self.register(("F", "invoice-rounding", "open", 1), ("R-reachable", "tenant-from-body", "open", 1),
+                      ("W", "dupes", "open", 1))
+        found = self.found("quality:")
+        self.assertEqual(len(found), 1, found)
+        self.assertIn("2 open P1 not planned (1-1, 1-2)", found[0])
+        self.assertIn("Milestone 2: Export", found[0])
+        self.assertIn("Phase 2", found[0])
+        self.assertIn('next.md, "State findings"', found[0])
+
+    def test_no_register_or_no_open_p1_is_silent(self):
+        self.assertEqual(self.found("quality:") + self.found("cause:"), [])
+        self.register(("F", "a", "planned: phase 3", 1), ("F", "b", "fixed: abc1234", 1), ("R-latent", "c", "open", 1),
+                      ("F", "d", "dropped: code removed", 1))
+        self.assertEqual(self.found("quality:"), [])
+
+    def test_quality_phase_next_is_silent(self):
+        self.register(("F", "invoice-rounding", "open", 1))
+        self.roadmap(extra_top="- [ ] Phase 4: Quality: invoice-rounding @type:refactor\n")
+        self.assertEqual(self.found("quality:"), [])
+
+    def test_quality_phase_behind_a_feature_is_reported(self):
+        self.register(("F", "invoice-rounding", "open", 1))
+        self.roadmap(extra_end="- [ ] Phase 4: Quality: invoice-rounding @type:refactor\n")
+        found = self.found("quality:")
+        self.assertEqual(len(found), 1, found)
+        self.assertIn("Phase 4 (Quality) is not next", found[0])
+
+    def test_one_quality_phase_per_milestone(self):
+        # Running or done in this milestone (here or on another branch): no second one.
+        self.register(("F", "invoice-rounding", "open", 1))
+        for line in ("- [x] Phase 4: Quality: older @type:refactor\n",
+                     "- [~] Phase 4: Quality: older @type:refactor @claim:phase-4-quality@2026-10-06\n"):
+            self.roadmap(extra_top=line)
+            self.assertEqual(self.found("quality:"), [], line)
+        self.roadmap()
+        git(self.root, "checkout", "-qb", "phase-4-quality")
+        self.roadmap(extra_top="- [~] Phase 4: Quality: invoice-rounding @type:refactor @claim:phase-4-quality@2026-10-07\n")
+        git(self.root, "commit", "-qam", "roadmap: claim Phase 4")
+        git(self.root, "checkout", "-q", "main")
+        self.assertEqual(self.found("quality:", main="main"), [])
+
+    def test_quality_phase_of_another_milestone_does_not_count(self):
+        self.register(("F", "invoice-rounding", "open", 1))
+        (self.root / "ROADMAP.md").write_text(REG_ROADMAP.format(extra_top="", decisions="", extra_end="").replace(
+            "- [x] Phase 1 — Database @type:backend", "- [x] Phase 1 — Database @type:backend\n- [x] Phase 0: Quality: x"))
+        self.assertEqual(len(self.found("quality:")), 1)
+
+    def test_owner_approval_lets_a_feature_go_first(self):
+        self.register(("F", "invoice-rounding", "open", 1), ("W", "k", "open", 3))
+        ok = ('  - Decisions: feature first: "Erst der PDF-Export, die Befunde danach" 2026-10-07 (2026-10-07)\n',
+              '  - Decisions: feature first: card "PDF export before the quality phase" 2026-10-07\n')
+        for line in ok:
+            (self.root / "ROADMAP.md").write_text(REG_ROADMAP.format(extra_top="", decisions="", extra_end="").replace(
+                "@type:ui\n", "@type:ui\n" + line))
+            self.assertEqual(self.found("quality:") + self.found("cause:"), [], line)
+        bad = ('  - Decisions: feature first (2026-10-07)\n', '  - Decisions: feature first: "" 2026-10-07\n',
+               '  - Decisions: feature first: "ok" (no date)\n', '  - Decisions: feature first: "ok" 2026-13-45\n')
+        for line in bad:
+            (self.root / "ROADMAP.md").write_text(REG_ROADMAP.format(extra_top="", decisions="", extra_end="").replace(
+                "@type:ui\n", "@type:ui\n" + line))
+            self.assertEqual(len(self.found("quality:")), 1, line)
+        # The approval covers only the phase it stands under.
+        self.roadmap(extra_end='  - Decisions: feature first: "nur Phase 3" 2026-10-07\n')
+        self.assertEqual(len(self.found("quality:")), 1)
+
+    def test_cause_rule_key_without_cause_phase_is_reported(self):
+        self.register(("W", "form-label-wiring", "open", 2), ("W", "form-label-wiring", "open", 1),
+                      ("S", "naming", "open", 2))
+        found = self.found("cause:")
+        self.assertEqual(len(found), 1, found)
+        self.assertIn("form-label-wiring (3x)", found[0])
+        self.assertNotIn("naming", found[0])
+        self.assertEqual(self.found("quality:"), [])  # no P1 open
+
+    def test_open_cause_phase_takes_the_key(self):
+        self.register(("W", "form-label-wiring", "open", 3))
+        self.roadmap(extra_end="- [ ] Phase 5: Cause: form-label-wiring @type:refactor\n")
+        self.assertEqual(self.found("cause:"), [])
+        git(self.root, "checkout", "-qb", "phase-5-cause")
+        self.roadmap(extra_top="- [~] Phase 5: Cause: form-label-wiring @type:refactor @claim:phase-5-cause@2026-10-07\n")
+        git(self.root, "commit", "-qam", "roadmap: claim Phase 5")
+        git(self.root, "checkout", "-q", "main")
+        self.roadmap()
+        self.assertEqual(self.found("cause:", main="main"), [])
+
+    def test_complete_roadmap_is_silent(self):
+        self.register(("F", "invoice-rounding", "open", 1), ("W", "k", "open", 3))
+        (self.root / "ROADMAP.md").write_text(REG_ROADMAP.format(extra_top="", decisions="", extra_end="")
+                                              .replace("- [ ]", "- [x]"))
+        self.assertEqual(self.found("quality:") + self.found("cause:"), [])
+
+
 if __name__ == "__main__":
     unittest.main()
