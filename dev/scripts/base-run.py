@@ -34,10 +34,12 @@ before any test — a build the tests need that a checkout lacks, e.g. a native 
 `--prepare "pnpm run build:native"`. CARGO_TARGET_DIR points into the run's temp dir (removed afterwards, never
 the working tree's target/; a warm cache elsewhere: set it inside the command). A failure or a timeout
 (--prepare-timeout, default 1800 s) is the `error:`, and no test runs. The command must write only inside the
-base tree: a build into the project's venv, or into a workspace package through linked node_modules (use
---install), changes the working tree. Without --prepare, a package.json of the tests (or of --root) with a native
-build script (a `build…native`/`build…napi` name, or napi/neon build, node-gyp, cargo build) or a "napi" field is
-named in a note; base-run never runs it by itself (any command, heavy, may write outside the tree). With --prepare
+base tree: a build into node_modules (linked to the working tree's; a note says so — use --install) or into the
+project's venv changes the working tree; pytest imports the venv's installed extension, so a Python extension
+must be built in place under the base tree (src/ or root). Without --prepare, a package.json of the tests (or of
+--root) with a native build script (a `build…native`/`build…napi` name, or a `build…` script running napi/neon
+build, node-gyp, cargo build) or a "napi" field is named in a note; base-run never runs it by itself (any command,
+heavy, may write outside the tree). With --prepare
 or --install the run is heavy: hold machine.py's heavy lock (the caller's — base-run takes none, so it never
 releases or waits on the lock the caller holds for Step D).
 
@@ -200,23 +202,26 @@ def js_runner(root, path):
 
 
 def run(cmd, cwd, env, timeout):
-    """(exit code or None on timeout, combined output); the whole process group is killed on timeout."""
-    try:
-        p = subprocess.Popen(cmd, cwd=cwd, env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
-                             start_new_session=True)
-    except OSError as e:
-        raise Fail(f"{cmd[0]} cannot run: {e.strerror or e}")
-    try:
-        out, _ = p.communicate(timeout=timeout)
-        return p.returncode, out
-    except subprocess.TimeoutExpired:
-        os.killpg(p.pid, signal.SIGKILL)
-        out, _ = p.communicate()
-        return None, out
-    except BaseException:  # Ctrl-C or SIGTERM: the runner has its own session and would outlive us
-        with contextlib.suppress(ProcessLookupError):
+    """(exit code or None on timeout, combined output); the whole process group is killed on timeout. Output goes
+    to a file, not a pipe: a daemon the command leaves behind (a build server in its own session) keeps a pipe open
+    and would hold the run until it exits."""
+    with tempfile.TemporaryFile() as log:
+        try:
+            p = subprocess.Popen(cmd, cwd=cwd, env=env, stdout=log, stderr=subprocess.STDOUT, start_new_session=True)
+        except OSError as e:
+            raise Fail(f"{cmd[0]} cannot run: {e.strerror or e}")
+        try:
+            code = p.wait(timeout=timeout)
+        except subprocess.TimeoutExpired:
             os.killpg(p.pid, signal.SIGKILL)
-        raise
+            p.wait()
+            code = None
+        except BaseException:  # Ctrl-C or SIGTERM: the runner has its own session and would outlive us
+            with contextlib.suppress(ProcessLookupError):
+                os.killpg(p.pid, signal.SIGKILL)
+            raise
+        log.seek(0)
+        return code, log.read().decode("utf-8", errors="replace")
 
 
 def reason(message):
@@ -467,8 +472,11 @@ def native_hints(root, pkgs):
         except (OSError, ValueError):
             continue
         scripts = data.get("scripts") if isinstance(data.get("scripts"), dict) else {}
-        found = [n for n, c in scripts.items() if re.search(r"build", n) and re.search(r"native|napi", n)
-                 or isinstance(c, str) and NATIVE_SCRIPT.search(c)]
+        # a build…native/napi name first; a script running a native build counts only when its name says build
+        # (never `dev` or `test`, which go on to a server or the suite)
+        found = [n for n in scripts if "build" in n and re.search(r"native|napi", n)]
+        found += [n for n, c in scripts.items() if n not in found and "build" in n and isinstance(c, str)
+                  and NATIVE_SCRIPT.search(c)]
         rel = "package.json" if pkg == Path(root) else f"{pkg.relative_to(root)}/package.json"
         cd = "" if pkg == Path(root) else f"cd {pkg.relative_to(root)} && "
         why = "the base tree has no native module until it is built there: --prepare"
@@ -592,9 +600,9 @@ def main(argv=None):
                 return out
 
             if a.prepare:  # build what the base's tests need (a native module) in the base tree, before any test
-                if not a.install and js and workspaces(root):
-                    notes.append("note: --prepare with linked node_modules — a build that writes into a workspace "
-                                 "package through node_modules writes into the working tree; use --install")
+                if not a.install and js:
+                    notes.append("note: --prepare with linked node_modules — a build that writes into node_modules "
+                                 "writes into the working tree's; use --install")
                 # cargo output in the run's own temp dir: never the working tree's target/, removed afterwards
                 penv = dict(env, CARGO_TARGET_DIR=str(tmp / "cargo-target"))
                 err = prepare(a.prepare, tree, penv, a.prepare_timeout)

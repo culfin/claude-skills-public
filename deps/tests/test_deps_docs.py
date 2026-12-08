@@ -29,7 +29,7 @@ class ScanDocTests(unittest.TestCase):
         # green/red/pending, so a PR with only that beside green checks was never merged.
         merge = " ".join(text("references/merge.md").split())
         self.assertIn("All checks `COMPLETED` with `SUCCESS`, `NEUTRAL` or `SKIPPED` (a job whose `if:` is false), "
-                      "at least one `SUCCESS` → **green**", merge)
+                      "at least one `SUCCESS` or `NEUTRAL` → **green**", merge)
         self.assertIn("All checks `SKIPPED` → **not green**: nothing tested the head", merge)
 
 

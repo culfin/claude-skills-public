@@ -421,13 +421,15 @@ class BaseRunTests(unittest.TestCase):
 
     def test_prepare_failure_is_an_error_never_red_or_green(self):
         base = self.native_project()
+        never = self.root.parent / "never-runs"
         code, out, _ = self.run_script(base, "--prepare", "echo cargo: linker failed >&2; exit 3",
-                                       "--prepare", "touch never-runs")
+                                       "--prepare", f'touch "{never}"')
         self.assertEqual(code, 1)
         self.assertEqual(out[0], "base-run: 0 new, 0 red (0 assertion, 0 missing, 0 error), 0 green-on-base; "
                                  "error: --prepare `echo cargo: linker failed >&2; exit 3` failed: cargo: linker "
                                  "failed — no test ran (not red, not green)", out)
         self.assertFalse([l for l in out if l.startswith(("red (", "green-on-base"))], out)
+        self.assertFalse(never.exists())  # the commands after a failed one do not run
         self.assertEqual(len(git(self.root, "worktree", "list").splitlines()), 1)
         code, out, _ = self.run_script(base, "--prepare", "sleep 30", "--prepare-timeout", "1")
         self.assertEqual(code, 1)
@@ -448,6 +450,50 @@ class BaseRunTests(unittest.TestCase):
                       'there: --prepare "<build command>"', out)
         # Never run on its own: nothing was built, the native tests stay unjudged-by-build.
         self.assertEqual(out[0], "base-run: 2 new, 2 red (0 assertion, 2 missing, 0 error), 0 green-on-base", out)
+
+    def test_native_hint_prefers_a_build_script_and_never_proposes_dev_or_test(self):
+        # Review: a script that runs cargo build and then a dev server or the suite must not become the --prepare.
+        base = self.native_project(scripts={"dev": "cargo build && vite", "test": "cargo build && vitest",
+                                            "build:native": "napi build --platform native"})
+        code, out, _ = self.run_script(base)
+        self.assertIn('note: package.json has a native build script (build:native) — the base tree has no native '
+                      'module until it is built there: --prepare "npm run build:native"', out)
+        self.put("package.json", json.dumps({"devDependencies": {"vitest": "^4.0.0"},
+                                             "scripts": {"dev": "cargo build && vite"}}))
+        code, out, _ = self.run_script(base)
+        self.assertFalse([l for l in out if "--prepare" in l], out)
+
+    def test_prepare_with_linked_node_modules_warns(self):
+        # Review: a prepare such as `prisma generate` writes into node_modules, which link into the working tree's.
+        base = self.native_project()
+        code, out, _ = self.run_script(base, "--prepare", "mkdir -p native && touch native/addon.node")
+        self.assertIn("note: --prepare with linked node_modules — a build that writes into node_modules writes into "
+                      "the working tree's; use --install", out)
+
+    def test_prepare_runs_before_the_base_pass_of_changed_tests(self):
+        # The changed test file's base version needs the build too: without it its existing test would not load,
+        # the base pass would fail and the existing test would count as new.
+        self.put("package.json", json.dumps({"devDependencies": {"vitest": "^4.0.0"}}))
+        self.put("node_modules/.bin/vitest", FAKE_VITEST.format(python=sys.executable), mode=True)
+        self.put(".gitignore", "node_modules\nnative/*.node\n")
+        self.put("tests/addon.test.ts", "// needsBuild\nit('old', () => {})\n")
+        base = self.commit()
+        self.put("tests/addon.test.ts", "// needsBuild\nit('old', () => {})\nit('fails on purpose', () => {})\n")
+        code, out, err = self.run_script(base, "--prepare", "mkdir -p native && touch native/addon.node")
+        self.assertEqual(out[0], "base-run: 1 new, 1 red (1 assertion, 0 missing, 0 error), 0 green-on-base", (out, err))
+        self.assertIn("note: 1 existing tests in changed files not judged (same name on the base)", out)
+
+    def test_prepare_that_leaves_a_daemon_does_not_hang(self):
+        # Review: a build tool daemon in its own session keeps the output pipe open; the run must not wait for it.
+        base = self.native_project()
+        daemon = (f"{sys.executable} -c 'import os, time\nif os.fork() == 0:\n    os.setsid(); time.sleep(20)'"
+                  " && mkdir -p native && touch native/addon.node")
+        import time
+        start = time.monotonic()
+        code, out, err = self.run_script(base, "--prepare", daemon, "--prepare-timeout", "60")
+        self.assertLess(time.monotonic() - start, 15, out)
+        self.assertEqual(out[0], "base-run: 2 new, 1 red (1 assertion, 0 missing, 0 error), 1 green-on-base "
+                                 "[tests/weak.test.ts::still adds]", (out, err))
 
     def test_sigterm_cleans_up(self):
         base = self.vitest_project()

@@ -39,6 +39,8 @@ echo '[{"databaseId":1,"status":"completed","conclusion":"success","name":"ci"},
 [[ "$(watch)" == "green 1 2" ]] && ok "neutral -> green" || bad "neutral: $(cat "$tmp/status")"
 echo '[{"databaseId":1,"status":"completed","conclusion":"failure","name":"ci"},{"databaseId":2,"status":"completed","conclusion":"skipped","name":"label"}]' > "$tmp/stub/answer"
 [[ "$(watch)" == "red ci=failure" ]] && ok "red names the failed run, not the skipped one" || bad "red+skipped: $(cat "$tmp/status")"
+echo '[{"databaseId":3,"status":"completed","conclusion":"neutral","name":"lint"},{"databaseId":4,"status":"completed","conclusion":"skipped","name":"label"}]' > "$tmp/stub/answer"
+[[ "$(watch)" == "green 3" ]] && ok "neutral beside skipped -> green" || bad "neutral only: $(cat "$tmp/status")"
 # Every run skipped: nothing tested the commit. Never green (the old protection), not red either: none,
 # and only after DEV_CI_NONE_AFTER like a commit without runs (a real run may still be registered).
 echo '[{"databaseId":1,"status":"completed","conclusion":"skipped","name":"ci"},{"databaseId":2,"status":"completed","conclusion":"skipped","name":"label"}]' > "$tmp/stub/answer"
@@ -98,6 +100,9 @@ echo "[$(run "$A" 123 cancelled),{\"databaseId\":124,\"status\":\"completed\",\"
 echo "[$(run "$B" 456 success),$(run "$A" 123 cancelled)]" > "$tmp/stub2/branch"
 [[ "$(follow)" == "green 456 via ${B:0:7}" ]] && ok "cancelled_and_skipped_followed_to_descendant" \
   || bad "cancelled_and_skipped_followed_to_descendant: $(cat "$tmp/status2")"
+echo "[$(run "$C" 789 success),$(run "$A" 123 cancelled)]" > "$tmp/stub2/branch"
+[[ "$(follow)" == "red ci=cancelled" ]] && ok "cancelled_and_skipped_without_descendant_names_only_cancelled" \
+  || bad "cancelled_and_skipped_without_descendant_names_only_cancelled: $(cat "$tmp/status2")"
 echo "[$(run "$A" 123 cancelled)]" > "$tmp/stub2/commit-$A"
 # gate and completion commit pushed together: the gate SHA has no run, the head (descendant) has
 rm -f "$tmp/stub2/commit-$A"

@@ -1177,10 +1177,10 @@ class DevDocsTests(unittest.TestCase):
     def test_base_run_builds_what_the_base_lacks_under_the_heavy_lock(self):
         # 2026-12-08: native tests on the base failed to load the unbuilt module and counted as red (missing).
         gate = " ".join(text("gate.md").split())
-        self.assertIn("come out red there for that alone, which proves nothing: rerun with `--prepare \"<its build "
-                      "command>\"` (built in the base tree", gate)
-        self.assertIn("With `--prepare` or `--install` it is a heavy run, under `machine.py heavy lock` (`runtime.md`)",
-                      gate)
+        self.assertIn("lacks (a native Node module) come out red there for that alone, which proves nothing: rerun "
+                      "with `--prepare \"<its build command>\"` (built in the base tree", gate)
+        self.assertIn("With `--prepare` or `--install` it is a heavy run, inside Step D's `heavy lock` (`runtime.md`; "
+                      "take it if not held, unlock only once suite, build and base run have ended)", gate)
 
     def test_ci_watch_skipped_is_not_red(self):
         # 2026-12-08: a workflow whose only job is skipped on purpose was reported red.

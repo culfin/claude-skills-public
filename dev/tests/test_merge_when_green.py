@@ -1192,6 +1192,15 @@ def test_follow_deploy_ignores_manual_runs_and_reports_no_deploy(tmp_path):
     assert r.returncode == 0 and "no deploy run" in r.stdout
 
 
+def test_follow_deploy_all_skipped_says_nothing_deployed(tmp_path):
+    # Review 2026-12-08: every deploy run skipped (its job's `if:` false) deployed nothing; exit 0 as before, but
+    # never reported as "deploy green".
+    skipped = [{**GREEN_RUN, "conclusion": "skipped"}]
+    r, log, _ = run(tmp_path, "--follow-deploy", "--deploy-settle", "0.05", extra_state={"runs_seq": [skipped]})
+    assert r.returncode == 0 and merged(log), r.stdout
+    assert "every deploy run skipped" in r.stdout and "deploy green" not in r.stdout, r.stdout
+
+
 def test_follow_deploy_timeout_exits_9(tmp_path):
     open_run = [{**GREEN_RUN, "status": "in_progress", "conclusion": None}]
     r, log, _ = run(tmp_path, "--follow-deploy", "--deploy-max-min", "0.005", extra_state={"runs_seq": [open_run]})
@@ -1406,6 +1415,15 @@ def test_docs_only_pr_with_skipped_required_jobs_merges_without_the_suite_grace(
     # without required checks the young empty suites still hold it, as before
     r, log, _ = run(tmp_path / "old", "--max-min", "0.02", checks=(runs,), extra_state={"suites": APP_SUITES})
     assert r.returncode == 5 and not merged(log)
+
+
+def test_every_check_skipped_merges_but_says_so(tmp_path):
+    # Review 2026-12-08: without required checks, a head whose every check run was skipped merges as GitHub lets it
+    # (a path-filtered docs-only PR), but never silently: ci-watch calls such a SHA `none`, never green.
+    runs = [_run("rust-tests", conclusion="skipped"), _run("frontend-check", conclusion="skipped")]
+    r, log, _ = run(tmp_path, checks=(runs,))
+    assert r.returncode == 0 and merged(log), r.stdout
+    assert "every check run skipped: nothing tested the head" in r.stdout, r.stdout
 
 
 def test_same_context_required_by_protection_and_ruleset(tmp_path):
