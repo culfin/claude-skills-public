@@ -28,6 +28,10 @@ Each finding of `state-check.py check` (Session Start, step 1):
 - `orphan phase file:` → phase done: save (unless already there) and delete as the finding says, in the next commit. Still `[~]`/`[!]`, branch gone: ask the user — take over, or discard (Position, criteria → `## Abandoned` there; delete the file; phase back to `[ ]`, no `@claim:`).
 - `phase file missing:` → create it now: `Branch:`, `## Position`, `Phase base:` (parent of the phase's `roadmap: claim` commit). A `[!]` phase left from the old format or gated after its merge: `state-old-format.md`, "Migration".
 - `phase file invalid:`, `branch mismatch:` → own claim: correct the `Branch:` line; another branch's claim: ask the user.
+- `quality:`, `cause:` → before any feature phase (`/dev next <N>`: before N, then N): add the phase(s) it names
+  (`commands.md`, "Quality and cause phases") or move the existing one as the milestone's next `[ ]` phase,
+  commit, run it. A feature first only with the owner's verbatim approval, recorded under that feature phase:
+  `  - Decisions: feature first: "<owner's words>" <YYYY-MM-DD>` (a card: `feature first: card "<title>" <date>`).
 - `orphan handoff:`, `long handoff:` (old format) → `state-old-format.md`.
 
 ---

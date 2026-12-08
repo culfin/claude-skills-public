@@ -9,6 +9,8 @@ STATE.md edit, branch deletion, own fix) — only `git fetch`, `git worktree add
   task), `origin/<main>:ROADMAP.md`, `<reg> list <repo> --open`, the overview below; then start phases.
 - **`/dev next <N>`, `/dev parallel [<N> …]`** — phase tasks; no numbers: one question (multiSelect) over the
   `[ ]` phases no branch claims that build on no phase not yet `[x]`, a line with the reason for each left out.
+  `state-check.py check` reports `quality:`/`cause:` → one task first (its child runs that phase before its N,
+  `next.md`); the others only once the check no longer reports it.
 - **Whatever writes ROADMAP.md or STATE.md** (`add`, `skip`, `reorder`, `init`, migration, Milestone End,
   archive) and `debug`, `check`, `ui`, `review`: a task with that command and the owner's words verbatim.
 
