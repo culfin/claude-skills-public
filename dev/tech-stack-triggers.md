@@ -3,8 +3,7 @@
 `5c` in the index files = the gate's review wave (Step A). `$TECH_STACKS` = `scripts/detect-stack.py`
 over section 1 of `stack/INDEX.md`, once per session; with `--triggers` (SKILL.md router) it prints only
 the lines here and section-2 rows matching stacks, step and type; `--ui` (UI work) adds the `ui` lines
-to any type but `landing`. This file says which files and stacks trigger a source or review; when each review runs (tier, phase type) and how a missing source
-is closed is `gate.md` (Step A, Evidence rules) alone.
+to any type but `landing`. This file says which files and stacks trigger a source or review; when each review runs (tier, phase type) and how a missing source is closed: `gate.md` (Step A, Evidence rules) alone.
 
 ## Where Tech Skills Auto-Trigger
 
@@ -49,7 +48,7 @@ ops and dependency row reads the tier script's reasons, not a path list here.
 | Changed files | Condition | Skill | Mode |
 |-------------------|-----------|-------|-------|
 | `app/**`, `src/app/**`, `pages/**`, `src/pages/**`, `next.config.*` | `nextjs` in `$TECH_STACKS` | Next.js docs (see "Next.js" above) | Check changed files against Next.js patterns (RSC boundaries, metadata, route handlers) |
-| `src/components/**` with shadcn imports | `shadcn` in `$TECH_STACKS` | `shadcn` | Check correct usage, missing variants, accessibility |
+| `src/components/**` with shadcn imports | `shadcn` in `$TECH_STACKS` | `shadcn` | Check usage, missing variants, accessibility |
 | Web UI files (`*.tsx`, `*.jsx`, `*.svelte`, `*.vue`, `*.astro`, `*.html`, `*.css`, `*.scss`, `*.less`), SwiftUI/UIKit views, `*.xaml`, Android layouts and Compose screens | UI files changed, either tier | Accessibility review (`analyzers/accessibility.md`) | Accessibility scan: missing ARIA labels, contrast, keyboard navigation, screen-reader support, target size |
 | `src/db/migrations/**`, SQL files, schema changes | `postgres` in `$TECH_STACKS` | `pg:design-postgres-tables` | Check indexing, constraints, type choices |
 | `**/*.swift` | `ios` in `$TECH_STACKS` | `swiftui-pro` | Check modern APIs, performance patterns |

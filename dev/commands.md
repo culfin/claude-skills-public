@@ -7,8 +7,7 @@
 1. **Read STATE.md** — show Blockers & Risks (if any) at the top, then `Register: P1 <n> open`
    (`quality-register.py list --priority P1 --count`) and the keys `list --group key` marks `[cause rule]`,
    then `## Position` and `## Handoff` of the phase file of a phase this branch claims (`state.md`).
-2. **Show full roadmap** — in the chat only: blockers
-   first, then per milestone `### Milestone 2: UI Shell (1/3)` and a table `# | Phase | Type | Status
+2. **Show full roadmap** — in the chat only: blockers first, then per milestone `### Milestone 2: UI Shell (1/3)` and a table `# | Phase | Type | Status
    | Spec | Plan` (status done/next/pending/claimed by <branch>), then requirements.
 3. **OpenBot mode:** `openbot-lead.md` (register, worktree "Overview and clean-up").
 
@@ -18,12 +17,11 @@ After display: AskUserQuestion with Start/Add/Skip/Done options.
 
 ## Milestone End
 
-All phases `[x]` or `[—]`; it starts on its own after the last phase (`SKILL.md`, step 7). Several `Milestone End pending:` lines in STATE.md (milestones closed on parallel branches): run it for the milestone that comes first in ROADMAP.md, then the next.
+All phases `[x]` or `[—]`; it starts on its own after the last phase (`SKILL.md`, step 7). Several `Milestone End pending:` lines in STATE.md (parallel branches): run it for the first milestone in ROADMAP.md, then the next.
 
 0. **Wait for background CI** — every SHA under `## CI` in `docs/gates/phase-<N>.md` of this
    milestone, status and repair per `ci.md`: wait until none is
-   `pending`; `red`/`timeout` → repair it first, whoever's phase it was; `none` stays, recorded as
-   a line `- CI: none` in that `docs/gates/phase-<N>.md`.
+   `pending`; `red`/`timeout` → repair it first, whoever's phase it was; `none` stays, as `- CI: none` there.
 1. **Run `defaults.skills.milestone-end`** as parallel agents (if configured).
 2. **Mandatory Parallel Block** — dispatch as parallel Agent subagents, each per `gate.md`, "Analyzer dispatch" (**model explicit: capable tier for full scans**, see `models.md`), wait for all to complete:
    - **Bug hunt** (full mode) — the whole milestone scope, all 7 lenses.
@@ -39,11 +37,11 @@ All phases `[x]` or `[—]`; it starts on its own after the last phase (`SKILL.m
    `- Quality register: P1 <n>, P2 <n>, P3 <n> open` (`list --count --priority`); copy a single item only if it is a risk.
 5. **Archive:** tell the
    user, run `python3 "$DEV_DIR/scripts/state-check.py" archive "<milestone heading>"` (moves the
-   milestone from ROADMAP.md and old gate summaries from STATE.md to `docs/roadmap-archive/`;
-   `docs/gates/` stays; `defaults.archive` applies, `roadmap-creation.md` Align step 2); run the
+   milestone and old gate summaries from STATE.md to `docs/roadmap-archive/`; `docs/gates/` stays;
+   `defaults.archive` applies, `roadmap-creation.md` Align step 2); run the
    `guards:` it names, green → commit `roadmap: archive <milestone>`.
    `check` still reports `size:` → offer to move the STATE.md sections it names there too.
-6. **Show summary** — in the chat: milestone name + goal at the top, completed phases with highlights of their `docs/gates/` summaries (critical findings/fixes), then the **retrospective**: goal reached? — each `Done when:` item (else the `Goal:`) met or not, with its evidence, open questions (`list --questions`) included; finding patterns — the largest keys of `list --group key` and what this milestone added; next goal — one sentence for the next milestone. If the milestone changed the user interface, additionally **Show screen** with real screenshots of the changed views (building block "Real screen" or "Before/After"). Before proposing a deploy, add its rollback plan.
+6. **Show summary** — in the chat: milestone name + goal at the top, completed phases with highlights of their `docs/gates/` summaries (critical findings/fixes), then the **retrospective**: goal reached? — each `Done when:` item (else the `Goal:`) met or not, with evidence, open questions (`list --questions`) included; finding patterns — the largest keys of `list --group key` and what this milestone added; next goal — one sentence for the next milestone. If the milestone changed the user interface, additionally **Show screen** with real screenshots of the changed views (building block "Real screen" or "Before/After"). Before proposing a deploy, add its rollback plan.
 7. Remove this milestone's `Milestone End pending:` line from STATE.md (the others stay), then AskUserQuestion: Next milestone (Recommended), Pre-release review (if configured), Pause.
 
 ---
@@ -77,11 +75,9 @@ All phases `[x]` or `[—]`; it starts on its own after the last phase (`SKILL.m
 
 ## Debug Flow
 
-**Triggered by:** `/dev debug [<description>]`; "fix crash", "why is this broken", "find bug". Red runs
-inside the gate are handled by `gate.md` (Step B, Step D), not by this flow.
+**Triggered by:** `/dev debug [<description>]`; "fix crash", "why is this broken", "find bug". Red runs inside the gate: `gate.md` (Step B, Step D), not this flow.
 An obvious fix (typo, missing import or dependency, outdated test expectation — under 2 minutes) is
-just made. Otherwise read and follow `debugger.md` (red command first, Similar-bugs scan after the
-fix, then back to the `[~]` phase).
+just made. Otherwise read and follow `debugger.md`, then back to the `[~]` phase.
 
 ---
 
@@ -122,12 +118,12 @@ Register work is planned only as these two phases, never one phase per entry or 
 `  - Decisions: <quality|cause> phase — entries <ids>`, and its entries `set <id> --status "planned: phase <N>"`.
 
 - **Quality** `- [ ] Phase <N>: Quality: <keys> @type:refactor` — one per milestone: Milestone End plans it as
-  the next milestone's first phase (none yet: the next one added); `SKILL.md` step 1 adds one when P1 entries
-  are open. Scope: every open P1 entry, then the largest cause groups (`list --group key`) as far as one phase
+  the next milestone's first phase (none yet: the next one added); `state-check.py check` reports `quality:` while P1
+  entries are open and no phase plans them (`next.md`). Scope: every open P1 entry, then the largest cause groups (`list --group key`) as far as one phase
   holds (~500 changed lines); a key marked `[cause rule]` gets its cause phase right after it. Its 4a
   opens with the owner's open questions (`befragung.md`, "Bundled round"). Features follow, no halt.
 - **Cause** `- [ ] Phase <N>: Cause: <key> @type:refactor` — when `add` prints `cause rule:` (a key's open
-  entries reported 3 times: 3 entries, or fewer reported more often), as the milestone's next `[ ]` phase. Architectural: the interview
+  entries reported 3 times: 3 entries, or fewer reported more often), as the milestone's next `[ ]` phase (`check`: `cause:`). Architectural: the interview
   settles the cause, its fix and the guard (lint, test, check) that keeps it out. Criteria: the guard red on
   the old code, green now; every entry of the key closed. `[ ]` phases that only patch that key: offer to
   fold them in (`/dev skip`).

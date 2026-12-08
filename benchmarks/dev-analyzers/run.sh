@@ -14,7 +14,7 @@
 set -euo pipefail
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-ANALYZERS="$(cd "$HERE/.." && pwd)"
+ANALYZERS="$(cd "$HERE/../../dev/analyzers" && pwd)"
 MODEL=sonnet; ONLY=""; INSTR=""; OUT=""
 while [[ $# -gt 0 ]]; do
     case "$1" in

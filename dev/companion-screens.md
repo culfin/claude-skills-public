@@ -4,8 +4,6 @@ The procedure ("Show screen") is in `companion.md`. This file covers what a scre
 building block is a **content fragment** (no `<html>`/`<head>`; `scripts/screen-page.py` wraps it in a page
 with the styles below). Write it with the `Write` tool, never via `cat`/heredoc.
 
-The examples (one project's PDF export) only show the form.
-
 ## Style rules
 
 - **One statement per screen**; the heading states it.

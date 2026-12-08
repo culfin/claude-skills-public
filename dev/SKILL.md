@@ -144,9 +144,9 @@ Order: milestone start (1) → pre-phase (2–3) → clarify (4a) → plan (4b) 
 ### 1. Milestone Start Check
 
 First phase of a new milestone → `defaults.skills.milestone-start` as parallel Agent subagents (missing → warn, skip).
-**P1 first:** the register has `[open]` P1 entries (`quality-register.py list --priority P1`) and this
-milestone no `Quality:` phase → plan one as its next phase and start with it (`commands.md`, "Quality and
-cause phases"; `/dev next <N>`: N still runs).
+**P1 first:** `state-check.py check` reports `quality:` (open P1 entries no phase plans) or `cause:` → that
+phase runs before any feature phase, before `/dev next <N>`'s N too (`next.md`, "State findings"); no such
+finding → N runs.
 
 ### 2–3. Pre-Phase and pre-skill handoff
 

@@ -4,8 +4,7 @@ With a plan (`@plan:`); `execution.md` Setup applies.
 
 ## Ledger
 
-`<workspace>/progress.md`, first line `# SDD ledger — plan: <plan file>`. Every task transition gets a
-line the moment it happens:
+`<workspace>/progress.md`, first line `# SDD ledger — plan: <plan file>`. Every task transition gets a line at once:
 
 ```
 Task 2: dispatched (worktree /abs/path, branch task-2, BASE 3f9c2a1)
@@ -68,11 +67,10 @@ commits are. After each round, a scoped re-review:
 task's acceptance criteria verbatim: a fix that weakens one (a looser value, a dropped case) is a finding.
 **Still open after round 5 — rule, don't stall:** stop dispatching for it and rule on each open
 finding, spec first: ledger `Task <N>: parked — <finding> — Ruling: <decision> — <why> — <cost if
-wrong>`; the task then merges as `complete`. A ruling a later task builds on goes into that task's dispatch. Then the run goes on;
-it halts only when every way forward would be a guess, or for "Halt on Irreversible Actions". An implementer or
+wrong>`; the task then merges as `complete`. A ruling a later task builds on goes into that task's dispatch. Then the run goes on; it halts only when every way forward would be a guess, or for "Halt on Irreversible Actions". An implementer or
 reviewer naming a weakness of the task's own tests (one that cannot fail, tests a parameter instead
 of the default) starts a fix round — never `minor`. No RED evidence (new tests failing first) in a
-behavior-changing task's report → `base-run.py --base <its BASE>`; a test green there starts one too. Minor findings go to the ledger as `Task <N>: minor (deferred): …`; gate Step B triages them. Never fix findings in the main session: that skips review.
+behavior-changing task's report → `base-run.py --base <its BASE>`; a test green there starts one too. Minor findings go to the ledger as `Task <N>: minor (deferred): …`; gate Step B triages them. Never fix findings in the main session.
 
 **Merge after the wave,** once every task in it is reviewed clean or parked: bring the task branches into the
 phase branch one by one in plan order (`git merge --no-ff <task branch>`, or cherry-pick its commits)

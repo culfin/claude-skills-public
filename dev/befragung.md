@@ -8,8 +8,7 @@ The interview replaces only the conversation of `superpowers:brainstorming`; siz
    (`quality-register.py list --key <key>`),
    the phase file's `## Interview`. Whatever is decided there is not asked again; an interrupted
    interview resumes at its recorded frontier.
-2. **Gather facts yourself.** Anything that code, configuration or documentation can answer is
-   looked up — never ask the user. A running search is an open prerequisite: only
+2. **Gather facts yourself.** Anything code, configuration or documentation can answer is looked up, never asked. A running search is an open prerequisite: only
    the questions that depend on it wait.
 3. **Decision tree.** First list the phase's decisions as a tree of dependent decisions. The **frontier** is every open decision whose prerequisites are
    settled. Each round asks the whole frontier, then recompute it.
@@ -61,8 +60,6 @@ The interview replaces only the conversation of `superpowers:brainstorming`; siz
    > `Decisions:` line in ROADMAP.md.
 
 ## Bundled round at run start
-
-Foreseeable questions of a multi-phase run are asked once, up front, instead of halting each phase.
 
 1. Read only the remaining phases' lines in ROADMAP.md, their `Decisions:` lines included —
    never their specs or plans. Collect the decisions that will clearly be needed and that only
