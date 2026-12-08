@@ -111,11 +111,12 @@ class BaseRunTests(unittest.TestCase):
         self.assertEqual(code, 1, (out, err))
         self.assertEqual(out[0], "base-run: 3 new, 2 red (1 assertion, 1 missing, 0 error), 1 green-on-base "
                                  "[tests/test_weak.py::test_add_still_adds]", out)
-        self.assertIn("red (assertion): tests/test_old.py::test_add_rounds", out)
-        self.assertIn("red (missing): tests/test_mul.py::(file)", out)
+        self.assertTrue(any(l.startswith("red (assertion): tests/test_old.py::test_add_rounds — ") for l in out), out)
+        self.assertTrue(any(l.startswith("red (missing): tests/test_mul.py::(file) — ") for l in out), out)
         # The existing test_add in the changed file is not judged; the tree and worktrees are untouched.
         self.assertFalse(any("::test_add" == l.rsplit("::", 1)[-1] and "test_old" in l for l in out[1:]
                              if l.endswith("::test_add")), out)
+        self.assertIn("note: 1 existing tests in changed files not judged (same name on the base)", out)
         self.assertEqual(git(self.root, "status", "--porcelain"), status)
         self.assertEqual(len(git(self.root, "worktree", "list").splitlines()), 1)
 
@@ -151,7 +152,7 @@ class BaseRunTests(unittest.TestCase):
         self.assertEqual(code, 1, (out, err))
         self.assertEqual(out[0], "base-run: 3 new, 2 red (1 assertion, 1 missing, 0 error), 1 green-on-base "
                                  "[src/a.test.ts::keeps a]", out)
-        self.assertIn("red (missing): src/feature.test.ts::(file)", out)
+        self.assertIn("red (missing): src/feature.test.ts::(file) — Failed to load url ../src/feature (resolved id: ../src/feature)", out)
         self.assertIn("ci-only: e2e/checkout.spec.ts", out)
         self.assertFalse((self.root / "node_modules").is_symlink())
 
@@ -177,6 +178,14 @@ class BaseRunTests(unittest.TestCase):
         self.assertEqual(out[0], "base-run: 2 new, 1 red (1 assertion, 0 missing, 0 error), 1 green-on-base "
                                  "[tests/m.rs::adds]", out)
         self.assertIn("not run: inline Rust tests are not separable from the code: src/lib.rs", out)
+
+    def test_broken_runner_is_an_error_not_red(self):
+        base = self.vitest_project()
+        self.put("node_modules/.bin/vitest", "#!/bin/sh\necho 'Error: Cannot find module vitest.mjs' >&2\nexit 1\n", mode=True)
+        code, out, _ = self.run_script(base)
+        self.assertEqual(code, 1)
+        self.assertEqual(out[0], "base-run: 0 new, 0 red (0 assertion, 0 missing, 0 error), 0 green-on-base")
+        self.assertTrue(any(l.startswith("error: vitest ran no test file (runner or config broken, not red)") for l in out), out)
 
     def test_bad_base_is_usage_error(self):
         self.put("a.py", "x\n")

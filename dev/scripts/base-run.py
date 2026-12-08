@@ -19,8 +19,8 @@ Adapters, chosen per test file:
     ci-only         Playwright, Cypress and other E2E specs: never run locally, listed for the CI
     not run         inline Rust tests in src/ (not separable from the code), other stacks
 
-Only new tests count: in a changed file, a test whose name the base version of the file already has is
-an existing test and is not judged. Results per new test:
+Only new tests count: the changed test files first run as the base has them; a test whose name that run
+already reports is an existing test and is not judged (a note counts them). Results per new test:
     red (assertion)  ran and failed on an assertion: the RED the phase needs
     red (missing)    did not load or the API it calls does not exist on the base (import, compile,
                      attribute or "is not a function" error): red, weaker evidence — it shows the
@@ -97,11 +97,6 @@ def inline_rust(root, path):
         return False
 
 
-def base_text(root, base, path):
-    r = subprocess.run(["git", "-C", str(root), "show", f"{base}:./{path}"], capture_output=True, text=True)
-    return r.stdout if r.returncode == 0 else ""
-
-
 def kind_of(root, path):
     """vitest | jest | pytest | cargo | ci-only | not run: <why>."""
     text = (Path(root) / path).read_text(encoding="utf-8", errors="replace")
@@ -162,6 +157,16 @@ def run(cmd, cwd, env, timeout):
         return None, out
 
 
+def reason(message):
+    line = next((l.strip() for l in (message or "").splitlines() if l.strip()), "")
+    return line[:120]
+
+
+def verdict(message):
+    """`<kind>\t<first line>` of a failure."""
+    return f"{classify(message)}\t{reason(message)}"
+
+
 def classify(message):
     if MISSING.search(message or ""):
         return "missing"
@@ -192,6 +197,9 @@ def js_results(tree, pkg, files, runner, env, timeout):
         data = {}
     finally:
         report.unlink(missing_ok=True)
+    if not data.get("testResults"):
+        tail = " ".join(out.strip().splitlines()[-2:])[:200] if out and out.strip() else f"exit {code}"
+        raise Fail(f"{runner} ran no test file (runner or config broken, not red): {tail}")
     rows, seen = [], set()
     for tr in data.get("testResults", []):
         f = str(Path(tr.get("name", "")).resolve().relative_to(tree.resolve())) if tr.get("name") else "?"
@@ -200,14 +208,14 @@ def js_results(tree, pkg, files, runner, env, timeout):
         if not cases:
             msg = tr.get("message") or tr.get("failureMessage") or ""
             rows.append((f, "(file)", "failed" if tr.get("status") == "failed" or msg else "passed",
-                         classify(msg) if msg else ""))
+                         verdict(msg) if msg else ""))
         for c in cases:
             name = " > ".join([*c.get("ancestorTitles", []), c.get("title", "")]).strip(" >")
             st = c.get("status", "")
-            rows.append((f, name, st, classify("\n".join(c.get("failureMessages", []))) if st == "failed" else ""))
+            rows.append((f, name, st, verdict("\n".join(c.get("failureMessages", []))) if st == "failed" else ""))
     for f in files:
         if f not in seen:
-            rows.append((f, "(file)", "failed" if code else "passed", classify(out) if code else ""))
+            rows.append((f, "(file)", "failed" if code else "passed", verdict(out) if code else ""))
     return rows
 
 
@@ -241,12 +249,12 @@ def pytest_results(tree, root, files, env, timeout):
         elif bad is not None:
             msg = f"{bad.get('message', '')}\n{bad.text or ''}"
             collect = not cls or "collect" in (bad.get("message") or "").lower()
-            rows.append((f, "(file)" if collect else name, "failed", classify(msg)))
+            rows.append((f, "(file)" if collect else name, "failed", verdict(msg)))
         else:
             rows.append((f, name, "passed", ""))
     if not rows:
-        for f in files:
-            rows.append((f, "(file)", "failed" if code else "passed", classify(out) if code else ""))
+        tail = " ".join(out.strip().splitlines()[-2:])[:200] if out and out.strip() else f"exit {code}"
+        raise Fail(f"pytest reported no test (runner or config broken, not red): {tail}")
     return rows
 
 
@@ -265,23 +273,17 @@ def cargo_results(tree, root, files, env, timeout):
             raise Fail(f"cargo test timed out after {timeout}s on {f}")
         results = CARGO_LINE.findall(out)
         if not results:
-            rows.append((f, "(file)", "failed" if code else "passed", classify(out) if code else ""))
+            if code and not re.search(r"could not compile|error\[E\d+\]", out):
+                raise Fail(f"cargo test ran no test in {f} (not red): {reason(out[-400:])}")
+            rows.append((f, "(file)", "failed" if code else "passed", verdict(out) if code else ""))
             continue
         for name, st in results:
             block = re.search(rf"---- {re.escape(name)} stdout ----\n(.*?)(?:\n\n|\Z)", out, re.S)
             msg = block.group(1) if block else ""
+            kind = "assertion" if re.search(r"assert|panicked", msg) and not MISSING.search(msg) else classify(msg)
             rows.append((f, name, {"ok": "passed", "FAILED": "failed"}.get(st, "skipped"),
-                         ("assertion" if re.search(r"assert|panicked", msg) and not MISSING.search(msg) else classify(msg))
-                         if st == "FAILED" else ""))
+                         f"{kind}\t{reason(msg)}" if st == "FAILED" else ""))
     return rows
-
-
-def existing(base_src, name):
-    """True if the base version of the file already has a test of that name."""
-    if not base_src or name == "(file)":
-        return False
-    leaf = name.split(" > ")[-1].split("::")[-1].split("[")[0]
-    return bool(leaf) and leaf in base_src
 
 
 def link_node_modules(root, tree):
@@ -331,7 +333,7 @@ def main(argv=None):
         return 2
     kinds = {f: kind_of(root, f) for f in tests}
     runnable = {f: k for f, k in kinds.items() if k in ("vitest", "jest", "pytest", "cargo")}
-    notes, errors, rows = [], [], []
+    notes, errors, rows, before = [], [], [], set()
     if runnable:
         top = Path(git(root, "rev-parse", "--show-toplevel").strip())
         prefix = root.relative_to(top) if root != top else Path(".")
@@ -340,15 +342,6 @@ def main(argv=None):
         try:
             git(top, "worktree", "add", "--detach", "-q", str(wt), a.base)
             tree = wt / prefix
-            for f in runnable:  # tests, fixtures and helpers of the phase, from the working tree
-                dest = tree / f
-                dest.parent.mkdir(parents=True, exist_ok=True)
-                shutil.copy2(root / f, dest)
-            for f in git(root, "diff", "--name-only", "--relative", a.base, "--").splitlines() + \
-                    git(root, "ls-files", "--others", "--exclude-standard").splitlines():
-                if f not in tests and is_test_path(f) and (root / f).is_file():
-                    (tree / f).parent.mkdir(parents=True, exist_ok=True)
-                    shutil.copy2(root / f, tree / f)
             env = dict(os.environ, CI="1")
             if any(k in ("vitest", "jest") for k in runnable.values()):
                 if a.install:
@@ -358,20 +351,41 @@ def main(argv=None):
                     if workspaces(root):
                         notes.append("note: node_modules linked from the working tree — a test that imports a "
                                      "workspace package by name runs the working tree's code there; rerun with --install")
-            groups = {}
-            for f, k in runnable.items():
-                key = (k, package_dir(tree, f) if k in ("vitest", "jest") else None)
-                groups.setdefault(key, []).append(f)
-            for (k, pkg), files in sorted(groups.items(), key=lambda x: (x[0][0], str(x[0][1]))):
-                try:
-                    if k in ("vitest", "jest"):
-                        rows += js_results(tree, pkg or tree, files, k, env, a.timeout)
-                    elif k == "pytest":
-                        rows += pytest_results(tree, root, files, env, a.timeout)
-                    else:
-                        rows += cargo_results(tree, root, files, env, a.timeout)
-                except Fail as e:
-                    errors.append(f"error: {e}")
+
+            def run_all(files):
+                out, groups = [], {}
+                for f in files:
+                    k = runnable[f]
+                    groups.setdefault((k, package_dir(tree, f) if k in ("vitest", "jest") else None), []).append(f)
+                for (k, pkg), group in sorted(groups.items(), key=lambda x: (x[0][0], str(x[0][1]))):
+                    try:
+                        if k in ("vitest", "jest"):
+                            out += js_results(tree, pkg or tree, group, k, env, a.timeout)
+                        elif k == "pytest":
+                            out += pytest_results(tree, root, group, env, a.timeout)
+                        else:
+                            out += cargo_results(tree, root, group, env, a.timeout)
+                    except Fail as e:
+                        errors.append(f"error: {e}")
+                return out
+
+            # Pass 1: the changed files as the base has them name the existing tests (titles from data included).
+            changed = [f for f in runnable if tests[f] == "M"]
+            failed_before = len(errors)
+            before = {(f, n) for f, n, _, _ in run_all(changed) if n != "(file)"} if changed else set()
+            if len(errors) > failed_before:
+                notes.append("note: the base run of the changed files failed — their existing tests count as new")
+                del errors[failed_before:]
+            for f in runnable:  # tests, fixtures and helpers of the phase, from the working tree
+                dest = tree / f
+                dest.parent.mkdir(parents=True, exist_ok=True)
+                shutil.copy2(root / f, dest)
+            for f in git(root, "diff", "--name-only", "--relative", a.base, "--").splitlines() + \
+                    git(root, "ls-files", "--others", "--exclude-standard").splitlines():
+                if f not in tests and is_test_path(f) and (root / f).is_file():
+                    (tree / f).parent.mkdir(parents=True, exist_ok=True)
+                    shutil.copy2(root / f, tree / f)
+            rows = run_all(list(runnable))
         except Fail as e:
             print(f"base-run: {e}", file=sys.stderr)
             return 2
@@ -379,28 +393,32 @@ def main(argv=None):
             subprocess.run(["git", "-C", str(top), "worktree", "remove", "--force", str(wt)], capture_output=True)
             subprocess.run(["git", "-C", str(top), "worktree", "prune"], capture_output=True)
             shutil.rmtree(tmp, ignore_errors=True)
-    new = []
+    new, kept = [], 0
     for f, name, st, why in rows:
         if st in SKIPPED:
             notes.append(f"note: skipped on base: {f}::{name}")
             continue
-        if tests.get(f) == "M" and existing(base_text(root, a.base, f), name):
+        if (f, name) in before:
+            kept += 1
             continue
         new.append((f, name, st, why))
     red = [r for r in new if r[2] == "failed"]
     green = [r for r in new if r[2] == "passed"]
-    count = {k: sum(1 for r in red if r[3] == k) for k in ("assertion", "missing", "error")}
+    count = {k: sum(1 for r in red if r[3].split("\t")[0] == k) for k in ("assertion", "missing", "error")}
     names = ", ".join(f"{f}::{n}" for f, n, _, _ in green)
     print(f"base-run: {len(new)} new, {len(red)} red ({count['assertion']} assertion, {count['missing']} missing, "
           f"{count['error']} error), {len(green)} green-on-base" + (f" [{names}]" if names else ""))
     for f, name, st, why in new:
-        print(f"{'red (' + why + ')' if st == 'failed' else 'green-on-base'}: {f}::{name}")
+        kind, _, msg = why.partition("\t")
+        print(f"red ({kind}): {f}::{name}" + (f" — {msg}" if msg else "") if st == "failed" else f"green-on-base: {f}::{name}")
     ci = sorted(f for f, k in kinds.items() if k == "ci-only")
     if ci:
         print(f"ci-only: {', '.join(ci)}")
     for f, k in sorted(kinds.items()):
         if k.startswith("not run"):
             print(f"{k}: {f}")
+    if kept:
+        notes.append(f"note: {kept} existing tests in changed files not judged (same name on the base)")
     for line in notes + errors:
         print(line)
     return 1 if green or errors else 0
