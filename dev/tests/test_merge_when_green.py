@@ -1,4 +1,5 @@
 import json
+import pytest
 import re
 import os
 import subprocess
@@ -86,7 +87,8 @@ def pr_sha(tmp_path):
 
 def run(tmp_path, *extra, variable="16", busy=(0,), other="free", checks=("SUCCESS",), heads=None,
         ev_script=False, pr_phase=None, local_phase=None, pull_ref=True, pr_files=None, ev_arg=None, cwd=None, base_files=None, pr_changes=None, push_base=True,
-        main_advance=None, merge_main=False, base_seq=None, extra_state=None, extra_env=None, self_in_repo=False):
+        main_advance=None, merge_main=False, base_seq=None, extra_state=None, extra_env=None, self_in_repo=False,
+        spawn=False):
     repo = make_repo(tmp_path, pr_phase, local_phase, pull_ref, pr_files, base_files, pr_changes, push_base,
                      main_advance, merge_main)
     sha = pr_sha(tmp_path)
@@ -122,6 +124,9 @@ def run(tmp_path, *extra, variable="16", busy=(0,), other="free", checks=("SUCCE
         else:
             ev.write_text("import sys\nsys.exit(0)")
         cmd += ["--evidence-script", str(ev)]
+    if spawn:  # the caller signals the running helper
+        return subprocess.Popen(cmd + list(extra), stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, env=env,
+                                cwd=cwd), log, sha
     r = subprocess.run(cmd + list(extra), capture_output=True, text=True, env=env, timeout=30, cwd=cwd)
     return r, log.read_text(), sha
 
@@ -1676,3 +1681,60 @@ def test_named_ci_job_of_a_reusable_workflow_matches_its_inner_runs(tmp_path):
     runs = [_run("lint"), _run("test / unit"), _run("test / e2e"), _run("Production build")]
     r, log, sha = run(tmp_path, checks=(runs,), pr_phase=CI_PHASE, extra_state={"branch": ONLY_LINT, "rules": []})
     assert r.returncode == 0 and f"MERGED {sha}" in log, r.stdout
+
+
+# --- a signal (the lead's task stops, a timeout) removes the temporary files and ends with 128 + its number ---
+
+def wait_for(cond, secs=20):
+    import time
+    end = time.monotonic() + secs
+    while time.monotonic() < end:
+        if cond():
+            return True
+        time.sleep(0.05)
+    return False
+
+
+@pytest.mark.parametrize("sig", ["SIGTERM", "SIGHUP", "SIGINT"])
+def test_signal_while_waiting_removes_the_base_copy(tmp_path, sig):
+    import signal
+    tmp = tmp_path / "tmpdir"
+    tmp.mkdir()
+    p, log, _ = run(tmp_path, "--max-min", "5", self_in_repo=True, base_files=BASE_CHECK, pr_phase="good",
+                    checks=("PENDING",), extra_env={"TMPDIR": str(tmp)}, spawn=True)
+    try:
+        assert wait_for(lambda: any(tmp.iterdir()) and "pulls/7" in log.read_text()), "helper did not start waiting"
+        p.send_signal(getattr(signal, sig))
+        out, err = p.communicate(timeout=20)
+    finally:
+        p.kill()
+    num = getattr(signal, sig).value
+    assert p.returncode == 128 + num, (p.returncode, out, err)
+    assert list(tmp.iterdir()) == [], list(tmp.iterdir())
+    assert f"terminated by {sig}" in out and "Traceback" not in err, out + err
+    assert not merged(log.read_text())
+
+
+def test_sigterm_during_the_evidence_check_removes_worktree_ref_and_temp(tmp_path):
+    import signal
+    tmp = tmp_path / "tmpdir"
+    tmp.mkdir()
+    started = tmp_path / "checker-started"
+    ev = tmp_path / "slow-ev.py"
+    ev.write_text(f"import time\nopen({str(started)!r}, 'w').close()\ntime.sleep(60)\n")
+    p, log, _ = run(tmp_path, "--max-min", "5", ev_arg=str(ev), pr_phase="good", extra_env={"TMPDIR": str(tmp)},
+                    spawn=True)
+    try:
+        assert wait_for(started.exists), "the evidence check did not start"
+        p.send_signal(signal.SIGTERM)
+        out, err = p.communicate(timeout=20)
+    finally:
+        p.kill()
+    assert p.returncode == 143, (p.returncode, out, err)
+    assert list(tmp.iterdir()) == [], list(tmp.iterdir())
+    repo = tmp_path / "repo"
+    wts = subprocess.run(["git", "-C", str(repo), "worktree", "list", "--porcelain"], capture_output=True, text=True).stdout
+    assert wts.count("worktree ") == 1, wts
+    refs = subprocess.run(["git", "-C", str(repo), "for-each-ref", "refs/mwg"], capture_output=True, text=True).stdout
+    assert refs == "", refs
+    assert not merged(log.read_text())

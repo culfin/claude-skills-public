@@ -71,7 +71,9 @@ Exit codes: 0 merged (or dry-run ok; with --follow-deploy: deploy green or none)
 --max-min or GitHub rate limited until then ("rate limited"), 6 evidence check failed (also a named CI job with no passed run) or PR head/base not fetchable, 7 variable, runner list, PR head or (--no-pr-ci) a workflow file unreadable (never merges blind), 8 a deploy run of
 the merge commit red, 9 deploy runs not finished within --deploy-max-min, 10 GitHub refused the merge for a status check
 again although every check it names and every reported check passed (above; a person fixes the rule or the workflow;
-the helper never forces a merge, no admin override).
+the helper never forces a merge, no admin override); 128+N stopped by signal N (SIGHUP 129, SIGINT 130, SIGTERM 143: a
+task stopped or timed out) — its temporary directories, PR worktree and refs/mwg/ refs are removed first; a merge it
+already printed as `merged` stands, start it again for the rest.
 --evidence-script: default check-evidence.py beside this script. When that lies inside --repo (the helper runs from the
 checkout it merges for, e.g. the skill repo itself) and the option is not given, the helper fetches origin's base branch
 of the PR and writes check-evidence.py (plus the quality-register.py it loads, when the base has it) from there into a
@@ -92,6 +94,7 @@ import os
 import random
 import re
 import shutil
+import signal
 import subprocess
 import sys
 import tempfile
@@ -1151,7 +1154,35 @@ def build_parser():
     return ap
 
 
+class Terminated(BaseException):
+    """A stop signal, raised where the helper is so every `finally` removes its temporary files."""
+
+    def __init__(self, signum):
+        super().__init__(signum)
+        self.signum = signum
+
+
+STOP_SIGNALS = (signal.SIGTERM, signal.SIGHUP, signal.SIGINT)
+
+
+def stop(signum, frame):
+    for s in STOP_SIGNALS:  # a second signal must not cut the cleanup short
+        signal.signal(s, signal.SIG_IGN)
+    raise Terminated(signum)
+
+
 def main():
+    for s in STOP_SIGNALS:
+        signal.signal(s, stop)
+    try:
+        return helper()
+    except Terminated as t:
+        name = signal.Signals(t.signum).name
+        say(f"terminated by {name} -> stopped; temporary files removed, nothing merged after this point")
+        return 128 + t.signum
+
+
+def helper():
     a = build_parser().parse_args()
     global EMPTY_SUITE_GRACE_MIN
     EMPTY_SUITE_GRACE_MIN = a.empty_suite_grace_min

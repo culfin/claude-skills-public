@@ -56,7 +56,11 @@
   `push.default=upstream` a bare `git push` lands there. Unset it, push only with an explicit refspec.
 - `quality:` docs/quality/register.jsonl has open P1 entries no phase plans (`planned: phase N`) and the next `[ ]`
   phase of the current milestone (the first with an open phase) is no `Quality:` phase, while that milestone has
-  no running or done one (here, on main or on a recent branch: one per milestone). `cause:` a key the cause rule
+  no running or done one (here, on main or on a recent branch: one per milestone). A done one covers only the
+  entries in the register at the commit that marked it `[x]` (its branch's first-parent line), so a P1 added later
+  is reported. Another branch's milestone is this one by its heading, else its number (`Milestone 2`, `M2`, `v2.1`,
+  `2.`), else — neither numbered — a shared phase; a Quality phase under a heading that matches nothing here is named
+  in the finding (renamed?). `cause:` a key the cause rule
   hits (quality-register.py) has no open `Cause:` phase. Both are silent when the next phase's indented
   `Decisions:` line holds the owner's approval `feature first: "<owner's words>" <YYYY-MM-DD>` (or
   `feature first: card "<card title>" <YYYY-MM-DD>`): it covers that phase only. No register, no finding.
@@ -142,6 +146,7 @@ and writes nothing.
 import argparse
 import datetime
 import importlib.util
+import json
 import re
 import shutil
 import subprocess
@@ -578,7 +583,7 @@ def check(root, main=None, branch=None, today=None):
             continue
         seen_sha.add(sha)
         theirs = git(root, "show", f"{sha}:{prefix}ROADMAP.md")
-        others.append(theirs)
+        others.append((name, sha, theirs))
         for pid, (st, who, when) in phases(theirs or "").items():
             mine = own.get(pid)
             if not mine:
@@ -613,7 +618,7 @@ def check(root, main=None, branch=None, today=None):
     k = len(phase_moves(moves)) + (0 if done else sum(1 for h, _ in kept if not HANDOFF.match(h)))
     if k:
         out.append(f"migrate: STATE.md holds {k} phase sections — run state-check.py migrate --dry-run")
-    out += register_findings(root, rtext, [t for t in others if t])
+    out += register_findings(root, rtext, [o for o in others if o[2]], prefix)
     upstream = git(root, "rev-parse", "--abbrev-ref", "@{u}")
     current = git(root, "branch", "--show-current")
     remote = git(root, "config", f"branch.{current}.remote") if current else None
@@ -636,20 +641,78 @@ def register_module():
     return mod
 
 
-def rites(text, heading=None, span=None):
-    """[(phase id, state, kind, keys)] of the Quality/Cause phases in ROADMAP text, only under `heading` (or in
-    the milestone at line `span`) if given."""
+def rites(text, match=None, span=None):
+    """[(phase id, state, kind, keys)] of the Quality/Cause phases in ROADMAP text, only in the milestones
+    `match(heading, phase keys)` accepts (or the one at line `span`) if given."""
     out = []
+    lines = (text or "").splitlines()
     for h, s, e, _ in milestones(text or ""):
-        if heading is not None and h != heading or span is not None and (s, e) != span:
+        if match is not None and not match(h, phase_keys(lines, s, e)) or span is not None and (s, e) != span:
             continue
-        for line in (text or "").splitlines()[s:e]:
+        for line in lines[s:e]:
             m = PHASE.match(line)
             r = m and RITE.match(m.group(4))
             if r:
                 out.append((m.group(3), m.group(1), r.group(1).capitalize(),
                             [k.strip() for k in r.group(2).split(",") if k.strip()]))
     return out
+
+
+MILESTONE_NO = re.compile(r"^[*_\s]*(?:(?:milestone|meilenstein|ms|m)\s*(\d+(?:\.\d+)*)(?![\w.])|v(\d+(?:\.\d+)*)"
+                          r"(?![\w.])|(\d{1,3}(?:\.\d+)*)\s*[.:)—–-](?!\d))", re.I)
+
+
+def milestone_no(heading):
+    m = MILESTONE_NO.match(heading)
+    return m and next(g for g in m.groups() if g)
+
+
+def phase_keys(lines, s, e):
+    """{(phase id, title)} of a milestone's phases, title without state, claim, tags and emphasis."""
+    out = set()
+    for line in lines[s:e]:
+        m = PHASE.match(line)
+        if m:
+            t = re.sub(r"@\S+|[*_]", " ", m.group(4))
+            out.add((m.group(3), " ".join(re.sub(r"[^\w\s]", " ", t).lower().split())))
+    return out
+
+
+def same_milestone(a, b):
+    """Two (heading, phase keys) are one milestone on two branches: the same heading, else the same number
+    (`Milestone 2: …`, `M2`, `v2.1`, `2. …`; a renamed title keeps it), else — neither numbered — a shared phase."""
+    if a[0] == b[0]:
+        return True
+    na, nb = (milestone_no(h) for h in (a[0], b[0]))
+    if na and nb:
+        return na == nb
+    return not (na or nb) and bool(a[1] & b[1])
+
+
+def closed_with(root, rev, prefix, pid, match):
+    """The register ids when Quality Phase `pid` (in a milestone `match` accepts) became `[x]` on `rev`'s
+    first-parent line — the entries it could plan. None: `[x]` in no commit there (closed in the working tree
+    now, or no git): it covers every entry. The register snapshot of that commit, not a date: an entry from a
+    branch merged after the closing, or added later the same day, is no entry it saw."""
+    path = f"{prefix}ROADMAP.md"
+    rx = r"Phase[^0-9A-Za-z]{0,4}" + re.escape(pid).replace("\\.", "[.]") + r"([^0-9A-Za-z.]|$)"
+    log = git(root, "log", "--first-parent", "-m", "--format=%H", "-G", rx, rev, "--", path) or ""
+    closing = None
+    for c in log.split():  # newest first: the oldest commit of the newest stretch it is done in
+        if any(p == pid and st in "xX" and kind == "Quality" for p, st, kind, _ in
+               rites(git(root, "show", f"{c}:{path}"), match)):
+            closing = c
+        else:
+            break
+    if closing is None:
+        return None
+    ids = set()
+    for line in (git(root, "show", f"{closing}:{prefix}docs/quality/register.jsonl") or "").splitlines():
+        try:
+            ids.add(str(json.loads(line).get("id")))
+        except (ValueError, AttributeError):
+            continue
+    return ids
 
 
 def feature_first(lines, start):
@@ -667,8 +730,9 @@ def feature_first(lines, start):
     return False
 
 
-def register_findings(root, rtext, others):
-    """`quality:` and `cause:` — register work no phase ahead of the features takes (docstring)."""
+def register_findings(root, rtext, others, prefix=""):
+    """`quality:` and `cause:` — register work no phase ahead of the features takes (docstring). `others`:
+    [(ref, commit, ROADMAP text)] of the main and recent branches."""
     if not (root / "docs" / "quality" / "register.jsonl").is_file():
         return []
     qr = register_module()
@@ -684,21 +748,50 @@ def register_findings(root, rtext, others):
     nid = PHASE.match(lines[nxt]).group(3) if nxt is not None else None
     out = []
     p1 = [str(x.get("id")) for x in entries if x.get("priority") == "P1" and x.get("status") == "open"]
+    here = (heading, phase_keys(lines, s, e))
+    match = lambda h, keys: same_milestone(here, (h, keys))
     mine = rites(rtext, span=(s, e))
-    theirs = [r for t in others for r in rites(t, heading)]
     quality = [r for r in mine if r[2] == "Quality"]
     first = nxt is not None and RITE.match(PHASE.match(lines[nxt]).group(4) or "")
     if p1 and not (first and first.group(1).capitalize() == "Quality"):
-        running = [r for r in quality + [t for t in theirs if t[2] == "Quality"] if r[1] in "xX~!"]
-        if not running:
-            ids = ", ".join(p1[:5]) + (", …" if len(p1) > 5 else "")
+        # A running Quality phase takes every entry; a done one those in the register when it was closed.
+        runs = [(r, "HEAD") for r in quality] + [(r, sha) for _, sha, t in others for r in rites(t, match)
+                                                 if r[2] == "Quality"]
+        seen, closed = set(), []
+        for (pid, st, _, _), rev in runs:
+            if st in "~!":
+                seen = None
+                break
+            if st in "xX":
+                ids = closed_with(root, rev, prefix, pid, match)
+                if ids is None:
+                    seen = None
+                    break
+                seen |= ids
+                closed.append(pid)
+        left = [i for i in p1 if i not in seen] if seen is not None else []
+        if left:
+            ids = ", ".join(left[:5]) + (", …" if len(left) > 5 else "")
             ahead = [r[0] for r in quality if r[1] == " "]
             where = (f"Phase {ahead[0]} (Quality) is not next in {heading} — Phase {nid} is" if ahead
-                     else f"no Quality phase ahead of Phase {nid} in {heading}" if nid
+                     else f"Phase {closed[0]} (Quality) closed before they were added, no other ahead of Phase {nid} in {heading}"
+                     if closed and nid else f"no Quality phase ahead of Phase {nid} in {heading}" if nid
                      else f"no Quality phase in {heading}")
-            out.append(f"quality: {len(p1)} open P1 not planned ({ids}); {where} — make it the next phase and run it "
-                       "before any feature (next.md, \"State findings\")")
-    taken = {k: pid for t in [rtext] + others for pid, st, kind, keys in rites(t) if kind == "Cause"
+            # A done or running Quality phase on another branch under a heading that matches nothing here.
+            ours = [(h, phase_keys(lines, s2, e2)) for h, s2, e2, _ in milestones(rtext)]
+            hint = []
+            for name, _, t in others:
+                theirs = [(h, phase_keys(t.splitlines(), s2, e2), (s2, e2)) for h, s2, e2, _ in milestones(t)]
+                if any(match(h, k) for h, k, _ in theirs):
+                    continue
+                hint += [f"{name} has Quality Phase {pid} [{st}] under \"{h}\"" for h, k, span in theirs
+                         if not any(same_milestone((h, k), o) for o in ours)
+                         for pid, st, kind, _ in rites(t, span=span) if kind == "Quality" and st in "xX~!"]
+            hint = (f" ({'; '.join(hint[:2])}, which matches no milestone here: if it is {heading} renamed, give "
+                    "both the same heading or number)") if hint else ""
+            out.append(f"quality: {len(left)} open P1 not planned ({ids}); {where}{hint} — make a Quality phase "
+                       "the next phase and run it before any feature (next.md, \"State findings\")")
+    taken = {k: pid for t in [rtext] + [o[2] for o in others] for pid, st, kind, keys in rites(t) if kind == "Cause"
              and st in " ~!" for k in keys}
     keys = sorted({str(x.get("key")) for x in entries if qr.status_kind(x.get("status")) == "open"})
     due = []
