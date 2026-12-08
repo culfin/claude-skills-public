@@ -88,7 +88,7 @@ def pr_sha(tmp_path):
 def run(tmp_path, *extra, variable="16", busy=(0,), other="free", checks=("SUCCESS",), heads=None,
         ev_script=False, pr_phase=None, local_phase=None, pull_ref=True, pr_files=None, ev_arg=None, cwd=None, base_files=None, pr_changes=None, push_base=True,
         main_advance=None, merge_main=False, base_seq=None, extra_state=None, extra_env=None, self_in_repo=False,
-        spawn=False):
+        spawn=False, wrapper=None, preexec=None):
     repo = make_repo(tmp_path, pr_phase, local_phase, pull_ref, pr_files, base_files, pr_changes, push_base,
                      main_advance, merge_main)
     sha = pr_sha(tmp_path)
@@ -112,6 +112,9 @@ def run(tmp_path, *extra, variable="16", busy=(0,), other="free", checks=("SUCCE
         script.write_text(SCRIPT.read_text())
         (script.parent / "check-evidence.py").write_text(FAKE_PASS)  # the working folder's copy: never to be used
     cmd = [sys.executable, str(script), "--repo", str(repo), "--pr", "7", "--poll", "0.05", "--gap", "0.05"]
+    if wrapper:  # (patch file, trigger): the helper sends itself SIGTERM at the first command holding the trigger words
+        env["MWG_REAL"] = str(script)
+        cmd[1:2] = [str(wrapper[0]), wrapper[1]]
     if self_in_repo and ev_arg is None:
         pass
     elif ev_arg is not None:
@@ -126,7 +129,7 @@ def run(tmp_path, *extra, variable="16", busy=(0,), other="free", checks=("SUCCE
         cmd += ["--evidence-script", str(ev)]
     if spawn:  # the caller signals the running helper
         return subprocess.Popen(cmd + list(extra), stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, env=env,
-                                cwd=cwd), log, sha
+                                cwd=cwd, preexec_fn=preexec), log, sha
     r = subprocess.run(cmd + list(extra), capture_output=True, text=True, env=env, timeout=30, cwd=cwd)
     return r, log.read_text(), sha
 
@@ -1738,3 +1741,78 @@ def test_sigterm_during_the_evidence_check_removes_worktree_ref_and_temp(tmp_pat
     refs = subprocess.run(["git", "-C", str(repo), "for-each-ref", "refs/mwg"], capture_output=True, text=True).stdout
     assert refs == "", refs
     assert not merged(log.read_text())
+
+
+SELF_SIGNAL = """import importlib.util, os, signal, subprocess, sys
+spec = importlib.util.spec_from_file_location("mwg", os.environ["MWG_REAL"])
+m = importlib.util.module_from_spec(spec)
+real, trigger = subprocess.run, sys.argv[1].split()
+def run(cmd, *a, **k):
+    if isinstance(cmd, list) and all(w in " ".join(map(str, cmd)) for w in trigger):
+        os.kill(os.getpid(), signal.SIGTERM)
+    return real(cmd, *a, **k)
+subprocess.run = run
+spec.loader.exec_module(m)
+sys.argv = [os.environ["MWG_REAL"]] + sys.argv[2:]
+sys.exit(m.main())
+"""
+
+
+def self_signal(tmp_path, at):
+    w = tmp_path / "self-signal.py"
+    w.write_text(SELF_SIGNAL)
+    return w, at
+
+
+def no_leftovers(tmp_path, tmp):
+    assert list(tmp.iterdir()) == [], list(tmp.iterdir())
+    repo = tmp_path / "repo"
+    refs = subprocess.run(["git", "-C", str(repo), "for-each-ref", "refs/mwg"], capture_output=True, text=True).stdout
+    assert refs == "", refs
+    wts = subprocess.run(["git", "-C", str(repo), "worktree", "list", "--porcelain"], capture_output=True, text=True).stdout
+    assert wts.count("worktree ") == 1, wts
+
+
+def test_sigterm_during_the_evidence_cleanup_still_removes_everything(tmp_path):
+    # review of v4.52.1: a signal inside a `finally` cut the rest of that cleanup short
+    tmp = tmp_path / "tmpdir"
+    tmp.mkdir()
+    r, log, _ = run(tmp_path, ev_script=True, pr_phase="good", extra_env={"TMPDIR": str(tmp)},
+                    wrapper=self_signal(tmp_path, "worktree remove"))
+    assert r.returncode == 143, r.stdout + r.stderr
+    no_leftovers(tmp_path, tmp)
+    assert not merged(log)
+
+
+def test_sigterm_during_the_merge_request_says_to_check_the_pr(tmp_path):
+    r, log, _ = run(tmp_path, pr_phase="good", wrapper=self_signal(tmp_path, "PUT pulls/7/merge"))
+    assert r.returncode == 143, r.stdout + r.stderr
+    assert "merge request was sent" in r.stdout and "check the PR" in r.stdout, r.stdout
+    assert "nothing merged" not in r.stdout
+
+
+def test_an_inherited_ignored_signal_stays_ignored(tmp_path):
+    import signal
+    tmp = tmp_path / "tmpdir"
+    tmp.mkdir()
+    p, log, _ = run(tmp_path, "--max-min", "5", self_in_repo=True, base_files=BASE_CHECK, pr_phase="good",
+                    checks=("PENDING",), extra_env={"TMPDIR": str(tmp)}, spawn=True,
+                    preexec=lambda: signal.signal(signal.SIGHUP, signal.SIG_IGN))  # like nohup
+    try:
+        assert wait_for(lambda: any(tmp.iterdir()) and "pulls/7" in log.read_text())
+        p.send_signal(signal.SIGHUP)
+        assert not wait_for(lambda: p.poll() is not None, secs=1.5), (p.returncode, p.communicate())
+        p.send_signal(signal.SIGTERM)
+        out, err = p.communicate(timeout=20)
+    finally:
+        p.kill()
+    assert p.returncode == 143, (p.returncode, out, err)
+    assert list(tmp.iterdir()) == []
+
+
+def test_sigterm_while_following_the_deploy_says_the_pr_is_merged(tmp_path):
+    runs = [[{**GREEN_RUN, "status": "in_progress", "conclusion": None}]]
+    r, log, _ = run(tmp_path, "--follow-deploy", "--deploy-settle", "0.1", extra_state={"runs_seq": runs},
+                    wrapper=self_signal(tmp_path, "actions/runs?head_sha="))
+    assert r.returncode == 143 and merged(log), r.stdout + r.stderr
+    assert "the PR is merged (above), only following the deploy stopped" in r.stdout, r.stdout

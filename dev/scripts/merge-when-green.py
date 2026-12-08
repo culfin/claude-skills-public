@@ -73,7 +73,7 @@ the merge commit red, 9 deploy runs not finished within --deploy-max-min, 10 Git
 again although every check it names and every reported check passed (above; a person fixes the rule or the workflow;
 the helper never forces a merge, no admin override); 128+N stopped by signal N (SIGHUP 129, SIGINT 130, SIGTERM 143: a
 task stopped or timed out) — its temporary directories, PR worktree and refs/mwg/ refs are removed first; a merge it
-already printed as `merged` stands, start it again for the rest.
+already printed as `merged` stands; after `the merge request was sent` check the PR first, else start it again.
 --evidence-script: default check-evidence.py beside this script. When that lies inside --repo (the helper runs from the
 checkout it merges for, e.g. the skill repo itself) and the option is not given, the helper fetches origin's base branch
 of the PR and writes check-evidence.py (plus the quality-register.py it loads, when the base has it) from there into a
@@ -1044,15 +1044,16 @@ def evidence(repo, pr, sha, phase_file, script, base_ref):
     phase (file deleted), a `/dev check` record or a CI-repair checklist is checked on the commit it
     was written for, and every code change after the newest such commit must come unchanged from the
     base branch (a merge of main), so a fix after the gate needs fresh evidence."""
-    tmp = tempfile.mkdtemp(prefix="mwg-")
-    wt = os.path.join(tmp, "head")
-    if inside(script, tmp):  # defence in depth: never run a checker from the PR worktree
-        say("evidence: script lies inside the PR worktree -> no merge")
-        shutil.rmtree(tmp, ignore_errors=True)
-        return False
     ref = f"refs/mwg/pr-{pr}"
     git = lambda *a: subprocess.run(["git", "-C", repo, *a], capture_output=True, text=True)
+    tmp = None
     try:
+        with held():  # created and cleaned up whole: a stop signal waits for either
+            tmp = tempfile.mkdtemp(prefix="mwg-")
+        wt = os.path.join(tmp, "head")
+        if inside(script, tmp):  # defence in depth: never run a checker from the PR worktree
+            say("evidence: script lies inside the PR worktree -> no merge")
+            return False
         if git("fetch", "-q", "origin", f"+pull/{pr}/head:{ref}").returncode:
             say("evidence: cannot fetch the PR head -> no merge")
             return False
@@ -1114,11 +1115,13 @@ def evidence(repo, pr, sha, phase_file, script, base_ref):
         say(f"evidence ok ({', '.join(files + [p[2] for p in points])})")
         return True
     finally:
-        git("worktree", "remove", "--force", wt)
-        git("worktree", "prune")
-        git("update-ref", "-d", ref)
-        git("update-ref", "-d", f"refs/mwg/base-{pr}")
-        shutil.rmtree(tmp, ignore_errors=True)
+        if tmp:
+            with held():
+                git("worktree", "remove", "--force", wt)
+                git("worktree", "prune")
+                git("update-ref", "-d", ref)
+                git("update-ref", "-d", f"refs/mwg/base-{pr}")
+                shutil.rmtree(tmp, ignore_errors=True)
 
 
 WAITING = None  # the reason last printed by waiting()
@@ -1163,22 +1166,40 @@ class Terminated(BaseException):
 
 
 STOP_SIGNALS = (signal.SIGTERM, signal.SIGHUP, signal.SIGINT)
+MERGE = None  # "sent": the merge request is out, only the PR tells whether it merged; "merged": printed as merged
+
+
+class held:
+    """Stop signals wait until the block is done (creating or removing temporary files), then arrive."""
+
+    def __enter__(self):
+        self.old = signal.pthread_sigmask(signal.SIG_BLOCK, STOP_SIGNALS)
+
+    def __exit__(self, *exc):
+        signal.pthread_sigmask(signal.SIG_SETMASK, self.old)
 
 
 def stop(signum, frame):
     for s in STOP_SIGNALS:  # a second signal must not cut the cleanup short
-        signal.signal(s, signal.SIG_IGN)
+        if signal.getsignal(s) is stop:
+            signal.signal(s, signal.SIG_IGN)
     raise Terminated(signum)
 
 
 def main():
     for s in STOP_SIGNALS:
-        signal.signal(s, stop)
+        if signal.getsignal(s) is not signal.SIG_IGN:  # ignored by the caller (nohup): stays ignored
+            signal.signal(s, stop)
     try:
         return helper()
     except Terminated as t:
         name = signal.Signals(t.signum).name
-        say(f"terminated by {name} -> stopped; temporary files removed, nothing merged after this point")
+        try:
+            say(f"terminated by {name} -> stopped; temporary files removed; " + {
+                "sent": "the merge request was sent: check the PR (merged or not) before starting again",
+                "merged": "the PR is merged (above), only following the deploy stopped"}.get(MERGE, "nothing merged"))
+        except OSError:  # the terminal that sent SIGHUP is gone
+            pass
         return 128 + t.signum
 
 
@@ -1221,19 +1242,22 @@ def helper():
         return 7
     ORG = slug.split("/")[0]
     a.script_dir, a.script_from_base_said = None, None
-    if a.script_from_base:
-        a.script_dir = tempfile.mkdtemp(prefix="mwg-script-")  # private; the base's checker lives here, removed below
     try:
+        if a.script_from_base:
+            with held():  # private; the base's checker lives here, removed below
+                a.script_dir = tempfile.mkdtemp(prefix="mwg-script-")
         return run(a, slug)
     except RateLimited:
         say("rate limited (GitHub API) until --max-min ran out -> no merge")
         return 5
     finally:
         if a.script_dir:
-            shutil.rmtree(a.script_dir, ignore_errors=True)
+            with held():
+                shutil.rmtree(a.script_dir, ignore_errors=True)
 
 
 def run(a, slug):
+    global MERGE
     def expired(what):
         if time.monotonic() >= DEADLINE:
             say(f"{what} within --max-min")
@@ -1360,7 +1384,9 @@ def run(a, slug):
         if a.dry_run:
             say("dry run: would merge")
             return 0
+        MERGE = "sent"
         r = api("-X", "PUT", f"repos/{slug}/pulls/{a.pr}/merge", "-f", f"merge_method={methods[0]}", "-f", f"sha={sha}", once=True)
+        MERGE = None  # answered: merged only once pr_merged says so, below
         if r.limited:  # waited: capacity, head, base and CI are re-checked before the next attempt
             say("merge rate limited -> checking again before retrying")
             continue
@@ -1410,10 +1436,12 @@ def run(a, slug):
                 answered = json.loads(r.body).get("merged") is True
             except (ValueError, AttributeError):
                 answered = False
+            MERGE = "sent"
             done = answered and pr_merged(slug, a.pr)
             if not done:
                 say(f"merge answered (HTTP {r.status}) but the PR is not merged: {r.body.strip()[:200]} -> no success")
                 return 1
+            MERGE = "merged"
             say(f"merged {sha} ({methods[0]})")
             if not a.follow_deploy:
                 return 0
