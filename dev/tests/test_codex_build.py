@@ -24,6 +24,10 @@ TASK = DEV / "scripts" / "codex-task.sh"
 
 STUB = r'''#!/usr/bin/env python3
 import json, os, re, subprocess, sys, time, tomllib
+# A leftover writes late.txt (sys.argv[1]) only once the test says the build has returned (<late>.go): a survivor
+# of the sweep always writes, a killed one never, and a slow sweep under load cannot make a killed one look late.
+LATE_WRITE = ("import os\nwhile not os.path.exists(sys.argv[1] + '.go'): time.sleep(0.05)\n"
+              "open(sys.argv[1], 'w').write('late')")
 args = sys.argv[1:]
 if args == ["--version"]:
     print("codex-cli 0.0.0-stub")
@@ -162,8 +166,8 @@ for act in actions:
     if act == "detach":
         late = os.path.join(root, "late.txt")
         child = subprocess.Popen([sys.executable, "-c",
-            "import time,sys; time.sleep(float(sys.argv[2])); open(sys.argv[1], 'w').write('late')", late,
-            os.environ.get("STUB_CHILD_SLEEP", "3")],
+            "import time,sys; time.sleep(float(sys.argv[2])); " + LATE_WRITE, late,
+            os.environ.get("STUB_CHILD_SLEEP", "0")],
             cwd=root, env=dict(os.environ, TMPDIR=scratch), start_new_session=True,
             stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         open(os.environ["STUB_PIDFILE"], "w").write(str(child.pid))
@@ -197,7 +201,7 @@ for act in actions:
         late = os.path.join(root, "late.txt")
         env = {k: v for k, v in os.environ.items() if k != "TMPDIR"}
         child = subprocess.Popen([sys.executable, "-c",
-            "import time,sys; time.sleep(3); open(sys.argv[1], 'w').write('late')", late],
+            "import time,sys; " + LATE_WRITE, late],
             cwd="/", env=env, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         open(os.environ["STUB_PIDFILE"], "w").write(str(child.pid))
     if act == "chain":
@@ -206,7 +210,7 @@ for act in actions:
         # condition, not a guess how long a busy machine needs to start two processes.
         late = os.path.join(root, "late.txt")
         code = ("import os,subprocess,sys,time; env={k:v for k,v in os.environ.items() if k!='TMPDIR'};"
-                "g=subprocess.Popen([sys.executable,'-c','import time,sys; time.sleep(3); open(sys.argv[1],\"w\").write(\"late\")',"
+                f"g=subprocess.Popen([sys.executable,'-c',{'import time,sys; ' + LATE_WRITE!r},"
                 "sys.argv[1]],cwd='/',env=env,start_new_session=True,stdout=subprocess.DEVNULL);"
                 "open(sys.argv[2],'w').write(f'{os.getpid()} {g.pid}'); print('ready', flush=True); time.sleep(30)")
         child = subprocess.Popen([sys.executable, "-c", code, late, os.environ["STUB_PIDFILE"]],
@@ -220,7 +224,7 @@ for act in actions:
         code = ("import os,subprocess,sys,time; env={k:v for k,v in os.environ.items() if k!='TMPDIR'};"
                 "pids=open(sys.argv[2],'a'); pids.write(f' {os.getpid()}'); pids.flush()\n"
                 "for i in range(60):\n"
-                " g=subprocess.Popen(['/bin/sh','-c','sleep 3; echo late >>\"$0\"',sys.argv[1]],cwd='/',env=env,"
+                " g=subprocess.Popen(['/bin/sh','-c','until [ -e \"$0.go\" ]; do sleep 0.05; done; echo late >>\"$0\"',sys.argv[1]],cwd='/',env=env,"
                 "start_new_session=True,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)\n"
                 " pids.write(f' {g.pid}'); pids.flush()\n"
                 " if i == 0: print('ready', flush=True)\n"
@@ -674,14 +678,19 @@ class CodexBuildTests(unittest.TestCase):
 
     # D: process containment
 
+    def assert_no_late_write(self):
+        """The build has returned: a leftover the sweep did not kill writes late.txt now (stub LATE_WRITE)."""
+        (self.root / "late.txt.go").touch()
+        time.sleep(3.5)
+        self.assertFalse((self.root / "late.txt").exists())
+
     def test_detached_grandchild_is_killed(self):
         rc, out, err = self.run_build("edit,detach")
         self.assertEqual(rc, 0, out + err)
         pid = int(self.pidfile.read_text())
         self.assertFalse(alive(pid))
         self.assertIn("killed:", self.out.read_text())
-        time.sleep(3.5)
-        self.assertFalse((self.root / "late.txt").exists())
+        self.assert_no_late_write()
 
     # E: ignored paths
 
@@ -865,8 +874,7 @@ class CodexBuildTests(unittest.TestCase):
         rc, out, err = self.run_build("edit,pgchild")
         self.assertEqual(rc, 0, out + err)
         self.assertFalse(alive(int(self.pidfile.read_text())))
-        time.sleep(3.5)
-        self.assertFalse((self.root / "late.txt").exists())
+        self.assert_no_late_write()
 
     def test_descendants_of_matches_are_killed(self):
         rc, out, err = self.run_build("edit,chain")
@@ -875,8 +883,7 @@ class CodexBuildTests(unittest.TestCase):
         self.assertEqual(len(pids), 2)
         for pid in pids:
             self.assertFalse(alive(pid), pid)
-        time.sleep(3.5)
-        self.assertFalse((self.root / "late.txt").exists())
+        self.assert_no_late_write()
 
     def test_child_forked_during_the_sweep_is_killed(self):
         # Under load (ps and lsof slow) a TERM after the scan let a grandchild forked in between escape.
@@ -885,8 +892,7 @@ class CodexBuildTests(unittest.TestCase):
         pids = [int(p) for p in self.pidfile.read_text().split()]
         self.assertGreaterEqual(len(pids), 2)
         self.assertEqual([p for p in pids if alive(p)], [])
-        time.sleep(3.5)
-        self.assertFalse((self.root / "late.txt").exists())
+        self.assert_no_late_write()
 
     # Task 3b: deferred minors
 

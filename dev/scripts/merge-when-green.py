@@ -71,7 +71,9 @@ Exit codes: 0 merged (or dry-run ok; with --follow-deploy: deploy green or none)
 --max-min or GitHub rate limited until then ("rate limited"), 6 evidence check failed (also a named CI job with no passed run) or PR head/base not fetchable, 7 variable, runner list, PR head or (--no-pr-ci) a workflow file unreadable (never merges blind), 8 a deploy run of
 the merge commit red, 9 deploy runs not finished within --deploy-max-min, 10 GitHub refused the merge for a status check
 again although every check it names and every reported check passed (above; a person fixes the rule or the workflow;
-the helper never forces a merge, no admin override).
+the helper never forces a merge, no admin override); 128+N stopped by signal N (SIGHUP 129, SIGINT 130, SIGTERM 143: a
+task stopped or timed out) — its temporary directories, PR worktree and refs/mwg/ refs are removed first; a merge it
+already printed as `merged` stands; after `the merge request was sent` check the PR first, else start it again.
 --evidence-script: default check-evidence.py beside this script. When that lies inside --repo (the helper runs from the
 checkout it merges for, e.g. the skill repo itself) and the option is not given, the helper fetches origin's base branch
 of the PR and writes check-evidence.py (plus the quality-register.py it loads, when the base has it) from there into a
@@ -92,6 +94,7 @@ import os
 import random
 import re
 import shutil
+import signal
 import subprocess
 import sys
 import tempfile
@@ -904,9 +907,41 @@ def diff_names(git, a, b, flt):
     return None if d.returncode else [f for f in d.stdout.split("\0") if f]
 
 
+def run_own(cmd, sig, **kw):
+    """subprocess.run in a process group of its own. On a stop signal the whole group gets `sig`, its leader is
+    waited for (10 s, then SIGKILL) and what outlived it is killed before any cleanup runs, so no child of it (git's checkout, a hook, the checker's own
+    git) goes on writing into the folders being removed. The child runs with the stop signals unblocked."""
+    p = None
+    try:
+        with held():  # p is known before a stop signal can arrive
+            p = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
+                                 start_new_session=True, preexec_fn=unblock, **kw)
+        out, err = p.communicate()
+    except BaseException:
+        if p:
+            for s, wait in ((sig, 10), (signal.SIGKILL, None)):  # the second sweeps what outlived the leader
+                try:
+                    os.killpg(p.pid, s)
+                except OSError:
+                    pass
+                try:
+                    p.wait(timeout=wait)
+                except subprocess.TimeoutExpired:
+                    pass
+        raise
+    return subprocess.CompletedProcess(cmd, p.returncode, out, err)
+
+
 def run_checker(script, wt, prefix, *args):
     cwd = os.path.join(wt, prefix) if prefix else wt
-    return subprocess.run([sys.executable, script, *args], capture_output=True, text=True, cwd=cwd)
+    tdir = os.path.join(os.path.dirname(wt), "tmp")  # inside the evidence folder: removed with it
+    os.makedirs(tdir, exist_ok=True)
+    return run_own([sys.executable, script, *args], signal.SIGKILL, cwd=cwd, env={**os.environ, "TMPDIR": tdir})
+
+
+def add_worktree(repo, wt, rev):
+    """`git worktree add`, stopped by SIGTERM on a stop signal: git then removes its half-made worktree itself."""
+    return not run_own(["git", "-C", repo, "worktree", "add", "--detach", wt, rev], signal.SIGTERM).returncode
 
 
 CHECKLIST_RX = re.compile(r"(?m)^\s*- \[[ x!]\]")
@@ -944,7 +979,7 @@ def point_ok(git, repo, tmp, script, point):
     prefix = m.group(1) or ""
     at = git("rev-parse", f"{c}^").stdout.strip() if kind == "gate" else c
     wt = os.path.join(tmp, f"at-{at[:12]}")
-    if git("worktree", "add", "--detach", wt, at).returncode:
+    if not add_worktree(repo, wt, at):
         say(f"evidence: cannot check out {at[:12]}")
         return False
     try:
@@ -967,7 +1002,8 @@ def point_ok(git, repo, tmp, script, point):
             say(f"evidence check failed for {f} at {at[:12]}:\n{r.stdout}{r.stderr}")
         return not r.returncode
     finally:
-        git("worktree", "remove", "--force", wt)
+        with held():
+            git("worktree", "remove", "--force", wt)
 
 
 def unchecked_changes(git, since, sha, bref):
@@ -995,6 +1031,18 @@ def unchecked_changes(git, since, sha, bref):
     return out
 
 
+def drop_worktrees(git, tmp):
+    """Remove `tmp` and every worktree registered inside it — also one an interrupted `git worktree add` left
+    locked ("initializing"), which `remove --force` refuses and `prune` keeps: unlocked first, pruned once gone."""
+    listed = git("worktree", "list", "--porcelain").stdout.splitlines()
+    for wt in (l[len("worktree "):] for l in listed if l.startswith("worktree ")):
+        if inside(wt, tmp):
+            git("worktree", "unlock", wt)  # fails harmlessly when not locked
+            git("worktree", "remove", "--force", wt)
+    shutil.rmtree(tmp, ignore_errors=True)
+    git("worktree", "prune")  # a worktree whose checkout never got its .git file: its folder is gone now
+
+
 def repo_relative(repo, path):
     """`path` relative to the top of the git tree of `repo` (posix), or None."""
     top = subprocess.run(["git", "-C", repo, "rev-parse", "--show-toplevel"], capture_output=True, text=True)
@@ -1010,29 +1058,34 @@ EVIDENCE_SIBLINGS = ("quality-register.py",)
 
 def base_script(repo, pr, base, rel, dest):
     """Write check-evidence.py (and the siblings it loads) as they are on origin's `base` branch (fetched now,
-    never the PR head or the working folder) into dest; returns the script path or None."""
+    never the PR head or the working folder) into dest; returns the script path or None. Its ref is removed on
+    every way out (evidence() fetches its own)."""
     ref = f"refs/mwg/base-{pr}"
     git = lambda *a: subprocess.run(["git", "-C", repo, *a], capture_output=True, text=True)
-    if git("fetch", "-q", "origin", f"+refs/heads/{base}:{ref}").returncode:
-        say(f"evidence script: cannot fetch origin/{base} -> no merge")
-        return None
-    folder = os.path.dirname(rel)
-    path = None
-    for old in os.listdir(dest):  # a retargeted PR: nothing of an earlier base stays beside the new copy
-        os.unlink(os.path.join(dest, old))
-    for name in ("check-evidence.py", *EVIDENCE_SIBLINGS):
-        got = subprocess.run(["git", "-C", repo, "show", f"{ref}:{(folder + '/' if folder else '') + name}"],
-                             capture_output=True)
-        if got.returncode:
-            if name == "check-evidence.py":
-                say(f"evidence script: {rel} is not readable on origin/{base} -> no merge "
-                    "(pass --evidence-script with a copy outside --repo)")
-                return None
-            continue  # a sibling the base does not have: the checker only needs it for a project with a register
-        with open(os.path.join(dest, name), "wb") as f:
-            f.write(got.stdout)
-        path = os.path.join(dest, "check-evidence.py") if name == "check-evidence.py" else path
-    return path
+    drop = on_stop(lambda: git("update-ref", "-d", ref))
+    try:
+        if git("fetch", "-q", "origin", f"+refs/heads/{base}:{ref}").returncode:
+            say(f"evidence script: cannot fetch origin/{base} -> no merge")
+            return None
+        folder = os.path.dirname(rel)
+        path = None
+        for old in os.listdir(dest):  # a retargeted PR: nothing of an earlier base stays beside the new copy
+            os.unlink(os.path.join(dest, old))
+        for name in ("check-evidence.py", *EVIDENCE_SIBLINGS):
+            got = subprocess.run(["git", "-C", repo, "show", f"{ref}:{(folder + '/' if folder else '') + name}"],
+                                 capture_output=True)
+            if got.returncode:
+                if name == "check-evidence.py":
+                    say(f"evidence script: {rel} is not readable on origin/{base} -> no merge "
+                        "(pass --evidence-script with a copy outside --repo)")
+                    return None
+                continue  # a sibling the base does not have: the checker only needs it for a project with a register
+            with open(os.path.join(dest, name), "wb") as f:
+                f.write(got.stdout)
+            path = os.path.join(dest, "check-evidence.py") if name == "check-evidence.py" else path
+        return path
+    finally:
+        drop()
 
 
 def evidence(repo, pr, sha, phase_file, script, base_ref):
@@ -1041,15 +1094,18 @@ def evidence(repo, pr, sha, phase_file, script, base_ref):
     phase (file deleted), a `/dev check` record or a CI-repair checklist is checked on the commit it
     was written for, and every code change after the newest such commit must come unchanged from the
     base branch (a merge of main), so a fix after the gate needs fresh evidence."""
-    tmp = tempfile.mkdtemp(prefix="mwg-")
-    wt = os.path.join(tmp, "head")
-    if inside(script, tmp):  # defence in depth: never run a checker from the PR worktree
-        say("evidence: script lies inside the PR worktree -> no merge")
-        shutil.rmtree(tmp, ignore_errors=True)
-        return False
     ref = f"refs/mwg/pr-{pr}"
     git = lambda *a: subprocess.run(["git", "-C", repo, *a], capture_output=True, text=True)
+    drop = None
     try:
+        with held():  # created and cleaned up whole: a stop signal waits for either
+            tmp = tempfile.mkdtemp(prefix="mwg-")
+            drop = on_stop(lambda: (drop_worktrees(git, tmp), git("update-ref", "-d", ref),
+                                    git("update-ref", "-d", f"refs/mwg/base-{pr}")))
+        wt = os.path.join(tmp, "head")
+        if inside(script, tmp):  # defence in depth: never run a checker from the PR worktree
+            say("evidence: script lies inside the PR worktree -> no merge")
+            return False
         if git("fetch", "-q", "origin", f"+pull/{pr}/head:{ref}").returncode:
             say("evidence: cannot fetch the PR head -> no merge")
             return False
@@ -1093,7 +1149,7 @@ def evidence(repo, pr, sha, phase_file, script, base_ref):
                     f"/dev check covers it: {', '.join(late[:8])} -> no merge")
                 return False
         if files:
-            if git("worktree", "add", "--detach", wt, sha).returncode:
+            if not add_worktree(repo, wt, sha):
                 git("worktree", "prune")
                 say("evidence: cannot check out the PR head")
                 return False
@@ -1111,11 +1167,8 @@ def evidence(repo, pr, sha, phase_file, script, base_ref):
         say(f"evidence ok ({', '.join(files + [p[2] for p in points])})")
         return True
     finally:
-        git("worktree", "remove", "--force", wt)
-        git("worktree", "prune")
-        git("update-ref", "-d", ref)
-        git("update-ref", "-d", f"refs/mwg/base-{pr}")
-        shutil.rmtree(tmp, ignore_errors=True)
+        if drop:
+            drop()
 
 
 WAITING = None  # the reason last printed by waiting()
@@ -1151,7 +1204,80 @@ def build_parser():
     return ap
 
 
+class Terminated(BaseException):
+    """A stop signal, raised where the helper is so every `finally` removes its temporary files."""
+
+    def __init__(self, signum):
+        super().__init__(signum)
+        self.signum = signum
+
+
+STOP_SIGNALS = (signal.SIGTERM, signal.SIGHUP, signal.SIGINT)
+MERGE = None  # "sent": the merge request is out, only the PR tells whether it merged; "merged": printed as merged
+
+
+class held:
+    """Stop signals wait until the block is done (creating or removing temporary files), then arrive."""
+
+    def __enter__(self):
+        self.old = signal.pthread_sigmask(signal.SIG_BLOCK, STOP_SIGNALS)
+
+    def __exit__(self, *exc):
+        signal.pthread_sigmask(signal.SIG_SETMASK, self.old)
+
+
+CLEANUPS = []  # registered by on_stop and not run yet
+
+
+def on_stop(fn):
+    """Register cleanup `fn` (inside the held() block that creates what it removes); returns the call that runs it
+    once with the stop signals blocked. A signal that cuts a `finally` short before that call leaves it to main()."""
+    CLEANUPS.append(fn)
+
+    def drop():
+        with held():
+            if fn in CLEANUPS:
+                CLEANUPS.remove(fn)
+                fn()
+    return drop
+
+
+def unblock():
+    """In a child before exec: it must not inherit the stop signals blocked."""
+    signal.pthread_sigmask(signal.SIG_UNBLOCK, STOP_SIGNALS)
+
+
+def stop(signum, frame):
+    for s in STOP_SIGNALS:  # a second signal must not cut the cleanup short
+        if signal.getsignal(s) is stop:
+            signal.signal(s, signal.SIG_IGN)
+    raise Terminated(signum)
+
+
 def main():
+    for s in STOP_SIGNALS:
+        if signal.getsignal(s) is not signal.SIG_IGN:  # ignored by the caller (nohup): stays ignored
+            signal.signal(s, stop)
+    try:
+        return helper()
+    except Terminated as t:
+        with held():
+            while CLEANUPS:  # those a signal cut short, newest first
+                CLEANUPS.pop()()
+        name = signal.Signals(t.signum).name
+        try:
+            say(f"terminated by {name} -> stopped; temporary files removed; " + {
+                "sent": "the merge request was sent: check the PR (merged or not) before starting again",
+                "merged": "the PR is merged (above), only following the deploy stopped"}.get(MERGE, "nothing merged"))
+        except OSError:  # the terminal that sent SIGHUP is gone: the unwritten line would fail again at exit (120)
+            try:
+                os.dup2(os.open(os.devnull, os.O_WRONLY), sys.stdout.fileno())
+            except (OSError, ValueError):
+                pass
+        return 128 + t.signum
+
+
+def helper():
     a = build_parser().parse_args()
     global EMPTY_SUITE_GRACE_MIN
     EMPTY_SUITE_GRACE_MIN = a.empty_suite_grace_min
@@ -1189,20 +1315,23 @@ def main():
         say("cannot derive owner/repo from the origin URL -> no merge")
         return 7
     ORG = slug.split("/")[0]
-    a.script_dir, a.script_from_base_said = None, None
-    if a.script_from_base:
-        a.script_dir = tempfile.mkdtemp(prefix="mwg-script-")  # private; the base's checker lives here, removed below
+    a.script_dir, a.script_from_base_said, drop = None, None, None
     try:
+        if a.script_from_base:
+            with held():  # private; the base's checker lives here, removed below
+                a.script_dir = tempfile.mkdtemp(prefix="mwg-script-")
+                drop = on_stop(lambda: shutil.rmtree(a.script_dir, ignore_errors=True))
         return run(a, slug)
     except RateLimited:
         say("rate limited (GitHub API) until --max-min ran out -> no merge")
         return 5
     finally:
-        if a.script_dir:
-            shutil.rmtree(a.script_dir, ignore_errors=True)
+        if drop:
+            drop()
 
 
 def run(a, slug):
+    global MERGE
     def expired(what):
         if time.monotonic() >= DEADLINE:
             say(f"{what} within --max-min")
@@ -1329,7 +1458,10 @@ def run(a, slug):
         if a.dry_run:
             say("dry run: would merge")
             return 0
+        MERGE = "sent"
         r = api("-X", "PUT", f"repos/{slug}/pulls/{a.pr}/merge", "-f", f"merge_method={methods[0]}", "-f", f"sha={sha}", once=True)
+        if r.rc and 400 <= r.status < 500:  # refused: nothing merged. A success, a 5xx or no answer may have merged
+            MERGE = None
         if r.limited:  # waited: capacity, head, base and CI are re-checked before the next attempt
             say("merge rate limited -> checking again before retrying")
             continue
@@ -1383,6 +1515,7 @@ def run(a, slug):
             if not done:
                 say(f"merge answered (HTTP {r.status}) but the PR is not merged: {r.body.strip()[:200]} -> no success")
                 return 1
+            MERGE = "merged"
             say(f"merged {sha} ({methods[0]})")
             if not a.follow_deploy:
                 return 0

@@ -1,4 +1,5 @@
 import json
+import pytest
 import re
 import os
 import subprocess
@@ -86,7 +87,8 @@ def pr_sha(tmp_path):
 
 def run(tmp_path, *extra, variable="16", busy=(0,), other="free", checks=("SUCCESS",), heads=None,
         ev_script=False, pr_phase=None, local_phase=None, pull_ref=True, pr_files=None, ev_arg=None, cwd=None, base_files=None, pr_changes=None, push_base=True,
-        main_advance=None, merge_main=False, base_seq=None, extra_state=None, extra_env=None, self_in_repo=False):
+        main_advance=None, merge_main=False, base_seq=None, extra_state=None, extra_env=None, self_in_repo=False,
+        spawn=False, wrapper=None, preexec=None):
     repo = make_repo(tmp_path, pr_phase, local_phase, pull_ref, pr_files, base_files, pr_changes, push_base,
                      main_advance, merge_main)
     sha = pr_sha(tmp_path)
@@ -110,6 +112,9 @@ def run(tmp_path, *extra, variable="16", busy=(0,), other="free", checks=("SUCCE
         script.write_text(SCRIPT.read_text())
         (script.parent / "check-evidence.py").write_text(FAKE_PASS)  # the working folder's copy: never to be used
     cmd = [sys.executable, str(script), "--repo", str(repo), "--pr", "7", "--poll", "0.05", "--gap", "0.05"]
+    if wrapper:  # (patch file, trigger): the helper sends itself SIGTERM at the first command holding the trigger words
+        env["MWG_REAL"] = str(script)
+        cmd[1:2] = [str(wrapper[0]), wrapper[1]]
     if self_in_repo and ev_arg is None:
         pass
     elif ev_arg is not None:
@@ -122,6 +127,9 @@ def run(tmp_path, *extra, variable="16", busy=(0,), other="free", checks=("SUCCE
         else:
             ev.write_text("import sys\nsys.exit(0)")
         cmd += ["--evidence-script", str(ev)]
+    if spawn:  # the caller signals the running helper
+        return subprocess.Popen(cmd + list(extra), stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, env=env,
+                                cwd=cwd, preexec_fn=preexec), log, sha
     r = subprocess.run(cmd + list(extra), capture_output=True, text=True, env=env, timeout=30, cwd=cwd)
     return r, log.read_text(), sha
 
@@ -1676,3 +1684,305 @@ def test_named_ci_job_of_a_reusable_workflow_matches_its_inner_runs(tmp_path):
     runs = [_run("lint"), _run("test / unit"), _run("test / e2e"), _run("Production build")]
     r, log, sha = run(tmp_path, checks=(runs,), pr_phase=CI_PHASE, extra_state={"branch": ONLY_LINT, "rules": []})
     assert r.returncode == 0 and f"MERGED {sha}" in log, r.stdout
+
+
+# --- a signal (the lead's task stops, a timeout) removes the temporary files and ends with 128 + its number ---
+
+def wait_for(cond, secs=20):
+    import time
+    end = time.monotonic() + secs
+    while time.monotonic() < end:
+        if cond():
+            return True
+        time.sleep(0.05)
+    return False
+
+
+@pytest.mark.parametrize("sig", ["SIGTERM", "SIGHUP", "SIGINT"])
+def test_signal_while_waiting_removes_the_base_copy(tmp_path, sig):
+    import signal
+    tmp = tmp_path / "tmpdir"
+    tmp.mkdir()
+    p, log, _ = run(tmp_path, "--max-min", "5", self_in_repo=True, base_files=BASE_CHECK, pr_phase="good",
+                    checks=("PENDING",), extra_env={"TMPDIR": str(tmp)}, spawn=True)
+    try:
+        assert wait_for(lambda: any(tmp.iterdir()) and "pulls/7" in log.read_text()), "helper did not start waiting"
+        p.send_signal(getattr(signal, sig))
+        out, err = p.communicate(timeout=20)
+    finally:
+        p.kill()
+    num = getattr(signal, sig).value
+    assert p.returncode == 128 + num, (p.returncode, out, err)
+    assert list(tmp.iterdir()) == [], list(tmp.iterdir())
+    assert f"terminated by {sig}" in out and "Traceback" not in err, out + err
+    assert not merged(log.read_text())
+
+
+def test_sigterm_during_the_evidence_check_removes_worktree_ref_and_temp(tmp_path):
+    import signal
+    tmp = tmp_path / "tmpdir"
+    tmp.mkdir()
+    started = tmp_path / "checker-started"
+    ev = tmp_path / "slow-ev.py"
+    ev.write_text(f"import time\nopen({str(started)!r}, 'w').close()\ntime.sleep(60)\n")
+    p, log, _ = run(tmp_path, "--max-min", "5", ev_arg=str(ev), pr_phase="good", extra_env={"TMPDIR": str(tmp)},
+                    spawn=True)
+    try:
+        assert wait_for(started.exists), "the evidence check did not start"
+        p.send_signal(signal.SIGTERM)
+        out, err = p.communicate(timeout=20)
+    finally:
+        p.kill()
+    assert p.returncode == 143, (p.returncode, out, err)
+    assert list(tmp.iterdir()) == [], list(tmp.iterdir())
+    repo = tmp_path / "repo"
+    wts = subprocess.run(["git", "-C", str(repo), "worktree", "list", "--porcelain"], capture_output=True, text=True).stdout
+    assert wts.count("worktree ") == 1, wts
+    refs = subprocess.run(["git", "-C", str(repo), "for-each-ref", "refs/mwg"], capture_output=True, text=True).stdout
+    assert refs == "", refs
+    assert not merged(log.read_text())
+
+
+SELF_SIGNAL = """import importlib.util, json, os, signal, subprocess, sys
+spec = importlib.util.spec_from_file_location("mwg", os.environ["MWG_REAL"])
+m = importlib.util.module_from_spec(spec)
+# Every command starts through subprocess.Popen (subprocess.run uses it too). Trigger: "<words>" signals as the first
+# command holding them starts; "<words> >> json" at the next json.loads after it, "<words> >> block" at the next
+# signal block after it; "<words> !lock" runs that command, locks the worktree it added (an interrupted
+# `git worktree add`), then signals; "<words> !slow" starts it in a background subshell 0.5 s late and signals: a
+# helper that stops only its direct child leaves that subshell running the command after the helper is gone
+spec_ = sys.argv[1]
+words, after = (spec_.split(" >> ") + [None])[:2]
+lock, slow = words.endswith(" !lock"), words.endswith(" !slow")
+words = words.removesuffix(" !lock").removesuffix(" !slow").split()
+RealPopen, real_loads, real_mask, armed = subprocess.Popen, json.loads, signal.pthread_sigmask, [False]
+quiet = dict(stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+class Popen(RealPopen):
+    def __init__(self, cmd, *a, **k):
+        hit = isinstance(cmd, list) and all(w in " ".join(map(str, cmd)) for w in words) and not armed[0]
+        if hit and after:
+            armed[0] = True
+        elif hit and lock:
+            RealPopen(cmd, **quiet).wait()
+            RealPopen(["git", "-C", cmd[2], "worktree", "lock", "--reason", "initializing", cmd[-2]], **quiet).wait()
+            super().__init__(["true"], *a, **k)
+            os.kill(os.getpid(), signal.SIGTERM)
+            return
+        elif hit and slow:
+            cmd = ["sh", "-c", '( sleep 0.5; "$@" >/dev/null 2>&1 ) & wait', "sh", *map(str, cmd)]
+            super().__init__(cmd, *a, **k)
+            os.kill(os.getpid(), signal.SIGTERM)
+            return
+        elif hit:
+            self._child_created = False  # the signal raises before the child exists
+            os.kill(os.getpid(), signal.SIGTERM)
+        super().__init__(cmd, *a, **k)
+def loads(*a, **k):
+    if armed[0] and after == "json":
+        armed[0] = None
+        os.kill(os.getpid(), signal.SIGTERM)
+    return real_loads(*a, **k)
+def mask(how, sigs):
+    if armed[0] and after == "block" and how == signal.SIG_BLOCK:
+        armed[0] = None
+        os.kill(os.getpid(), signal.SIGTERM)
+    return real_mask(how, sigs)
+subprocess.Popen, json.loads, signal.pthread_sigmask = Popen, loads, mask
+spec.loader.exec_module(m)
+sys.argv = [os.environ["MWG_REAL"]] + sys.argv[2:]
+sys.exit(m.main())
+"""
+
+
+def self_signal(tmp_path, at):
+    w = tmp_path / "self-signal.py"
+    w.write_text(SELF_SIGNAL)
+    return w, at
+
+
+def no_leftovers(tmp_path, tmp):
+    assert list(tmp.iterdir()) == [], list(tmp.iterdir())
+    repo = tmp_path / "repo"
+    refs = subprocess.run(["git", "-C", str(repo), "for-each-ref", "refs/mwg"], capture_output=True, text=True).stdout
+    assert refs == "", refs
+    wts = subprocess.run(["git", "-C", str(repo), "worktree", "list", "--porcelain"], capture_output=True, text=True).stdout
+    assert wts.count("worktree ") == 1, wts
+
+
+def test_sigterm_during_the_evidence_cleanup_still_removes_everything(tmp_path):
+    # review of v4.53.2: a signal inside a `finally` cut the rest of that cleanup short
+    tmp = tmp_path / "tmpdir"
+    tmp.mkdir()
+    r, log, _ = run(tmp_path, ev_script=True, pr_phase="good", extra_env={"TMPDIR": str(tmp)},
+                    wrapper=self_signal(tmp_path, "worktree remove"))
+    assert r.returncode == 143, r.stdout + r.stderr
+    no_leftovers(tmp_path, tmp)
+    assert not merged(log)
+
+
+def test_sigterm_during_the_merge_request_says_to_check_the_pr(tmp_path):
+    r, log, _ = run(tmp_path, pr_phase="good", wrapper=self_signal(tmp_path, "PUT pulls/7/merge"))
+    assert r.returncode == 143, r.stdout + r.stderr
+    assert "merge request was sent" in r.stdout and "check the PR" in r.stdout, r.stdout
+    assert "nothing merged" not in r.stdout
+
+
+def test_an_inherited_ignored_signal_stays_ignored(tmp_path):
+    import signal
+    tmp = tmp_path / "tmpdir"
+    tmp.mkdir()
+    p, log, _ = run(tmp_path, "--max-min", "5", self_in_repo=True, base_files=BASE_CHECK, pr_phase="good",
+                    checks=("PENDING",), extra_env={"TMPDIR": str(tmp)}, spawn=True,
+                    preexec=lambda: signal.signal(signal.SIGHUP, signal.SIG_IGN))  # like nohup
+    try:
+        assert wait_for(lambda: any(tmp.iterdir()) and "pulls/7" in log.read_text())
+        p.send_signal(signal.SIGHUP)
+        assert not wait_for(lambda: p.poll() is not None, secs=1.5), (p.returncode, p.communicate())
+        p.send_signal(signal.SIGTERM)
+        out, err = p.communicate(timeout=20)
+    finally:
+        p.kill()
+    assert p.returncode == 143, (p.returncode, out, err)
+    assert list(tmp.iterdir()) == []
+
+
+def test_sigterm_while_following_the_deploy_says_the_pr_is_merged(tmp_path):
+    runs = [[{**GREEN_RUN, "status": "in_progress", "conclusion": None}]]
+    r, log, _ = run(tmp_path, "--follow-deploy", "--deploy-settle", "0.1", extra_state={"runs_seq": runs},
+                    wrapper=self_signal(tmp_path, "actions/runs?head_sha="))
+    assert r.returncode == 143 and merged(log), r.stdout + r.stderr
+    assert "the PR is merged (above), only following the deploy stopped" in r.stdout, r.stdout
+
+
+# --- second review of v4.53.2 ---
+
+def test_sigterm_right_after_the_merge_answer_does_not_say_nothing_merged(tmp_path):
+    r, log, _ = run(tmp_path, pr_phase="good", wrapper=self_signal(tmp_path, "PUT pulls/7/merge >> json"))
+    assert r.returncode == 143, r.stdout + r.stderr
+    assert "nothing merged" not in r.stdout and "check the PR" in r.stdout, r.stdout
+
+
+def test_sigterm_after_an_interrupted_worktree_add_removes_the_locked_worktree(tmp_path):
+    tmp = tmp_path / "tmpdir"
+    tmp.mkdir()
+    r, log, _ = run(tmp_path, ev_script=True, pr_phase="good", extra_env={"TMPDIR": str(tmp)},
+                    wrapper=self_signal(tmp_path, "worktree add !lock"))
+    assert r.returncode == 143, r.stdout + r.stderr
+    no_leftovers(tmp_path, tmp)
+
+
+def test_sigterm_while_reading_the_base_script_removes_its_ref(tmp_path):
+    tmp = tmp_path / "tmpdir"
+    tmp.mkdir()
+    r, log, _ = run(tmp_path, self_in_repo=True, base_files=BASE_CHECK, pr_phase="good", extra_env={"TMPDIR": str(tmp)},
+                    wrapper=self_signal(tmp_path, "show mwg/base"))
+    assert r.returncode == 143, r.stdout + r.stderr
+    no_leftovers(tmp_path, tmp)
+
+
+def test_base_script_missing_leaves_no_ref(tmp_path):
+    r, log, _ = run(tmp_path, self_in_repo=True, pr_phase="good")
+    assert r.returncode == 2
+    refs = subprocess.run(["git", "-C", str(tmp_path / "repo"), "for-each-ref", "refs/mwg"], capture_output=True,
+                          text=True).stdout
+    assert refs == "", refs
+
+
+def test_closed_stdout_still_exits_with_the_signal_code(tmp_path):
+    import signal
+    tmp = tmp_path / "tmpdir"
+    tmp.mkdir()
+    p, log, _ = run(tmp_path, "--max-min", "5", self_in_repo=True, base_files=BASE_CHECK, pr_phase="good",
+                    checks=("PENDING",), extra_env={"TMPDIR": str(tmp)}, spawn=True)
+    try:
+        assert wait_for(lambda: any(tmp.iterdir()) and "pulls/7" in log.read_text())
+        p.stdout.close()
+        p.send_signal(signal.SIGHUP)
+        p.wait(timeout=20)
+    finally:
+        p.kill()
+    assert p.returncode == 129, (p.returncode, p.stderr.read())
+    assert list(tmp.iterdir()) == []
+
+
+# --- review of the second-review fixes ---
+
+def test_sigterm_during_a_running_worktree_add_leaves_nothing(tmp_path):
+    # git checks out in a child of its own: a signal must not leave it writing into the removed temp folder
+    import time
+    tmp = tmp_path / "tmpdir"
+    tmp.mkdir()
+    r, log, _ = run(tmp_path, ev_script=True, pr_phase="good", extra_env={"TMPDIR": str(tmp)},
+                    wrapper=self_signal(tmp_path, "worktree add !slow"))
+    time.sleep(1.5)  # a command left running would have finished by now
+    assert r.returncode == 143, r.stdout + r.stderr
+    no_leftovers(tmp_path, tmp)
+    assert not merged(log)
+
+
+def test_sigterm_during_a_running_gate_point_worktree_add_leaves_nothing(tmp_path):
+    import time
+    history_repo(tmp_path, [GATE, DONE])
+    ev = tmp_path / "ev.py"
+    ev.write_text(FAKE_EV)
+    tmp = tmp_path / "tmpdir"
+    tmp.mkdir()
+    r, log, _ = run(tmp_path, ev_arg=str(ev), extra_env={"TMPDIR": str(tmp)},
+                    wrapper=self_signal(tmp_path, "worktree add at- !slow"))
+    time.sleep(1.5)
+    assert r.returncode == 143, r.stdout + r.stderr
+    no_leftovers(tmp_path, tmp)
+    assert not merged(log)
+
+
+@pytest.mark.parametrize("at", ["ev.py check >> block", "show mwg/base >> block", "PUT pulls/7/merge >> block"])
+def test_sigterm_as_a_cleanup_starts_still_removes_everything(tmp_path, at):
+    # the signal lands in a `finally` before its cleanup blocks the stop signals
+    tmp = tmp_path / "tmpdir"
+    tmp.mkdir()
+    self_in_repo = "ev.py" not in at
+    r, log, _ = run(tmp_path, self_in_repo=self_in_repo, base_files=BASE_CHECK if self_in_repo else None,
+                    ev_script=not self_in_repo, pr_phase="good", extra_env={"TMPDIR": str(tmp)},
+                    wrapper=self_signal(tmp_path, at))
+    assert r.returncode == 143, r.stdout + r.stderr
+    no_leftovers(tmp_path, tmp)
+
+
+def test_sigterm_during_the_checker_stops_its_children_and_removes_its_temp(tmp_path):
+    # the real checker makes a temp dir and runs git: neither may outlive a stopped helper
+    import signal
+    import time
+    tmp = tmp_path / "tmpdir"
+    tmp.mkdir()
+    started, late = tmp_path / "checker-started", tmp_path / "late-write"
+    ev = tmp_path / "temp-ev.py"
+    ev.write_text("import subprocess, tempfile, time\n"
+                  "tempfile.mkdtemp()\n"
+                  f"subprocess.Popen(['sh', '-c', 'sleep 1.5; touch {late}'])\n"
+                  f"open({str(started)!r}, 'w').close()\n"
+                  "time.sleep(60)\n")
+    p, log, _ = run(tmp_path, "--max-min", "5", ev_arg=str(ev), pr_phase="good", extra_env={"TMPDIR": str(tmp)},
+                    spawn=True)
+    try:
+        assert wait_for(started.exists), "the checker did not start"
+        p.send_signal(signal.SIGTERM)
+        out, err = p.communicate(timeout=20)
+    finally:
+        p.kill()
+    time.sleep(2.5)  # the checker's child would have written by now
+    assert p.returncode == 143, out + err
+    assert not late.exists()
+    no_leftovers(tmp_path, tmp)
+
+
+def test_the_worktree_checkout_does_not_inherit_blocked_stop_signals(tmp_path):
+    # a hook or filter of a long checkout must stay stoppable: a stopper may escalate to SIGKILL
+    repo = make_repo(tmp_path, pr_phase="good")
+    seen = tmp_path / "hook-mask"
+    hook = repo / ".git" / "hooks" / "post-checkout"
+    hook.write_text(f"#!{sys.executable}\nimport signal\n"
+                    f"open({str(seen)!r}, 'a').write(str(signal.SIGTERM in signal.pthread_sigmask(signal.SIG_BLOCK, [])))\n")
+    hook.chmod(0o755)
+    r, log, _ = run(tmp_path, ev_script=True, pr_phase="good")
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert seen.read_text() == "False", seen.read_text()

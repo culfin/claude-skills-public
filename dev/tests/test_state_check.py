@@ -1556,6 +1556,273 @@ class RegisterFindingTests(unittest.TestCase):
             "## Milestone 2: Export\n- [x] Phase 1 — Database @type:backend\n- [x] Phase 0: Quality: x"))
         self.assertEqual(len(self.found("quality:")), 1)
 
+    # A done Quality phase covers only the entries it could plan: those in the register when it was closed.
+    QDONE = "- [x] Phase 4: Quality: invoice-rounding @type:refactor\n"
+
+    def commit(self, msg):
+        git(self.root, "add", "-A")
+        git(self.root, "commit", "-qm", msg)
+
+    def test_done_quality_phase_does_not_cover_a_later_p1(self):
+        self.register(("F", "invoice-rounding", "open", 1))
+        self.roadmap(extra_top=self.QDONE)
+        self.commit("phase 4: close")
+        self.assertEqual(self.found("quality:"), [])  # its own entry, left open at closing: covered
+        self.register(("F", "invoice-rounding", "open", 1), ("R-reachable", "tenant-from-body", "open", 1))
+        found = self.found("quality:")
+        self.assertEqual(len(found), 1, found)
+        self.assertIn("1 open P1 not planned (1-2)", found[0])
+        self.assertIn("Phase 4 (Quality) closed before", found[0])
+        self.commit("phase 5: gate adds a P1")  # committed later the same day: still after the closing
+        self.assertEqual(len(self.found("quality:")), 1)
+
+    def test_quality_phase_closed_in_the_working_tree_covers_every_entry(self):
+        self.register(("F", "invoice-rounding", "open", 1), ("F", "b", "open", 1))
+        self.roadmap(extra_top=self.QDONE)  # not committed: it closes now
+        self.assertEqual(self.found("quality:"), [])
+
+    def test_done_quality_phase_on_main_covers_only_what_main_had_then(self):
+        self.register(("F", "invoice-rounding", "open", 1))
+        self.commit("register")
+        git(self.root, "checkout", "-qb", "phase-3-csv")
+        self.register(("F", "invoice-rounding", "open", 1), ("F", "csv-quoting", "open", 1))
+        self.commit("phase 3: gate adds a P1")
+        git(self.root, "checkout", "-q", "main")
+        self.roadmap(extra_top=self.QDONE)
+        self.commit("phase 4: close")
+        git(self.root, "checkout", "-q", "phase-3-csv")
+        found = self.found("quality:", branch="phase-3-csv", main="main")
+        self.assertEqual(len(found), 1, found)
+        self.assertIn("(1-2)", found[0])
+
+    # Milestones on another branch are matched by number or shared phases, not by the heading's words.
+    def other_branch(self, heading, top=QDONE, keep_phases=True):
+        git(self.root, "checkout", "-qb", "phase-4-quality")
+        text = REG_ROADMAP.format(extra_top=top, decisions="", extra_end="").replace("## Milestone 2: Export", heading)
+        if not keep_phases:
+            text = text.replace("PDF export", "Print view").replace("CSV export", "Spreadsheet download")
+        (self.root / "ROADMAP.md").write_text(text)
+        self.commit("phase 4: close")
+        git(self.root, "checkout", "-q", "main")
+
+    def test_renamed_milestone_on_another_branch_still_counts(self):
+        self.register(("F", "invoice-rounding", "open", 1))
+        self.commit("register")
+        for heading, keep in (("## Milestone 2: Export and reports", False), ("## Exports", True)):
+            if heading == "## Exports":
+                self.roadmap()
+                (self.root / "ROADMAP.md").write_text((self.root / "ROADMAP.md").read_text()
+                                                      .replace("## Milestone 2: Export", "## Export"))
+                self.commit("heading without number here")
+            self.other_branch(heading, keep_phases=keep)
+            self.assertEqual(self.found("quality:", main="main"), [], heading)
+            git(self.root, "branch", "-qD", "phase-4-quality")
+
+    def test_other_milestone_number_on_another_branch_does_not_count(self):
+        self.register(("F", "invoice-rounding", "open", 1))
+        self.commit("register")
+        self.other_branch("## Milestone 3: Export", keep_phases=False)
+        self.assertEqual(len(self.found("quality:", main="main")), 1)
+
+    def test_unmatched_milestone_with_a_quality_phase_is_named(self):
+        self.register(("F", "invoice-rounding", "open", 1))
+        (self.root / "ROADMAP.md").write_text((self.root / "ROADMAP.md").read_text()
+                                              .replace("## Milestone 2: Export", "## Export"))
+        self.commit("register")
+        self.other_branch("## Downloads", keep_phases=False)
+        found = self.found("quality:", main="main")
+        self.assertEqual(len(found), 1, found)
+        self.assertIn('phase-4-quality has Quality Phase 4 [x] under "Downloads"', found[0])
+        self.assertIn("matches no milestone here", found[0])
+
+    def test_no_hint_for_an_earlier_milestone(self):
+        # Milestone 2 exists only here; the other branch's done Quality phase belongs to Milestone 1, also here.
+        self.register(("F", "invoice-rounding", "open", 1))
+        self.commit("register")
+        git(self.root, "checkout", "-qb", "phase-0-quality")
+        (self.root / "ROADMAP.md").write_text(REG_ROADMAP.format(extra_top="", decisions="", extra_end="").split(
+            "## Milestone 2")[0].replace("@type:backend", "@type:backend\n- [x] Phase 0: Quality: x"))
+        self.commit("phase 0: close")
+        git(self.root, "checkout", "-q", "main")
+        found = self.found("quality:", main="main")
+        self.assertEqual(len(found), 1, found)
+        self.assertNotIn("matches no milestone", found[0])
+
+    # Review of v4.53.2: merges, squash merges, a subdirectory, an inserted milestone, reopened entries.
+    def test_branch_that_merges_main_still_reports_its_own_later_p1(self):
+        self.register(("F", "invoice-rounding", "open", 1))
+        self.commit("register")
+        git(self.root, "checkout", "-qb", "phase-3-csv")
+        self.register(("F", "invoice-rounding", "open", 1), ("F", "csv-quoting", "open", 1))
+        self.commit("phase 3: gate adds a P1")
+        git(self.root, "checkout", "-q", "main")
+        self.roadmap(extra_top=self.QDONE)
+        self.commit("phase 4: close")
+        git(self.root, "checkout", "-q", "phase-3-csv")
+        git(self.root, "merge", "-q", "--no-edit", "main")
+        found = self.found("quality:", branch="phase-3-csv", main="main")
+        self.assertEqual(len(found), 1, found)
+        self.assertIn("(1-2)", found[0])
+        git(self.root, "checkout", "-qb", "phase-5-new", "main")  # a fresh branch: the merged one must not cover 1-2
+        self.register(("F", "invoice-rounding", "open", 1), ("F", "csv-quoting", "open", 1))
+        found = self.found("quality:", branch="phase-5-new", main="main")
+        self.assertEqual(len(found), 1, found)
+        self.assertIn("(1-2)", found[0])
+
+    def test_squash_after_a_parallel_landing_does_not_cover_it(self):
+        self.register(("F", "invoice-rounding", "open", 1))
+        self.commit("register")
+        git(self.root, "checkout", "-qb", "phase-4-quality")
+        self.roadmap(extra_top=self.QDONE)
+        self.commit("phase 4: close")  # closed on its branch
+        git(self.root, "checkout", "-q", "main")
+        self.register(("F", "invoice-rounding", "open", 1), ("F", "csv-quoting", "open", 1))
+        self.commit("phase 3 lands: a P1")
+        git(self.root, "merge", "-q", "--squash", "phase-4-quality")
+        self.commit("Phase 4 (#12)")  # squash: one parent, its register holds 1-2 too
+        found = self.found("quality:", main="main")
+        self.assertEqual(len(found), 1, found)
+        self.assertIn("(1-2)", found[0])
+
+    def test_roadmap_in_a_subdirectory(self):
+        sub = self.root / "app"
+        sub.mkdir()
+        for name in ("ROADMAP.md", ".dev"):
+            (self.root / name).rename(sub / name)
+        self.commit("move into app/")
+        self.root = sub
+        self.register(("F", "invoice-rounding", "open", 1))
+        self.roadmap(extra_top=self.QDONE)
+        self.commit("phase 4: close")
+        self.assertEqual(self.found("quality:"), [])
+        self.register(("F", "invoice-rounding", "open", 1), ("F", "csv-quoting", "open", 1))
+        found = self.found("quality:")
+        self.assertEqual(len(found), 1, found)
+        self.assertIn("(1-2)", found[0])
+
+    def test_inserted_milestone_takes_the_number_but_not_the_match(self):
+        # Another branch inserts "Milestone 2: Hotfixes" (Quality done) and renumbers Export to 3.
+        self.register(("F", "invoice-rounding", "open", 1))
+        self.commit("register")
+        git(self.root, "checkout", "-qb", "hotfixes")
+        text = REG_ROADMAP.format(extra_top="", decisions="", extra_end="").replace(
+            "## Milestone 2: Export", "## Milestone 2: Hotfixes\n- [x] Phase 7 — Login fix @type:backend\n"
+            "- [x] Phase 8: Quality: login @type:refactor\n\n## Milestone 3: Export")
+        (self.root / "ROADMAP.md").write_text(text)
+        self.commit("insert hotfix milestone")
+        git(self.root, "checkout", "-q", "main")
+        self.assertEqual(len(self.found("quality:", main="main")), 1)
+
+    def test_entry_reopened_after_the_closing_is_reported(self):
+        self.register(("F", "invoice-rounding", "fixed: abc1234", 1))
+        self.roadmap(extra_top=self.QDONE)
+        self.commit("phase 4: close")
+        self.register(("F", "invoice-rounding", "open", 1))  # the fix did not hold
+        found = self.found("quality:")
+        self.assertEqual(len(found), 1, found)
+        self.assertIn("(1-1)", found[0])
+
+    def test_no_hint_for_an_archived_milestone(self):
+        self.register(("F", "invoice-rounding", "open", 1))
+        self.commit("register")
+        git(self.root, "checkout", "-qb", "old")
+        (self.root / "ROADMAP.md").write_text(REG_ROADMAP.format(extra_top="", decisions="", extra_end="").split(
+            "## Milestone 2")[0].replace("@type:backend", "@type:backend\n- [x] Phase 0: Quality: x"))
+        self.commit("old branch")
+        git(self.root, "checkout", "-q", "main")
+        (self.root / "ROADMAP.md").write_text((self.root / "ROADMAP.md").read_text().replace(
+            "- [x] Phase 1 — Database @type:backend", "Archived: docs/roadmap-archive/milestone-1-base.md"))
+        found = self.found("quality:", main="main")
+        self.assertEqual(len(found), 1, found)
+        self.assertNotIn("matches no milestone", found[0])
+
+    # Second review of v4.53.2.
+    def test_milestone_inserted_here_does_not_take_mains_match(self):
+        self.register(("F", "invoice-rounding", "open", 1))
+        self.roadmap(extra_top="- [~] Phase 4: Quality: invoice-rounding @type:refactor @claim:main@2026-10-06\n")
+        self.commit("phase 4 running on main")
+        git(self.root, "checkout", "-qb", "hotfix")
+        (self.root / "ROADMAP.md").write_text((self.root / "ROADMAP.md").read_text().replace(
+            "## Milestone 2: Export", "## Milestone 2: Hotfix\n- [ ] Phase 9 — Login fix @type:backend\n\n"
+            "## Milestone 3: Export"))
+        self.commit("insert hotfix milestone")
+        self.assertEqual(len(self.found("quality:", branch="hotfix", main="main")), 1)
+
+    def test_bare_number_headings_follow_the_phases(self):
+        self.register(("F", "invoice-rounding", "open", 1))
+        (self.root / "ROADMAP.md").write_text((self.root / "ROADMAP.md").read_text().replace(
+            "## Milestone 2: Export", "## Milestone 2"))
+        self.commit("bare headings")
+        git(self.root, "checkout", "-qb", "renumber")
+        (self.root / "ROADMAP.md").write_text((self.root / "ROADMAP.md").read_text().replace(
+            "## Milestone 2\n", "## Milestone 2\n- [x] Phase 7 — Login fix @type:backend\n"
+            "- [x] Phase 8: Quality: login @type:refactor\n\n## Milestone 3\n"))
+        self.commit("insert a milestone 2")
+        git(self.root, "checkout", "-q", "main")
+        self.assertEqual(len(self.found("quality:", main="main")), 1)
+
+    def test_a_stale_running_view_does_not_beat_a_done_one(self):
+        self.register(("F", "invoice-rounding", "open", 1))
+        self.commit("register")
+        git(self.root, "checkout", "-qb", "phase-4-quality")
+        self.roadmap(extra_top="- [~] Phase 4: Quality: invoice-rounding @type:refactor @claim:phase-4-quality@2026-10-06\n")
+        self.commit("roadmap: claim Phase 4")
+        git(self.root, "checkout", "-q", "main")
+        self.roadmap(extra_top=self.QDONE)
+        self.commit("Phase 4 (#12)")
+        self.register(("F", "invoice-rounding", "open", 1), ("F", "csv-quoting", "open", 1))
+        found = self.found("quality:", main="main")
+        self.assertEqual(len(found), 1, found)
+        self.assertIn("(1-2)", found[0])
+
+    def test_true_merge_after_a_parallel_landing_with_the_branch_gone(self):
+        self.register(("F", "invoice-rounding", "open", 1))
+        self.commit("register")
+        git(self.root, "checkout", "-qb", "phase-4-quality")
+        self.roadmap(extra_top=self.QDONE)
+        self.commit("phase 4: close")
+        git(self.root, "checkout", "-q", "main")
+        self.register(("F", "invoice-rounding", "open", 1), ("F", "csv-quoting", "open", 1))
+        self.commit("phase 3 lands: a P1")
+        git(self.root, "merge", "-q", "--no-ff", "--no-edit", "phase-4-quality")
+        git(self.root, "branch", "-qD", "phase-4-quality")
+        found = self.found("quality:", main="main")
+        self.assertEqual(len(found), 1, found)
+        self.assertIn("(1-2)", found[0])
+
+    def test_closing_found_by_bisection_far_back(self):
+        # gallop probes 1, 3, 7 (done, done, not): only the bisection between 3 and 7 finds the closing at 5;
+        # stopping at 3 would take the register of a commit that already holds 1-2
+        self.register(("F", "invoice-rounding", "open", 1))
+        self.commit("register")
+        self.roadmap(extra_top=self.QDONE)
+        self.commit("phase 4: close")
+        self.register(("F", "invoice-rounding", "open", 1), ("F", "csv-quoting", "open", 1))
+        self.commit("phase 5: gate adds a P1")
+        for i in range(4):
+            (self.root / f"f{i}.txt").write_text(str(i))
+            self.commit(f"later {i}")
+        found = self.found("quality:")
+        self.assertEqual(len(found), 1, found)
+        self.assertIn("(1-2)", found[0])
+
+    def test_milestone_numbers(self):
+        k = {("2", "pdf export")}
+        same = sc.same_milestone
+        self.assertTrue(same(("Milestone 2: Export", set()), ("M2 — Export and reports", set())))
+        self.assertTrue(same(("v1.2 Export", set()), ("v1.2: Exports", set())))
+        self.assertTrue(same(("2. Export", set()), ("Meilenstein 2: Export", set())))
+        self.assertFalse(same(("v1.2 Export", set()), ("v1.3 Export", k)))
+        self.assertFalse(same(("Milestone 2: Export", set()), ("Milestone 3: Export", k)))
+        self.assertTrue(same(("Milestone 2: Export", k), ("Milestone 3: Export", k)))  # renumbered, same phases
+        # a year is no milestone number: the shared phase decides
+        self.assertFalse(same(("2026 Q1 goals", set()), ("2026 Q2 goals", set())))
+        self.assertIsNone(sc.milestone_no("2-factor auth"))
+        self.assertEqual(sc.milestone_no("2 — Export"), "2")
+        for heading in ("2.5 Export", "2.1 Hotfix", "1.1 Polish"):
+            self.assertIsNone(sc.milestone_no(heading), heading)
+        self.assertTrue(same(("2026 Q1 goals", k), ("Q1 goals", k)))
+
     def test_complete_roadmap_is_silent(self):
         self.register(("F", "invoice-rounding", "open", 1), ("W", "k", "open", 3))
         (self.root / "ROADMAP.md").write_text(REG_ROADMAP.format(extra_top="", decisions="", extra_end="")
