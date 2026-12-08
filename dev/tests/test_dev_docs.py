@@ -1025,7 +1025,8 @@ class DevDocsTests(unittest.TestCase):
         # D2 one quality phase per milestone plus a cause phase once a cause shows up three times, milestones
         # with a goal, a definition of done and about six phases; no rework milestones.
         skill = " ".join(text("SKILL.md").split())
-        for needle in ("**P1 first:** the register has `[open]` P1 entries", "`/dev next <N>`: N still runs",
+        for needle in ("**P1 first:** `state-check.py check` reports `quality:`", "before `/dev next <N>`'s N too",
+                       "no such finding → N runs",
                        "`Cause:` is architectural", "Register entries `planned: phase <N>` → `set` each `fixed: <sha>`",
                        "`, P1 open: <n>`", "Register: P1 <n> open", "goals (`Goal:`, `Done when:`)"):
             self.assertIn(needle, skill)
@@ -1042,6 +1043,23 @@ class DevDocsTests(unittest.TestCase):
             self.assertIn(needle, cmd)
         self.assertIn("`Done when:` (checkable", text("roadmap-creation.md"))
         self.assertIn("a `Cause:` phase's entries (`quality-register.py list --key <key>`)", " ".join(text("befragung.md").split()))
+
+    def test_register_findings_come_before_features(self):
+        # v4.49.0 RED (owner 2026-12-08, "Qualitätsphase erzwingen"): the rule "P1 first" existed as prose only; in
+        # 11 of 12 projects no open P1 entry was planned into a phase and cause-rule keys waited weeks for a cause
+        # phase. Now state-check.py reports it, and /dev next and the lead act on that finding.
+        nxt = " ".join(text("next.md").split())
+        for needle in ("`quality:`, `cause:` → before any feature phase (`/dev next <N>`: before N, then N)",
+                       "or move the existing one as the milestone's next `[ ]` phase",
+                       "A feature first only with the owner's verbatim approval",
+                       '- Decisions: feature first: "<owner\'s words>" <YYYY-MM-DD>`'):
+            self.assertIn(needle, nxt)
+        lead = " ".join(text("openbot-lead.md").split())
+        self.assertIn("`state-check.py check` reports `quality:`/`cause:` → one task first", lead)
+        self.assertIn("the others only once the check no longer reports it", lead)
+        cmd = " ".join(text("commands.md").split())
+        self.assertIn("`state-check.py check` reports `quality:` while P1 entries are open and no phase plans them", cmd)
+        self.assertIn("(`check`: `cause:`)", cmd)
 
     def test_owner_questions_wait_for_the_quality_phase(self):
         # Owner 2026-12-05: questions come "in the quality phase". Before, a Q lived only in one gate summary's
