@@ -1149,7 +1149,7 @@ class DevDocsTests(unittest.TestCase):
         # Owner 2026-12-08: a weak test triggers a fix round at once, never a register note (67 of 73
         # test-weakness entries stayed open). The register refuses them (quality-register.py add).
         gate, slim = " ".join(text("gate.md").split()), " ".join(text("gate-slim.md").split())
-        self.assertIn("`W-test` a test gap in a file the phase did not change", gate)
+        self.assertIn("`W-test` a test gap outside the phase's own tests", gate)
         self.assertIn("**So is a weak test in a file the phase diff changes** (cannot fail, green on the phase base, "
                       "too loose, a mock or copy instead of the real path, a guard that misses cases — a guard test globs its "
                       "files and reports a planted `self-test` violation): it joins this gate's fix dispatch; `add` refuses it.", gate)
