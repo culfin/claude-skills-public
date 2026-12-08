@@ -177,7 +177,7 @@ ARCHIVED = re.compile(rf"^##\s+(current position|aktuelle position|progress|fort
 GATE_HEAD = re.compile(r"^#{2,4}\s+Gate[- ]summary\b(.*?)\bPhase\s+(\d[\w.]*)(.*)$", re.I)
 # A milestone right after the phase number: `Phase 4 (M2)`, `(M 2)`, `(M5 ad-hoc)`, `(Milestone 3)`, `(Meilenstein 3)`.
 GATE_MILESTONE = re.compile(r"^\s*\(\s*(?:M|Milestone|Meilenstein)\s*(\d+(?:\.\d+)*)\b", re.I)
-RITE = re.compile(r"^[\s:—–-]*(Quality|Cause):\s*([a-z0-9, -]*)", re.I)
+RITE = re.compile(r"^[\s:—–*_-]*(Quality|Cause)[*_]*:[*_]*\s*([a-z0-9, -]*)", re.I)
 FEATURE_FIRST = re.compile(r'\bfeature first: (?:card )?"([^"]*\S[^"]*)" (\d{4}-\d{2}-\d{2})\b')
 
 
@@ -636,11 +636,12 @@ def register_module():
     return mod
 
 
-def rites(text, heading=None):
-    """[(phase id, state, kind, keys)] of the Quality/Cause phases in ROADMAP text, only under `heading` if given."""
+def rites(text, heading=None, span=None):
+    """[(phase id, state, kind, keys)] of the Quality/Cause phases in ROADMAP text, only under `heading` (or in
+    the milestone at line `span`) if given."""
     out = []
     for h, s, e, _ in milestones(text or ""):
-        if heading is not None and h != heading:
+        if heading is not None and h != heading or span is not None and (s, e) != span:
             continue
         for line in (text or "").splitlines()[s:e]:
             m = PHASE.match(line)
@@ -683,16 +684,16 @@ def register_findings(root, rtext, others):
     nid = PHASE.match(lines[nxt]).group(3) if nxt is not None else None
     out = []
     p1 = [str(x.get("id")) for x in entries if x.get("priority") == "P1" and x.get("status") == "open"]
-    mine = rites(rtext, heading)
+    mine = rites(rtext, span=(s, e))
     theirs = [r for t in others for r in rites(t, heading)]
     quality = [r for r in mine if r[2] == "Quality"]
     first = nxt is not None and RITE.match(PHASE.match(lines[nxt]).group(4) or "")
     if p1 and not (first and first.group(1).capitalize() == "Quality"):
-        running = [r for r in quality if r[1] != " "] + [r for r in theirs if r[2] == "Quality" and r[0] not in
-                                                          {q[0] for q in quality if q[1] == " "}]
+        running = [r for r in quality + [t for t in theirs if t[2] == "Quality"] if r[1] in "xX~!"]
         if not running:
             ids = ", ".join(p1[:5]) + (", …" if len(p1) > 5 else "")
-            where = (f"Phase {quality[0][0]} (Quality) is not next in {heading} — Phase {nid} is" if quality
+            ahead = [r[0] for r in quality if r[1] == " "]
+            where = (f"Phase {ahead[0]} (Quality) is not next in {heading} — Phase {nid} is" if ahead
                      else f"no Quality phase ahead of Phase {nid} in {heading}" if nid
                      else f"no Quality phase in {heading}")
             out.append(f"quality: {len(p1)} open P1 not planned ({ids}); {where} — make it the next phase and run it "

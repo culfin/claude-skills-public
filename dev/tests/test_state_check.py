@@ -1518,6 +1518,44 @@ class RegisterFindingTests(unittest.TestCase):
         self.roadmap()
         self.assertEqual(self.found("cause:", main="main"), [])
 
+    def test_only_a_running_or_done_quality_phase_counts(self):
+        # Review of v4.49.0: a skipped one, or one only added (`[ ]`) on another branch, silenced the finding.
+        self.register(("F", "invoice-rounding", "open", 1))
+        self.roadmap(extra_top="- [—] Phase 4: Quality: older @type:refactor\n")
+        self.assertEqual(len(self.found("quality:")), 1)
+        self.roadmap()
+        git(self.root, "checkout", "-qb", "phase-4-quality")
+        self.roadmap(extra_top="- [ ] Phase 4: Quality: invoice-rounding @type:refactor\n")
+        git(self.root, "commit", "-qam", "roadmap: add Phase 4")
+        git(self.root, "checkout", "-q", "main")
+        self.roadmap()
+        self.assertEqual(len(self.found("quality:", main="main")), 1)
+
+    def test_running_on_another_branch_beats_an_open_one_here(self):
+        self.register(("F", "invoice-rounding", "open", 1))
+        git(self.root, "checkout", "-qb", "phase-4-quality")
+        self.roadmap(extra_top="- [~] Phase 4: Quality: invoice-rounding @type:refactor @claim:phase-4-quality@2026-10-07\n")
+        git(self.root, "commit", "-qam", "roadmap: claim Phase 4")
+        git(self.root, "checkout", "-q", "main")
+        self.roadmap(extra_end="- [ ] Phase 4: Quality: invoice-rounding @type:refactor\n")
+        self.assertEqual(self.found("quality:", main="main"), [])
+
+    def test_bold_titles_are_read(self):
+        self.register(("F", "invoice-rounding", "open", 1), ("W", "k", "open", 3))
+        for top in ("- [ ] **Phase 4**: Quality: invoice-rounding @type:refactor\n",
+                    "- [ ] Phase 4 — **Quality:** invoice-rounding @type:refactor\n"):
+            self.roadmap(extra_top=top)
+            self.assertEqual(self.found("quality:"), [], top)
+        self.roadmap(extra_end="- [ ] Phase 5 — **Cause:** k @type:refactor\n")
+        self.assertEqual(self.found("cause:"), [])
+
+    def test_a_milestone_with_the_same_heading_does_not_count(self):
+        self.register(("F", "invoice-rounding", "open", 1))
+        (self.root / "ROADMAP.md").write_text(REG_ROADMAP.format(extra_top="", decisions="", extra_end="").replace(
+            "## Milestone 1: Base\n- [x] Phase 1 — Database @type:backend",
+            "## Milestone 2: Export\n- [x] Phase 1 — Database @type:backend\n- [x] Phase 0: Quality: x"))
+        self.assertEqual(len(self.found("quality:")), 1)
+
     def test_complete_roadmap_is_silent(self):
         self.register(("F", "invoice-rounding", "open", 1), ("W", "k", "open", 3))
         (self.root / "ROADMAP.md").write_text(REG_ROADMAP.format(extra_top="", decisions="", extra_end="")
