@@ -182,7 +182,8 @@ substitute counts (same analyzer file in another subagent, or an equivalent tool
   guard; `W` maintainability (`W-test` a test gap in a file the phase did not change); `S` style; `FP` a misreading or against a decision,
   ADR or the threat model; `Q` for the owner. **`F` in a changed file or against a criterion is critical.**
   **So is a weak test in a file the phase diff changes** (cannot fail, green on the phase base, too loose,
-  a mock or copy instead of the real path, a guard that misses cases): this round fixes it; `add` refuses it.
+  a mock or copy instead of the real path, a guard that misses cases — a guard test globs its files and reports a
+  planted `self-test` violation): this round fixes it; `add` refuses it.
   FP → `Not findings:` with reason and reference; Q → `add --class Q --priority <P1–P3>` as
   below (the next Quality phase asks it, no halt now) and `Questions:`.
   The rest, one entry per cause however small: `python3 "$DEV_DIR/scripts/quality-register.py" add --class

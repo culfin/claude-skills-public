@@ -1151,8 +1151,8 @@ class DevDocsTests(unittest.TestCase):
         gate, slim = " ".join(text("gate.md").split()), " ".join(text("gate-slim.md").split())
         self.assertIn("`W-test` a test gap in a file the phase did not change", gate)
         self.assertIn("**So is a weak test in a file the phase diff changes** (cannot fail, green on the phase base, "
-                      "too loose, a mock or copy instead of the real path, a guard that misses cases): this round "
-                      "fixes it; `add` refuses it.", gate)
+                      "too loose, a mock or copy instead of the real path, a guard that misses cases — a guard test globs its "
+                      "files and reports a planted `self-test` violation): this round fixes it; `add` refuses it.", gate)
         self.assertIn("on unchanged lines, and so is a weak test there (`gate.md` Step B): it goes into the next fix round", slim)
         # A guard test without its planted violation is fixed, never undone or allowed away.
         self.assertIn("undo it (`guard-…`: add the self-test or glob instead)", gate)
