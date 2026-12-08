@@ -329,10 +329,77 @@ class EvidenceTests(unittest.TestCase):
         items = ["tech-stack review" if i.startswith("tech-stack review") else i for i in items]
         self.assertEqual(sorted(set(items)), sorted(set(ce.REVIEW_ITEMS) - set(ce.LEGACY) - set(ce.SLIM_REVIEW)))
 
+    CI_YML = ("name: CI\non:\n  pull_request:\n  push:\n    branches: [main]\njobs:\n  test:\n    runs-on: x\n"
+              "    steps: [{run: pnpm test}]\n  build:\n    name: Production build\n    runs-on: x\n")
+
+    def workflow(self, text=None, name="ci.yml"):
+        (self.root / ".github" / "workflows").mkdir(parents=True, exist_ok=True)
+        (self.root / ".github" / "workflows" / name).write_text(text or self.CI_YML)
+
     def test_full_run_in_ci_is_valid_test_evidence(self):
+        # Owner 2026-12-08 (card "Mac mini entlasten"): full suites and builds run in the PR's CI, locally only
+        # what the diff reaches; the evidence names the CI job, the merge waits for it green.
+        self.workflow()
+        i = self.sid()
+        self.state([f"- [x] Typecheck + lint + tests — 37 passed; full: CI test @{i}",
+                    f"- [x] Production Build — full: CI Production build @{i}"])
+        self.assertEqual(self.run_check(), [])
+
+    def test_full_run_in_ci_of_an_old_gate_names_a_sha(self):
+        self.workflow()
         i = self.sid()
         self.state([f"- [x] Typecheck + lint + tests — 37 passed; full: CI 1a2b3c4 @{i}"])
         self.assertEqual(self.run_check(), [])
+
+    def test_full_run_in_ci_needs_a_workflow(self):
+        i = self.sid()
+        self.state([f"- [x] Typecheck + lint + tests — 37 passed; full: CI test @{i}"])
+        problems = self.run_check()
+        self.assertEqual(len(problems), 1, problems)
+        self.assertIn("no workflow", problems[0])
+        self.assertIn("heavy run", problems[0])
+
+    def test_full_run_in_ci_needs_a_job_that_exists(self):
+        self.workflow()
+        i = self.sid()
+        self.state([f"- [x] Typecheck + lint + tests — 37 passed; full: CI unit-tests @{i}"])
+        problems = self.run_check()
+        self.assertEqual(len(problems), 1, problems)
+        self.assertIn("unit-tests", problems[0])
+        self.assertIn("found: Production build, build, test", problems[0])  # names the jobs it found
+
+    def test_full_run_in_ci_needs_a_workflow_that_checks_the_branch(self):
+        # A workflow that runs only after the merge (push to main, a schedule) proves nothing before it.
+        self.workflow("on:\n  push:\n    branches: [main]\n  schedule: [{cron: '0 3 * * *'}]\njobs:\n  test:\n"
+                      "    runs-on: x\n")
+        i = self.sid()
+        self.state([f"- [x] Typecheck + lint + tests — 37 passed; full: CI test @{i}"])
+        problems = self.run_check()
+        self.assertEqual(len(problems), 1, problems)
+        self.assertIn("pull request", problems[0])
+
+    def test_push_without_branch_filter_checks_the_branch(self):
+        self.workflow("on: [push]\njobs:\n  test:\n    runs-on: x\n")
+        i = self.sid()
+        self.state([f"- [x] Typecheck + lint + tests — 37 passed; full: CI test @{i}"])
+        self.assertEqual(self.run_check(), [])
+
+    def test_no_related_tests_counts_only_with_a_ci_run(self):
+        self.workflow()
+        i = self.sid()
+        self.state([f"- [x] Typecheck + lint + tests — 0 errors; no related tests; full: CI test @{i}"])
+        self.assertEqual(self.run_check(), [])
+        self.state([f"- [x] Typecheck + lint + tests — 0 errors; no related tests @{i}"])
+        self.assertTrue(any("no test count" in p for p in self.run_check()))
+
+    def test_ci_evidence_rule_not_applied_to_older_gates(self):
+        i = self.sid()
+        self.state([f"- [x] Typecheck + lint + tests — 37 passed; full: CI 1a2b3c4 @{i}"])
+        try:
+            ce.AS_OF = "2026-12-01"
+            self.assertEqual(self.run_check(), [])
+        finally:
+            ce.AS_OF = None
 
     OLD = "0123456789ab"
 

@@ -39,7 +39,7 @@ If `$CHECK_SCOPE` is empty: AskUserQuestion — "No changes found since the last
 | A | Tech-Stack, Performance, Accessibility, UX, Polish reviews, Codex | Per the Step A table in `gate.md`, evaluated against `$CHECK_SCOPE` |
 | B | Fix + Fix review | Bundled fix of all critical findings, Fix review on the fix diff |
 | C | Similar-bugs scan | Only if Step B fixed a defect |
-| D | Typecheck + lint + tests, Production Build, E2E Tests | Full suite; tests and build in parallel |
+| D | Typecheck + lint + tests, Production Build, E2E Tests | `gate.md`, "Local or CI": full runs in CI, else locally in `heavy run` |
 | — | Check summary | Written to `docs/gates/check-<YYYY-MM-DD>-<branch slug>.md` (see below); skipped if no ROADMAP.md |
 | — | Evidence check | `check-evidence.py` needs a gate checklist; `/dev check` has none. Instead, every result line in the check summary carries its `@state` (from `check-evidence.py id`), and all must be current before the check commit (review results may keep the wave's state when a current Fix review covers the change since) |
 | — | Check-Commit | `chore: dev check [gate-pass]` |

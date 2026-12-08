@@ -45,6 +45,13 @@ Test items (COUNTED) must say how many tests ran: at least one `<N> passed` with
 suite when there are several (`unit 412 passed, e2e 18 passed`), or `no tests configured`. "All
 green" proves nothing when zero tests ran — a runner that finds no tests often exits 0.
 
+A full run left to CI (gate.md, "Local or CI") names its job: `17 passed; full: CI test`, `full: CI build`; a test
+item whose diff reaches no test may say `no related tests; full: CI <job>` instead of a count. The job must exist
+(id or `name:`) in a .github/workflows file that runs on a pull request or a push without a branch filter — else
+CI checks nothing before the merge and the full run belongs on the machine (machine.py heavy run). Older gates
+named a SHA there (`full: CI 1a2b3c4`): then only such a workflow must exist. Whether CI ends green is the
+merge's check (merge-when-green.py), not this one's (rule from 2026-12-09 for `--as-of`).
+
 After a bundled fix the gate reviews only the fix diff ("Fix review"). So when a checked Fix review
 carries the current @state, the review items in REVIEW_ITEMS (diff, spec, security, ...) may keep
 an older @state; tests, build, E2E, similar-bugs scan, the Fix review itself and their Codex
@@ -113,6 +120,10 @@ SKIP = re.compile(r"^skipped:\s*(.*)$", re.I)
 COUNTED = ("typecheck + lint + tests", "e2e tests")
 COUNT = re.compile(r"\b(\d+)\s+(?:tests?\s+)?passed\b", re.I)
 NO_TESTS = re.compile(r"\bno tests configured\b", re.I)
+# The full run is the PR's CI (gate.md, "Local or CI"): `full: CI <job>`; a test item whose diff reaches no test
+# may say `no related tests` instead of a count, but only beside such a CI job.
+CI_FULL = re.compile(r"\bfull: CI\s+([^;@]+?)\s*(?:;|$)")
+NO_RELATED = re.compile(r"\bno related tests\b", re.I)
 # Design detector and Motion review left the gate in v4.18.0; checklists written before still list them.
 LEGACY = ("design detector", "motion review")
 SKIPPABLE = LEGACY + ("taste pre-flight", "ux review", "polish review",
@@ -233,7 +244,7 @@ def is_slim(text, repair=False):
 # Rules added after a gate was written must not fail it later (a merge helper checks old gate commits with today's
 # checker). `check --as-of <YYYY-MM-DD>` (the evidence commit's date) skips every rule released after that date.
 RULE_SINCE = {"round criticals": "2026-11-28", "slim summary criticals line": "2026-11-28", "path line": "2026-11-30",
-              "base run": "2026-12-09"}
+              "base run": "2026-12-09", "ci job": "2026-12-09"}
 AS_OF = None
 
 
@@ -450,9 +461,12 @@ def check(root, state_file, before_commit=False, repair=False):
             problems.append(f"no evidence: {name} (write '— <decisive output>' after the item)")
         elif name.lower().startswith(COUNTED) and not NO_TESTS.search(evidence):
             counts = [int(n) for n in COUNT.findall(evidence)]
-            if not counts or min(counts) == 0:
+            related_none = NO_RELATED.search(evidence) and CI_FULL.search(evidence) and not counts
+            if not related_none and (not counts or min(counts) == 0):
                 problems.append(f"no test count: {name} (write '<N> passed' per suite, N > 0, "
                                 "or 'no tests configured')")
+        if evidence and rule_applies("ci job"):
+            problems += ci_problems(root, name, evidence)
         if not tag:
             problems.append(f"no @state: {name} (append '@{current}' when checked on this state)")
         elif not current.startswith(tag.group(1)[:ID_LEN]) and not tag.group(1).startswith(current):
@@ -468,6 +482,94 @@ def check(root, state_file, before_commit=False, repair=False):
                         f"rerun only the Fix review on the fix diff to @{current}, not these analyses")
     return (problems + base_run_problems(root, state_file, items, repair) + summary_problems(state_file)
             + register_problems(state_file))
+
+
+def _block(lines, key):
+    """Lines of the top-level YAML mapping `key:` (inline value, following indented lines), or None."""
+    for n, line in enumerate(lines):
+        m = re.match(rf"^[\"']?{key}[\"']?\s*:(.*)$", line)
+        if m:
+            body = []
+            for rest in lines[n + 1:]:
+                if rest.strip() and not rest.startswith((" ", "\t", "#")):
+                    break
+                body.append(rest)
+            return m.group(1).split("#")[0].strip(), body
+    return None
+
+
+def _children(body):
+    """(key, inline value, sub-lines) of the first indentation level of a block."""
+    rows = [l for l in body if l.strip() and not l.strip().startswith("#")]
+    if not rows:
+        return []
+    ind = len(rows[0]) - len(rows[0].lstrip())
+    out = []
+    for l in rows:
+        d = len(l) - len(l.lstrip())
+        m = re.match(r"^[\"']?([^:\"']+)[\"']?\s*:(.*)$", l.strip())
+        if d == ind and m:
+            out.append([m.group(1).strip(), m.group(2).split("#")[0].strip(), []])
+        elif d > ind and out:
+            out[-1][2].append(l)
+    return out
+
+
+def checks_branches(text):
+    """The workflow runs on a pull request or on a push to any branch (not only after the merge)."""
+    lines = text.splitlines()
+    on = _block(lines, "on") or _block(lines, "true")
+    if on is None:
+        return False
+    inline, body = on
+    if inline:
+        events = re.findall(r"[a-z_]+", inline)
+        return any(e.startswith("pull_request") or e == "push" for e in events)
+    for key, value, sub in _children(body):
+        if key.startswith("pull_request"):
+            return True
+        if key == "push":
+            filters = value + " " + " ".join(sub)
+            if not re.search(r"(?<![-\w])(branches|tags)\s*:", filters) or re.search(r"\bbranches-ignore\s*:", filters):
+                return True
+    return False
+
+
+def ci_jobs(text):
+    """Job ids and names (`name:` without a matrix suffix) of a workflow."""
+    jobs = _block(text.splitlines(), "jobs")
+    out = set()
+    for key, _value, sub in _children(jobs[1] if jobs else []):
+        out.add(key)
+        for k, v, _ in _children(sub):
+            if k == "name" and v:
+                out.add(re.sub(r"\s*\$\{\{.*$|\s*\(.*\)\s*$", "", v.strip("\"'")).strip())
+    return out
+
+
+def ci_problems(root, name, evidence):
+    """`full: CI <job>` (gate.md, "Local or CI"): a job of a workflow that checks the PR branch must exist."""
+    m = CI_FULL.search(evidence)
+    if not m:
+        return []
+    job = m.group(1).strip()
+    files = sorted(p for p in (Path(root) / ".github" / "workflows").glob("*")
+                   if p.suffix.lower() in (".yml", ".yaml") and p.is_file())
+    texts = [p.read_text(encoding="utf-8", errors="replace") for p in files]
+    branch = [t for t in texts if checks_branches(t)]
+    if not texts:
+        return [f"{name}: 'full: CI {job}' but no workflow under .github/workflows/ — run the full run locally in "
+                "machine.py heavy run and name its count (gate.md, \"Local or CI\")"]
+    if not branch:
+        return [f"{name}: 'full: CI {job}' but no workflow runs on a pull request or a branch push, so CI checks "
+                "nothing before the merge — run it locally in machine.py heavy run (gate.md, \"Local or CI\")"]
+    if re.fullmatch(r"[0-9a-f]{7,40}", job):  # older gates named the SHA
+        return []
+    jobs = set().union(*(ci_jobs(t) for t in branch))
+    if job.casefold() not in {j.casefold() for j in jobs}:
+        return [f"{name}: 'full: CI {job}' names no job of a workflow that checks the branch "
+                f"(found: {', '.join(sorted(jobs)) or 'none'}) — name the job that runs it"]
+    return []
 
 
 def register_problems(state_file):

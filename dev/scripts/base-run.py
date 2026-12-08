@@ -39,9 +39,9 @@ project's venv changes the working tree; pytest imports the venv's installed ext
 must be built in place under the base tree (src/ or root). Without --prepare, a package.json of the tests (or of
 --root) with a native build script (a `build…native`/`build…napi` name, or a `build…` script running napi/neon
 build, node-gyp, cargo build) or a "napi" field is named in a note; base-run never runs it by itself (any command,
-heavy, may write outside the tree). With --prepare
-or --install the run is heavy: hold machine.py's heavy lock (the caller's — base-run takes none, so it never
-releases or waits on the lock the caller holds for Step D).
+heavy, may write outside the tree). Every base run is
+heavy (with --prepare or --install all the more): start it as `machine.py heavy run <repo> --holder <branch> --
+python3 base-run.py …`; base-run takes no slot itself, so it never waits on or frees the caller's.
 
 Only new tests count: the changed (or renamed) test files first run as the base has them; a test whose
 name that run already reports is an existing test and is not judged (a note counts them).

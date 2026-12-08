@@ -12,6 +12,15 @@ project configures or its stack always has (`cargo check`/`clippy`/`test`, `go v
 Swift and .NET typecheck with the build. No build file (`scripts.build`, `Makefile`, `Cargo.toml`,
 `go.mod`, `Package.swift`, `.csproj`) → the item's evidence is "no build step".
 
+**Local or CI** (the machine is shared): a workflow that runs on the PR branch (`pull_request`, or `push`
+without a branch filter) and runs a check → that CI job is its full run. Locally only what the diff
+reaches: new and changed test files and the tests of changed modules (`vitest related --run <files>`,
+`jest --findRelatedTests <files>`, `pytest <files>`, `cargo test -p <crate>`), lint on the changed files,
+typecheck where cheap — never the whole suite, lint or build. Evidence `<n> passed; full: CI <job>` (no
+test reached: `no related tests; full: CI <job>`), the build `full: CI <job>`; the merge waits for it
+green. No such job → the full run locally, only as `python3 "$DEV_DIR/scripts/machine.py" heavy run <repo>
+--holder <branch> --wait-min 60 -- <command>` in the background (`runtime.md`).
+
 ---
 
 ## Tier
@@ -213,18 +222,17 @@ input, whole codebase. A confirmed twin goes back through Step B; complex ones: 
 
 ## Step D — Verify
 
-1. **Typecheck + lint + tests and Production Build in parallel** — two background commands
-   ("Project Commands per Stack"; their end wakes you; an OpenBot task: `runtime.md`); sequential only if both write the same output directory.
+1. **Typecheck + lint + tests and Production Build** per "Local or CI"; local full runs in parallel — two background commands
+   (their end wakes you; an OpenBot task: `runtime.md`); sequential only if both write the same output directory.
    Before `[gate-pass]` also run `python3 "$DEV_DIR/scripts/floor-guard.py" --base <phase base>` (`--root` as for the tier); its result
-   (`floor-guard: 0 critical` or the list) joins that evidence. Full runs that rules send to CI: affected suites locally, evidence `<n> passed; full: CI <sha>`; `[x]` waits for that SHA `green`, then names that run's counts and id (`ci.md`). A critical finding blocks: undo it (`guard-…`: add the self-test or glob instead),
+   (`floor-guard: 0 critical` or the list) joins that evidence. A critical finding blocks: undo it (`guard-…`: add the self-test or glob instead),
    or record it in `.floor-guard-allow` with the reason after the user's explicit approval. Notes
    (type or lint suppressions) never block; list them in the gate summary.
    **Base run:** `python3 "$DEV_DIR/scripts/base-run.py" --base <phase base>` runs the phase's new tests on
    the base's code (E2E: `ci-only`); its first line is the evidence. Tests that load a build output the checkout
    lacks (a native Node module) come out red there for that alone, which proves nothing: rerun with `--prepare
-   "<its build command>"` (built in the base tree; a `note:` may name it). With `--prepare` or `--install` it is a
-   heavy run, inside Step D's `heavy lock` (`runtime.md`; take it if not held, unlock only once suite, build and
-   base run have ended). A test green there cannot fail: critical, a fix
+   "<its build command>"` (built in the base tree; a `note:` may name it). It is a heavy run: always inside
+   `machine.py heavy run` (above). A test green there cannot fail: critical, a fix
    round — unless it pins behaviour the change must keep: `; guard <file::name>: <why>`. `error:` → rerun.
 2. **E2E Tests** after the build — small tier only if UI files or a user flow changed, large tier
    wherever the phase touches flows (`e2e-testing.md`).

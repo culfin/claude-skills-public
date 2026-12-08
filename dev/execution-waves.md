@@ -42,7 +42,7 @@ not the phase's stay untouched). Record the wave's BASE (`git rev-parse HEAD` on
   (polls ≤ 10 min; its end wakes you; no foreground `sleep`); exit 1 again →
   run the rest serially in the current tree. A serial task's BASE is HEAD before its
   dispatch (ledger line).
-- **In a worktree, implementers run unit tests only;** integration and E2E run once on the merged
+- **In a worktree, implementers run only the unit tests their change reaches;** integration and E2E run once on the merged
   state (gate Step D).
 - **Ladder before writing** (tell every implementer): the phase or repo already has it, then the
   standard library, a native platform feature, an existing dependency — only then the smallest code
@@ -74,7 +74,7 @@ behavior-changing task's report → `base-run.py --base <its BASE>`; a test gree
 
 **Merge after the wave,** once every task in it is reviewed clean or parked: bring the task branches into the
 phase branch one by one in plan order (`git merge --no-ff <task branch>`, or cherry-pick its commits)
-and run the unit tests after each merge; a task whose merge turns them red goes
+and run the merged task's tests after each merge; a task whose merge turns them red goes
 back into its fix loop. A conflict → `git merge --abort`, and run that task again serially on top of
 the merged state (same brief, same review loop). Then remove the task worktrees (`git worktree remove
 <path>`) and delete merged task branches with `git branch -d`; an unmerged

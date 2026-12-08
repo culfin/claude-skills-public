@@ -688,12 +688,43 @@ class DevDocsTests(unittest.TestCase):
             self.assertIn(needle, pre)
         self.assertIn("adds one only off `<main>`", text("runtime.md"))
 
-    def test_full_runs_sent_to_ci_wait_for_green(self):
-        # v4.11.0: gate records showed "full local run omitted, runs in CI" while the phase reached [x]
-        # and claimed "Skipped checks: none"; the gate now names this case and ties [x] to the CI SHA.
-        gate = text("gate.md")
-        self.assertIn("full: CI <sha>", gate)
-        self.assertIn("`[x]` waits for that SHA `green`", gate)
+    def test_full_runs_go_to_ci_targeted_runs_stay_local(self):
+        # Owner 2026-12-08, card "Mac mini entlasten" (answer "A und B"): full vitest/eslint/cargo runs of Step D ran
+        # locally in several projects at once (~480 % CPU) while the CI runners were idle. v4.11.0 sent full runs
+        # to CI only when "rules" said so, and then the item waited for the SHA green in an extra commit; the
+        # eval's baseline ran the whole suite locally 6/6 ("no project rule sends full runs to CI").
+        gate = " ".join(text("gate.md").split())
+        for needle in ("**Local or CI** (the machine is shared): a workflow that runs on the PR branch (`pull_request`, "
+                       "or `push` without a branch filter) and runs a check → that CI job is its full run.",
+                       "Locally only what the diff reaches: new and changed test files and the tests of changed modules",
+                       "never the whole suite, lint or build.", "Evidence `<n> passed; full: CI <job>`",
+                       "`no related tests; full: CI <job>`", "the merge waits for it green.",
+                       "No such job → the full run locally, only as `python3 \"$DEV_DIR/scripts/machine.py\" heavy run "
+                       "<repo> --holder <branch> --wait-min 60 -- <command>` in the background",
+                       "**Typecheck + lint + tests and Production Build** per \"Local or CI\""):
+            self.assertIn(needle, gate)
+        for gone in ("Full runs that rules send to CI", "waits for that SHA `green`"):
+            self.assertNotIn(gone, gate)
+        self.assertNotIn("An item awaiting it", text("ci.md"))
+        self.assertIn("`full: CI <job>` item (`gate.md`, \"Local or CI\") does not wait for it",
+                      " ".join(text("runtime.md").split()))
+        # Implementers ran the whole suite before each commit (the SDD implementer prompt says so).
+        self.assertIn("every implementer dispatch says: run only the tests your change reaches",
+                      " ".join(text("execution.md").split()))
+        self.assertIn("implementers run only the unit tests their change reaches", text("execution-waves.md"))
+        self.assertIn("the tests the change reaches (`gate.md`, \"Local or CI\")", " ".join(text("lean.md").split()))
+        self.assertIn("`gate.md`, \"Local or CI\": full runs in CI, else locally in `heavy run`", text("dev-check.md"))
+        self.assertIn("the full suite per `gate.md`, \"Local or CI\"", text("e2e-testing.md"))
+
+    def test_heavy_runs_go_through_the_brake(self):
+        # Same card: at most 2 heavy runs per machine, none while the load is high; exit 5 is never a licence to
+        # run unbraked (baseline: "the load average doesn't gate anything", started at load 31).
+        rt = " ".join(text("runtime.md").split())
+        for needle in ("A heavy run (a full suite, lint or E2E run, a release or container build, a base run) only as "
+                       "`heavy run <repo> --holder <branch> --wait-min 60 -- <command>` in the background",
+                       "it waits while the machine runs 2 (one per project) or its 1-minute load is above 2.5 × cores",
+                       "Exit 5 = not started: never run it unbraked"):
+            self.assertIn(needle, rt)
 
     def test_codex_host_gets_a_claude_second_opinion(self):
         gate = text("gate.md")
@@ -966,7 +997,8 @@ class DevDocsTests(unittest.TestCase):
             for gone in ("team skill", "docs/team.md", "orchestrator's registry"):
                 self.assertNotIn(gone, body, str(p.relative_to(DEV)))
         rt = " ".join(text("runtime.md").split())
-        for needle in ("scripts/machine.py\" port take", "heavy lock <repo>", "heavy unlock", "in the background",
+        for needle in ("scripts/machine.py\" port take", "heavy run <repo> --holder <branch> --wait-min 60 --",
+                       "`heavy lock`/`heavy unlock` hold a slot across commands", "in the background",
                        "an approval counts only as the owner's verbatim words with their date"):
             self.assertIn(needle, rt)
         lead = " ".join(text("openbot-lead.md").split())
@@ -1133,7 +1165,7 @@ class DevDocsTests(unittest.TestCase):
         cmd = flat("commands.md")
         self.assertIn("**Criteria** (4a): one per entry of `quality-register.py list --planned <N>`", cmd)
         self.assertIn("not the `Decisions:` line or a brief", cmd)
-        self.assertIn("`machine.py` commands: `port take`, `port free`, `heavy lock`, `heavy unlock`, "
+        self.assertIn("`machine.py` commands: `port take`, `port free`, `heavy run`, `heavy lock`, `heavy unlock`, "
                       "`heavy status`, `status`", flat("runtime.md"))
         e2e = flat("e2e-testing.md")
         self.assertIn("**Locators** (the deploy E2E is the last gate): role and accessible name first", e2e)
@@ -1179,8 +1211,8 @@ class DevDocsTests(unittest.TestCase):
         gate = " ".join(text("gate.md").split())
         self.assertIn("lacks (a native Node module) come out red there for that alone, which proves nothing: rerun "
                       "with `--prepare \"<its build command>\"` (built in the base tree", gate)
-        self.assertIn("With `--prepare` or `--install` it is a heavy run, inside Step D's `heavy lock` (`runtime.md`; "
-                      "take it if not held, unlock only once suite, build and base run have ended)", gate)
+        # 2026-12-08 (card "Mac mini entlasten"): every base run is heavy and goes through the brake.
+        self.assertIn("It is a heavy run: always inside `machine.py heavy run` (above).", gate)
 
     def test_ci_watch_skipped_is_not_red(self):
         # 2026-12-08: a workflow whose only job is skipped on purpose was reported red.
