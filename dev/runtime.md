@@ -48,7 +48,8 @@ its first 30 characters). `Phase 7: Export für Prüfberichte und Lieferscheine`
   background, `timeout` above its limit, the turn ends with `WAIT <what>, ~<min> min`. Never a `sleep` or
   polling loop or `openbot.await_event` in a task.
 - **CI after the push** is the merger's wait: `DONE` right after the push, with `CI <sha> pending`; a
-  `full: CI <job>` item (`gate.md`, "Local or CI") does not wait for it.
+  `full: CI <job>` item (`gate.md`, "Local or CI") does not wait for it. That item names a job the PR's CI
+  runs, never `pending`; a suite it does not run (E2E only after the merge) is a local heavy run (below).
 - **Subagent worktrees:** `isolation: "worktree"` fails in a task (its directory is not the repo): `git -C
   <phase worktree> worktree add <path beside it> -b <task branch> <base>` (Spec checker: `--detach <sha>`),
   dispatch without `isolation`, naming that absolute path; remove it afterwards.

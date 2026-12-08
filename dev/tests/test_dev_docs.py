@@ -702,8 +702,9 @@ class DevDocsTests(unittest.TestCase):
                        "Locally only what the diff reaches: new and changed test files and the tests of changed modules",
                        "never the whole suite, lint or build.", "Evidence `<n> passed; full: CI <job>`",
                        "`no related tests; full: CI <job>`",
-                       "No such job → the full run locally, only as `python3 \"$DEV_DIR/scripts/machine.py\" heavy run "
-                       "<repo> --holder <branch> --wait-min 60 -- <command>` in the background",
+                       "No such job (the PR's CI skips that suite, e.g. E2E only after the merge) → its full run locally, "
+                       "its count the evidence, never `full: CI`, only as `python3 \"$DEV_DIR/scripts/machine.py\" heavy "
+                       "run <repo> --holder <branch> --wait-min 60 -- <command>` in the background",
                        "**Typecheck + lint + tests and Production Build** per \"Local or CI\""):
             self.assertIn(needle, gate)
         # Review 2026-12-08: E2E needs a build the rule forbade locally; the count rule did not name its exception;
@@ -717,6 +718,12 @@ class DevDocsTests(unittest.TestCase):
         self.assertNotIn("An item awaiting it", text("ci.md"))
         self.assertIn("`full: CI <job>` item (`gate.md`, \"Local or CI\") does not wait for it",
                       " ".join(text("runtime.md").split()))
+        # v4.53.3: a project's phase wrote `full: CI pending` for an E2E suite its PR workflow never runs (E2E only in
+        # the deploy chain after the merge); the `CI <sha> pending` report line sits right beside the rule.
+        self.assertIn("That item names a job the PR's CI runs, never `pending`; a suite it does not run (E2E only "
+                      "after the merge) is a local heavy run (below).", " ".join(text("runtime.md").split()))
+        self.assertIn("A suite no PR workflow runs (e.g. E2E only after the merge) is not left to it: the gate runs it "
+                      "locally (`gate.md`, \"Local or CI\").", " ".join(text("ci.md").split()))
         # Implementers ran the whole suite before each commit (the SDD implementer prompt says so).
         self.assertIn("every implementer dispatch says: run only the tests your change reaches",
                       " ".join(text("execution.md").split()))

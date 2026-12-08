@@ -2,7 +2,8 @@
 
 ## CI in background
 
-If `.github/workflows/` exists, CI checks the gate commit while `/dev` goes on:
+If `.github/workflows/` exists, CI checks the gate commit while `/dev` goes on. A suite no PR workflow runs
+(e.g. E2E only after the merge) is not left to it: the gate runs it locally (`gate.md`, "Local or CI").
 
 1. **CI must see the commit** through the route the project already allows (push of the phase
    branch, PR update, workflow dispatch). No authorized route → halt once per run, name the blocker,

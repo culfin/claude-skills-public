@@ -18,7 +18,8 @@ reaches: new and changed test files and the tests of changed modules (`vitest re
 `jest --findRelatedTests <files>`, `pytest <files>`, `cargo test -p <crate>`), lint on the changed files,
 typecheck where cheap — never the whole suite, lint or build. Evidence `<n> passed; full: CI <job>` (no
 test reached: `no related tests; full: CI <job>`), the build `full: CI <job>`; the merge waits for it
-green, required check or not. No such job → the full run locally, only as `python3 "$DEV_DIR/scripts/machine.py" heavy run <repo>
+green, required check or not. No such job (the PR's CI skips that suite, e.g. E2E only after the merge) → its
+full run locally, its count the evidence, never `full: CI`, only as `python3 "$DEV_DIR/scripts/machine.py" heavy run <repo>
 --holder <branch> --wait-min 60 -- <command>` in the background (`runtime.md`).
 
 ---
