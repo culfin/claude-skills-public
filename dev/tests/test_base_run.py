@@ -26,6 +26,25 @@ FAKE_VITEST = textwrap.dedent("""\
         time.sleep(int(os.environ["FAKE_SLEEP"]))
     out = next(a.split("=", 1)[1] for a in args if a.startswith("--outputFile="))
     files = [a for a in args[1:] if not a.startswith("--")]
+    # Config: --config=<file>, else vitest.config.ts if present. "include: nativeTests" keeps only the files
+    # tests/native-scope.ts lists, "exclude: nativeTests" drops them, "include: []" keeps none; a file that says
+    # needsNative fails to load unless its config says "native: true".
+    cfg = next((a.split("=", 1)[1] for a in args if a.startswith("--config=")), None)
+    if cfg is None and os.path.exists("vitest.config.ts"):
+        cfg = "vitest.config.ts"
+    cfg_text = ""
+    if cfg:
+        if not os.path.exists(cfg):
+            sys.stderr.write("Error: Cannot find config " + cfg + "\\n")
+            sys.exit(1)
+        cfg_text = open(cfg).read()
+    scope = re.findall(r"'([^']+)'", open("tests/native-scope.ts").read()) if os.path.exists("tests/native-scope.ts") else []
+    if "include: nativeTests" in cfg_text:
+        files = [f for f in files if f in scope]
+    elif "exclude: nativeTests" in cfg_text:
+        files = [f for f in files if f not in scope]
+    elif "include: []" in cfg_text:
+        files = []
     results = []
     for f in files:
         path = os.path.abspath(f)
@@ -33,6 +52,10 @@ FAKE_VITEST = textwrap.dedent("""\
         if "feature" in text and not os.path.exists("src/feature.ts"):
             results.append({{"name": path, "status": "failed", "assertionResults": [],
                             "message": "Failed to load url ../src/feature (resolved id: ../src/feature)"}})
+            continue
+        if "needsNative" in text and "native: true" not in cfg_text:
+            results.append({{"name": path, "status": "failed", "assertionResults": [],
+                            "message": "Error: native binding not loaded"}})
             continue
         cases = []
         for title in re.findall(r"it\\('([^']+)'", text):
@@ -232,6 +255,124 @@ class BaseRunTests(unittest.TestCase):
         self.assertIn("; error: vitest did not run src/a.test.ts", out[0])
         self.assertNotIn("a.test.ts::keeps a", out[0])
 
+    def two_config_project(self, native_config_on_base=True, native_name="vitest.native.config.ts", pre="",
+                           broad=False):
+        """A package with two vitest configs: vitest.config.ts runs everything but the files tests/native-scope.ts
+        lists, vitest.native.config.ts runs only those (with the native module loaded)."""
+        self.put(pre + "package.json", json.dumps({"devDependencies": {"vitest": "^4.0.0"}}))
+        self.put(pre + "node_modules/.bin/vitest", FAKE_VITEST.format(python=sys.executable), mode=True)
+        self.put(pre + ".gitignore", "node_modules\n")
+        self.put(pre + "src/a.ts", "export const a = 1\n")
+        self.put(pre + "tests/old.test.ts", "it('old', () => {})\n")
+        default = ("import { nativeTests } from './tests/native-scope'\n"
+                   "export default { test: { exclude: nativeTests } }\n")
+        native = ("import { nativeTests } from './tests/native-scope'\n"
+                  "export default { test: { include: nativeTests, native: true } }\n")
+        if native_config_on_base:
+            self.put(pre + "tests/native-scope.ts", "export const nativeTests = ['tests/native/old.test.ts']\n")
+            self.put(pre + "tests/native/old.test.ts", "// needsNative\nit('old native', () => {})\n")
+            self.put(pre + "vitest.config.ts", default)
+            self.put(pre + native_name, native)
+        else:
+            self.put(pre + "vitest.config.ts", "export default { test: {} }\n")
+        if broad:  # a config whose include takes every file, named before the native one
+            self.put(pre + "vitest.base.config.ts", "export default { test: {} }\n")
+        base = self.commit()
+        # The phase: a feature, native tests for it (one cannot fail), a plain test; the scope lists the new ones.
+        self.put(pre + "src/feature.ts", "export const feature = () => 2\n")
+        self.put(pre + "tests/native/feature.test.ts", "// needsNative\nimport { feature } from '../../src/feature'\n"
+                                                 "it('returns 2', () => {})\n")
+        self.put(pre + "tests/native/weak.test.ts", "// needsNative\nit('still adds', () => {})\n")
+        self.put(pre + "tests/plain.test.ts", "it('fails on purpose', () => {})\n")
+        self.put(pre + "tests/native-scope.ts", "export const nativeTests = ['tests/native/old.test.ts', "
+                                          "'tests/native/feature.test.ts', 'tests/native/weak.test.ts']\n")
+        if not native_config_on_base:
+            self.put(pre + "vitest.config.ts", default)
+            self.put(pre + "vitest.native.config.ts", native)
+        return base
+
+    def test_second_vitest_config_runs_what_the_default_skips(self):
+        base = self.two_config_project()
+        status = git(self.root, "status", "--porcelain")
+        code, out, err = self.run_script(base)
+        self.assertEqual(code, 1, (out, err))
+        self.assertEqual(out[0], "base-run: 3 new, 2 red (1 assertion, 1 missing, 0 error), 1 green-on-base "
+                                 "[tests/native/weak.test.ts::still adds]", out)
+        self.assertIn("red (missing): tests/native/feature.test.ts::(file) — Failed to load url ../src/feature "
+                      "(resolved id: ../src/feature)", out)
+        self.assertFalse([l for l in out if l.startswith("error:")], out)
+        self.assertEqual(git(self.root, "status", "--porcelain"), status)
+
+    def test_vitest_config_the_phase_adds_comes_from_the_working_tree(self):
+        base = self.two_config_project(native_config_on_base=False)
+        code, out, err = self.run_script(base)
+        self.assertEqual(code, 1, (out, err))
+        self.assertEqual(out[0], "base-run: 3 new, 2 red (1 assertion, 1 missing, 0 error), 1 green-on-base "
+                                 "[tests/native/weak.test.ts::still adds]", out)
+        self.assertIn("note: vitest config from the working tree (added or changed by the phase): "
+                      "vitest.config.ts, vitest.native.config.ts", out)
+
+    def test_file_no_vitest_config_runs_is_still_an_error(self):
+        base = self.two_config_project()
+        self.put("vitest.native.config.ts", "export default { test: { include: [] } }\n")
+        code, out, _ = self.run_script(base)
+        self.assertEqual(code, 1)
+        self.assertIn("; error: vitest did not run tests/native/feature.test.ts, tests/native/weak.test.ts "
+                      "(configs tried: vitest.config.ts, vitest.native.config.ts", out[0])
+        self.assertNotIn("weak.test.ts::still adds]", out[0])
+
+    def test_hand_config_for_an_unusual_name(self):
+        # A config name the search does not know: --config names it (relative to --root).
+        base = self.two_config_project(native_name="native-tests.vitest.ts")
+        code, out, err = self.run_script(base)
+        self.assertIn("; error: vitest did not run tests/native/feature.test.ts", out[0])
+        code, out, err = self.run_script(base, "--config", "native-tests.vitest.ts")
+        self.assertEqual(code, 1, (out, err))
+        self.assertEqual(out[0], "base-run: 3 new, 2 red (1 assertion, 1 missing, 0 error), 1 green-on-base "
+                                 "[tests/native/weak.test.ts::still adds]", out)
+
+    def test_two_further_configs_claiming_a_file_is_an_error(self):
+        # Review: the first further config by name must not decide; a broad vitest.base.config.ts also takes the
+        # native files (without the native module) and would make a test that cannot fail red.
+        base = self.two_config_project(broad=True)
+        code, out, _ = self.run_script(base)
+        self.assertEqual(code, 1)
+        self.assertIn("; error: vitest: more than one config runs tests/native/feature.test.ts, "
+                      "tests/native/weak.test.ts (vitest.base.config.ts, vitest.native.config.ts); name the right one "
+                      "with --config", out[0])
+        self.assertFalse([l for l in out if l.startswith("red (")], out)
+        # --config: only the configs named are tried, no search.
+        code, out, err = self.run_script(base, "--config", "vitest.native.config.ts")
+        self.assertEqual(code, 1, (out, err))
+        self.assertEqual(out[0], "base-run: 3 new, 2 red (1 assertion, 1 missing, 0 error), 1 green-on-base "
+                                 "[tests/native/weak.test.ts::still adds]", out)
+
+    def test_hand_config_paths(self):
+        base = self.two_config_project(native_name="native-tests.vitest.ts")
+        # An absolute path inside --root works like the relative one.
+        code, out, err = self.run_script(base, "--config", str(self.root / "native-tests.vitest.ts"))
+        self.assertEqual(code, 1, (out, err))
+        self.assertEqual(out[0], "base-run: 3 new, 2 red (1 assertion, 1 missing, 0 error), 1 green-on-base "
+                                 "[tests/native/weak.test.ts::still adds]", out)
+        # Outside --root: a usage error.
+        outside = self.root.parent / "elsewhere.vitest.ts"
+        outside.write_text("export default {}\n")
+        code, out, err = self.run_script(base, "--config", str(outside))
+        self.assertEqual((code, out), (2, []))
+        self.assertIn("base-run: --config", err)
+        # Missing in the working tree: named in a note and not used (also not the base's copy).
+        (self.root / "native-tests.vitest.ts").unlink()
+        code, out, _ = self.run_script(base, "--config", "native-tests.vitest.ts")
+        self.assertIn("note: --config native-tests.vitest.ts does not exist in the working tree; ignored", out)
+        self.assertIn("; error: vitest did not run tests/native/feature.test.ts", out[0])
+
+    def test_hand_config_outside_the_package_is_named(self):
+        base = self.two_config_project(native_name="native-tests.vitest.ts", pre="web/")
+        self.put("tools/native.vitest.ts", "export default {}\n")
+        code, out, _ = self.run_script(base, "--config", "tools/native.vitest.ts")
+        self.assertIn("note: --config tools/native.vitest.ts lies outside the package of the tests it was for (web); "
+                      "not used", out)
+
     def test_sigterm_cleans_up(self):
         base = self.vitest_project()
         e = dict(os.environ, PATH=f"{self.bin}{os.pathsep}{os.environ['PATH']}", FAKE_SLEEP="60")
@@ -271,6 +412,22 @@ class BaseRunTests(unittest.TestCase):
         self.assertEqual(br.classify("TypeError: f() got an unexpected keyword argument 'b'"), "missing")
         self.put("package.json", json.dumps({"devDependencies": {"jest": "^30.0.0"}}))
         self.assertTrue(br.is_test_file(self.root, "src/__tests__/helpers.ts"))  # jest runs every file there
+
+    def test_vitest_config_names(self):
+        spec = __import__("importlib.util").util.spec_from_file_location("br", SCRIPT)
+        br = __import__("importlib.util").util.module_from_spec(spec)
+        spec.loader.exec_module(br)
+        for name in ("vitest.config.ts", "vitest.config.mts", "vitest.native.config.ts", "vitest-native.config.mjs",
+                     "vitest.config.native.cts", "vitest.unit.config.js", "vitest.workspace.ts", "vitest.workspace.json"):
+            self.put(name, "export default {}\n")
+        self.put("vite.config.ts", "export default {}\n")
+        self.put("vitest.setup.ts", "\n")
+        self.assertEqual([p.name for p in br.vitest_configs(self.root)],
+                         ["vitest-native.config.mjs", "vitest.config.native.cts", "vitest.native.config.ts",
+                          "vitest.unit.config.js"])
+        self.assertTrue(all(br.VITEST_FILE.match(n) for n in ("vitest.config.ts", "vitest.workspace.json",
+                                                              "vitest.native.config.ts")))
+        self.assertFalse(any(br.VITEST_FILE.match(n) for n in ("vite.config.ts", "vitest.setup.ts")))
 
     def test_unstaged_rename_keeps_existing_tests(self):
         base = self.python_phase()
