@@ -53,7 +53,7 @@ Probe for these and judge every hit:
 
 - **WordPress:** `meta_query` builds one join per clause on `postmeta`, and for ordinary clauses the
   `meta_key` condition sits in `WHERE`, not in the join's `ON` — so each join first matches **all**
-  meta rows of the post and the joins multiply (rows-per-post ^ joins), they do not add up. Several
+  meta rows of the post and the joins multiply (rows-per-post ^ joins). Several
   clauses in `OR` can explode — check the generated SQL (`$query->request`) and consider one query with
   `COALESCE`/`CASE` over two joins; `get_posts` inside template loops; autoloaded options size.
 - **React / Next.js:** server components fetching the same data twice; missing `key`; effects that

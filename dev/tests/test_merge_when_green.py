@@ -10,6 +10,7 @@ sys.path.insert(0, str(HERE))
 os.environ["DEV_GH_BIN"] = str(HERE / "fake_gh.py")  # never the installed gh
 CI_CONFIG = {"queueVar": "CI_QUEUE", "runnerPrefix": "pool-runner-", "instancesVar": "CI_POOL_SIZE"}
 SCRIPT = HERE.parent / "scripts" / "merge-when-green.py"
+FAKE_PASS = "import sys\nsys.exit(0)"
 GIT = ["git", "-c", "user.name=t", "-c", "user.email=t@t"]
 
 
@@ -85,7 +86,7 @@ def pr_sha(tmp_path):
 
 def run(tmp_path, *extra, variable="16", busy=(0,), other="free", checks=("SUCCESS",), heads=None,
         ev_script=False, pr_phase=None, local_phase=None, pull_ref=True, pr_files=None, ev_arg=None, cwd=None, base_files=None, pr_changes=None, push_base=True,
-        main_advance=None, merge_main=False, base_seq=None, extra_state=None, extra_env=None):
+        main_advance=None, merge_main=False, base_seq=None, extra_state=None, extra_env=None, self_in_repo=False):
     repo = make_repo(tmp_path, pr_phase, local_phase, pull_ref, pr_files, base_files, pr_changes, push_base,
                      main_advance, merge_main)
     sha = pr_sha(tmp_path)
@@ -102,8 +103,16 @@ def run(tmp_path, *extra, variable="16", busy=(0,), other="free", checks=("SUCCE
     cfg.write_text(json.dumps(CI_CONFIG))
     env = {**os.environ, "FAKE_GH_STATE": str(state), "FAKE_GH_LOG": str(log), "DEV_CI_CONFIG": str(cfg),
            **(extra_env or {})}
-    cmd = [sys.executable, str(SCRIPT), "--repo", str(repo), "--pr", "7", "--poll", "0.05", "--gap", "0.05"]
-    if ev_arg is not None:
+    script = SCRIPT
+    if self_in_repo:  # the helper runs from the checkout it merges for (a skill repo): its own folder lies in --repo
+        script = repo / "dev" / "scripts" / "merge-when-green.py"
+        script.parent.mkdir(parents=True, exist_ok=True)
+        script.write_text(SCRIPT.read_text())
+        (script.parent / "check-evidence.py").write_text(FAKE_PASS)  # the working folder's copy: never to be used
+    cmd = [sys.executable, str(script), "--repo", str(repo), "--pr", "7", "--poll", "0.05", "--gap", "0.05"]
+    if self_in_repo and ev_arg is None:
+        pass
+    elif ev_arg is not None:
         cmd += ["--evidence-script", ev_arg]
     else:
         ev = tmp_path / "ev.py"
@@ -235,7 +244,6 @@ def test_moved_head_is_never_merged_unchecked(tmp_path):
     assert "sha=" + "f" * 40 not in log
 
 
-FAKE_PASS = "import sys\nsys.exit(0)"
 REAL_CHECK = "import sys\nsys.exit(1 if 'bad' in open(sys.argv[2]).read() else 0)"
 
 
@@ -1534,3 +1542,59 @@ def test_check_github_named_must_pass_in_every_check_mode(tmp_path):
                     extra_state={"branch": REQUIRED, "rules": [], "merge_requires": ["e2e"]})
     assert r.returncode == 4 and not merged(log), r.stdout
     assert log.count("pulls/7/merge") == 1
+
+
+# --- the helper runs from the checkout it merges for: the default evidence script comes from the base branch ---
+
+BASE_CHECK = {"dev/scripts/check-evidence.py": "import sys\nsys.exit(1 if 'bad' in open(sys.argv[2]).read() else 0)"}
+FROM_BASE = "evidence script: from origin/main (default lies inside --repo)"
+
+
+def test_default_script_inside_repo_is_read_from_the_base_branch(tmp_path):
+    r, log, _ = run(tmp_path, self_in_repo=True, base_files=BASE_CHECK, pr_phase="good")
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert FROM_BASE in r.stdout and merged(log)
+
+
+def test_base_script_judges_not_the_working_folder_or_the_pr_head(tmp_path):
+    # the working folder's copy and the PR head's copy both pass everything; the base's refuses "bad"
+    r, log, _ = run(tmp_path, self_in_repo=True, base_files=BASE_CHECK, pr_phase="bad",
+                    pr_files={"dev/scripts/check-evidence.py": FAKE_PASS})
+    assert r.returncode == 6 and not merged(log), r.stdout + r.stderr
+    assert FROM_BASE in r.stdout
+
+
+def test_base_without_the_script_exits_2_with_a_message(tmp_path):
+    r, log, _ = run(tmp_path, self_in_repo=True, pr_phase="good")
+    assert r.returncode == 2 and not merged(log)
+    assert "dev/scripts/check-evidence.py" in r.stdout + r.stderr and "origin/main" in r.stdout + r.stderr
+
+
+def test_explicit_script_inside_repo_still_refused_when_a_base_copy_exists(tmp_path):
+    repo = make_repo(tmp_path, pr_phase="good", base_files=BASE_CHECK)
+    r, log, _ = run(tmp_path, self_in_repo=True, ev_arg=str(repo / "dev" / "scripts" / "check-evidence.py"), pr_phase="good",
+                    base_files=BASE_CHECK)
+    assert r.returncode == 2 and not merged(log)
+    assert "must not lie inside --repo" in r.stdout + r.stderr and "from origin" not in r.stdout
+
+
+def test_sibling_quality_register_comes_from_the_base_too(tmp_path):
+    # check-evidence.py loads quality-register.py from its own folder
+    files = {"dev/scripts/check-evidence.py": "import sys\nfrom pathlib import Path\n"
+             "sys.exit(0 if Path(__file__).with_name('quality-register.py').read_text() == 'REG' else 1)",
+             "dev/scripts/quality-register.py": "REG"}
+    r, log, _ = run(tmp_path, self_in_repo=True, base_files=files, pr_phase="good")
+    assert r.returncode == 0, r.stdout + r.stderr
+
+
+def test_base_copy_is_removed_afterwards(tmp_path):
+    tmp = tmp_path / "tmpdir"
+    tmp.mkdir()
+    r, log, _ = run(tmp_path, self_in_repo=True, base_files=BASE_CHECK, pr_phase="good", extra_env={"TMPDIR": str(tmp)})
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert FROM_BASE in r.stdout and list(tmp.iterdir()) == []
+
+
+def test_default_script_outside_repo_needs_no_base_copy(tmp_path):
+    r, log, _ = run(tmp_path, pr_phase="good")
+    assert r.returncode == 0 and "evidence script:" not in r.stdout

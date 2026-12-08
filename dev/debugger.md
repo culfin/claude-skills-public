@@ -1,7 +1,5 @@
 # /dev debug — Debugger
 
-Bug investigation via `/dev debug [<description>]`.
-
 **Method:** invoke `superpowers:systematic-debugging` and follow its phases — root cause before fix, one hypothesis at a time, 3 failed fixes → question the architecture, instrumentation at component boundaries, defense-in-depth after the cause is found. This file adds only the rules and steps below; where they differ from the skill, this file wins (`sources.md` O17) — its strong wording does not override a `/dev` rule.
 
 ---

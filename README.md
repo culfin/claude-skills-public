@@ -259,7 +259,7 @@ but fails to load that one. A full run takes about 15 minutes, longer on a busy 
 With a model — each run starts sessions with the `claude` CLI and uses your plan or API credit:
 
 ```bash
-dev/analyzers/benchmark/run.sh          # do the analyzers find five known production bugs?
+benchmarks/dev-analyzers/run.sh         # do the analyzers find five known production bugs?
 sentry/tests/scenarios/run.sh           # 13 sentry decision scenarios
 vibepolish/evals/run.sh                 # 6 executable vibepolish cases (git repos, real edits)
 ```

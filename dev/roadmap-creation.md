@@ -5,7 +5,7 @@
 If ROADMAP.md exists: `/dev init align` runs "Align" (below) without asking; `/dev init` asks — Align
 (Recommended), Overwrite, Cancel.
 
-### Interactive flow using AskUserQuestion:
+### Interactive flow (AskUserQuestion)
 
 **1. Project goal** — free text via Other
 **2. Phase types** — multiSelect: UI, Landing (landing pages, marketing — bold design), Backend, Auth, Security, Refactor, Data, Migration, Docs + Other
@@ -18,14 +18,14 @@ If ROADMAP.md exists: `/dev init align` runs "Align" (below) without asking; `/d
 `.claude/skills/`) per trigger point, multiSelect: milestone-start, milestone-end, pre-release, and
 pre-/post-phase per type. `/dev` does not search for or install new skills.
 
-**Placement guidance for the user:**
+**Placement guidance:**
 - **Read-only analysis** (reports, audits, stack-specific reviews) → safe as automatic triggers
 - **Code-modifying** (refactoring tools, test generators) → better on-demand, not automatic
 - **Project-type-dependent** (browser automation: web only, store screenshots: app stores only)
 
 **Recommended defaults** (mark as Recommended in AskUserQuestion):
 
-The gate's checks (`gate.md`) and the mandatory milestone-end and pre-release analyses (`commands.md`) are not configured here; `@gate: full` forces the large tier. List only additional, optional skills:
+Not configured here: the gate's checks (`gate.md`) and the mandatory milestone-end and pre-release analyses (`commands.md`). List only additional, optional skills:
 
 - Post-phase UI (web): `playwright-cli` (for interactive browser testing beyond E2E)
 - Post-phase UI (native): `writing-clearly-and-concisely`
@@ -49,9 +49,7 @@ defaults:
 
 With `defaults.flow: lean`, plan the phases per `lean.md` "Cut" and "Acceptance criteria" before the preview.
 
-**6. Preview and confirm** — Write and commit (Recommended), Edit first, Start over.
-
-Write ROADMAP.md to project root.
+**6. Preview and confirm** — Write and commit (Recommended), Edit first, Start over. ROADMAP.md goes to the project root.
 
 **7. Create STATE.md** — always, alongside ROADMAP.md, with the sections of `state.md`, "STATE.md — shared"
 (no `Milestone End pending:` line): Core Value one sentence from the project goal; Constraints from user
@@ -69,8 +67,9 @@ Brings an existing project to the standard above, as its own branch and PR; no p
 1. Run `python3 "$DEV_DIR/scripts/state-check.py" align --dry-run`, then without `--dry-run`. It sets
    the standard keys, removes `gate:`, moves the old layout over (top-level `phase-types:`/`skills:`
    under `defaults:`, a plain skill list → that type's `post:`, `goal:`/`core_value:` → STATE.md
-   `## Core Value`), keeps every other key and comment, and fixes the head. Over ~5,000 words it moves
-   completed milestones, then done phases, verbatim to `docs/roadmap-archive/`. It never changes a
+   `## Core Value`), keeps
+   every other key and comment, and fixes the head. Over ~5,000 words it moves completed milestones, then
+   done phases, verbatim to `docs/roadmap-archive/`. It never changes a
    phase's state; a line it would lose → exit 2, nothing written.
 2. **Guards first:** the dry run's `guards:` names the repo's tests that read ROADMAP.md or the archive.
    Read them before the real run; what they require goes into the frontmatter, never into a hand fix
