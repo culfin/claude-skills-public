@@ -15,7 +15,7 @@
 #
 # Exit: 0 built or up to date | 3 + "skipped: <reason>" (no checkout, no cargo) | other = build failed
 set -euo pipefail
-export IMPECCABLE_NO_TELEMETRY=1 DO_NOT_TRACK=1
+export IMPECCABLE_NO_TELEMETRY=1 DO_NOT_TRACK=1 IMPECCABLE_OFFLINE=1
 
 dir="${DEV_DESIGN_DIR:-$HOME/.claude/dev-design}"
 src="$dir/impeccable"

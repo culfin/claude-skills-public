@@ -16,7 +16,7 @@
 # checkout at <new>" line precedes the findings and the scan still runs. On exit 3 the
 # "skipped:" line is always first; notes follow it.
 set -uo pipefail
-export IMPECCABLE_NO_TELEMETRY=1 DO_NOT_TRACK=1
+export IMPECCABLE_NO_TELEMETRY=1 DO_NOT_TRACK=1 IMPECCABLE_OFFLINE=1
 
 dir="${DEV_DESIGN_DIR:-$HOME/.claude/dev-design}"
 engine="${IMPECCABLE_BIN:-$dir/bin/impeccable-engine}"
