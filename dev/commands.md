@@ -36,7 +36,8 @@ All phases `[x]` or `[—]`; it starts on its own after the last phase (`SKILL.m
    **quality phase** (below) — never a follow-up or rework milestone. STATE.md Blockers & Risks gets
    `- Quality register: P1 <n>, P2 <n>, P3 <n> open` (`list --count --priority`); copy a single item only if it is a risk.
 5. **Archive:** tell the
-   user, run `python3 "$DEV_DIR/scripts/state-check.py" archive "<milestone heading>"` (`docs/gates/` stays;
+   user, run `python3 "$DEV_DIR/scripts/state-check.py" archive "<milestone heading>"` (moves the
+   milestone and old gate summaries from STATE.md to `docs/roadmap-archive/`; `docs/gates/` stays;
    `defaults.archive` applies, `roadmap-creation.md` Align step 2); run the
    `guards:` it names, green → commit `roadmap: archive <milestone>`.
    `check` still reports `size:` → offer to move the STATE.md sections it names there too.

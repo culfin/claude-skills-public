@@ -65,7 +65,9 @@ Commit ROADMAP.md, STATE.md and `.dev/.gitkeep` together.
 Brings an existing project to the standard above, as its own branch and PR; no phase work in it.
 
 1. Run `python3 "$DEV_DIR/scripts/state-check.py" align --dry-run`, then without `--dry-run`. It sets
-   the standard keys, removes `gate:`, moves the old layout under `defaults:` (details: its `--help`), keeps
+   the standard keys, removes `gate:`, moves the old layout over (top-level `phase-types:`/`skills:`
+   under `defaults:`, a plain skill list → that type's `post:`, `goal:`/`core_value:` → STATE.md
+   `## Core Value`), keeps
    every other key and comment, and fixes the head. Over ~5,000 words it moves completed milestones, then
    done phases, verbatim to `docs/roadmap-archive/`. It never changes a
    phase's state; a line it would lose → exit 2, nothing written.

@@ -16,7 +16,7 @@ per item, or runs more than once per request, is **critical**, even when the dat
 ## Checks
 
 1. **Queries.** N+1 (a query per item in a loop); joins that multiply rows (several joins on the same
-   key-value/meta table, one per condition); `OR`
+   key-value/meta table, one per condition, grow as rows-per-item to the power of joins); `OR`
    across different joined columns that defeats indexes; `SELECT *` into memory; missing index for a
    new `WHERE`/`ORDER BY`/join column; `LIKE '%…'`; functions on indexed columns; unbounded result
    sets without `LIMIT`. Look at what an ORM or query builder **generates**, not only at the call.

@@ -39,7 +39,7 @@ judge call per case.
 | `dev/analyzers` | 6 | 1 (URL encoding) | 0 |
 | previous third-party instructions | 6 | 1 (URL encoding) | 0 |
 
-The same seven defects were also run on the original, non-anonymised code. There
+The same seven defects were also run on the original, non-anonymised code (not published). There
 the previous instructions found 7 of 7 (URL encoding as a note); `dev/analyzers` found 6 of 7 in
 its latest run, missing the `grep -m1` abort that an earlier run had found. **Single runs vary
 more than the difference between the two** — treat one run as a smoke test, and repeat a case

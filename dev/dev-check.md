@@ -7,6 +7,7 @@ with `$CHECK_SCOPE` in place of the phase-changed files; the step definitions ar
 
 **Precondition:** No active phase.
 - If ROADMAP.md exists and contains a phase with `[~]` or `[!]` claimed by the current branch: stop with "Phase N is still active (`[~]`/`[!]`). Use `/dev next` to complete the quality gate of the running phase."
+- All phases `[x]` or `[—]`: proceed.
 - If no ROADMAP.md: proceed, but write no Check summary file. Check-Commit is still created.
 
 **1. Snapshot scope** — before ANY skill runs, capture changed files:

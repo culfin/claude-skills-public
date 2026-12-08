@@ -17,7 +17,7 @@ strategy, trade-offs, architecture diagrams, findings, decision lists, legal rea
 
 | Content | Medium |
 |--------|--------|
-| UI layout options, mockups of views, forms, dialogs; states of a view (empty, loading, error, filled), desktop/mobile, light/dark; real screenshots for review or acceptance, before/after | **Screen** |
+| UI layout options, wireframes, mockups of views, forms, cards, dialogs; states of a view (empty, loading, error, filled), desktop/mobile, light/dark; real screenshots for review or acceptance, before/after | **Screen** |
 | A whole page, several tabs or views, a flow over steps (large draft) | **Prototype** (below) |
 
 ### Mandatory Triggers in `/dev` — always, automatically
