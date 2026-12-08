@@ -1,13 +1,7 @@
 # Lean flow
 
-Read only when the ROADMAP.md frontmatter sets `defaults.flow: lean` (the standard). It adds to `SKILL.md`,
-`commands.md` and `next.md`; everything not named here runs as usual.
-
-```yaml
-defaults:
-  flow: lean        # the standard (`roadmap-creation.md`)
-  builder: codex    # the standard; claude when missing
-```
+Read only with `defaults.flow: lean` in the ROADMAP.md frontmatter (the standard, `roadmap-creation.md`). It adds
+to `SKILL.md`, `commands.md` and `next.md`; everything else runs as usual.
 
 `defaults.builder: codex|claude` builds a normal phase in 4c (missing or any other value → `claude`). Each phase's `@type:` and 4a decide first; sensitive wins over UI:
 
@@ -77,8 +71,8 @@ planning and the gate.
    `apps/web/ROADMAP.md`); omitted = `ROADMAP.md` at the root.
    Start no other processes in the worktree while it runs: its sweep kills them.
 3. **Exit 0:** Codex's changes are uncommitted in the worktree; `--out` holds `files:`,
-   `ignored-new:`, `ignored-changed:`, `hooks-changed:` and its summary with `open:`. Read the diff;
-   look at `ignored-new:` and `ignored-changed:` before running the tests. Open
+   `ignored-new:`, `ignored-changed:`, `hooks-changed:` and its summary with `open:`. Read the diff and
+   `ignored-new:`/`ignored-changed:` before running the tests. Open
    items or red tests → the Claude implementer finishes them in the same worktree. Inspect
    `hooks-changed:` before committing; commit the phase's paths explicitly. Add `Builder: codex` under `Phase base:` in the phase file only if
    Codex's diff is the bulk of the phase; the Claude implementer wrote a task or more than a few

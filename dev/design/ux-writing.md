@@ -1,15 +1,15 @@
 # UX writing
 
 Draft real copy with the layout, never lorem ipsum.
-Product UI copy is calm and plain. No hype, no exclamation marks in routine
+Product UI copy is calm and plain: no hype, no exclamation marks in routine
 messages, no jokes in error states.
 
 ## Principles
 
-- Clear beats clever; a pun nobody gets is a bug.
+- Clear beats clever.
 - Short beats complete; cut words until meaning would suffer, then stop.
 - Useful beats promotional; describe what happens, not how great it is.
-- Consistent beats creative; one term per concept across the whole product.
+- Consistent beats creative; one term per concept.
 - Address the person directly and neutrally; never blame them.
 
 ## Voice and tone

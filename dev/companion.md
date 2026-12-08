@@ -1,9 +1,9 @@
 # Screens — procedure and triggers
 
-Read before the first screen of a session. What screens look like is in `companion-screens.md`.
+Read before the first screen of a session; the look is in `companion-screens.md`.
 
 Screens are self-contained HTML pages shown with the host's own tools — no server, no port, no URL —
-used **without asking**, a fixed part of the workflow ("Visual Companion" in older texts means this).
+used **without asking**, a fixed part of the workflow ("Visual Companion" in older texts).
 A **large draft** is a clickable prototype instead (below). **Design pass first** (`design/INDEX.md`) and its
 triage, before a draft, prototype or built view reaches the user.
 
@@ -17,10 +17,8 @@ strategy, trade-offs, architecture diagrams, findings, decision lists, legal rea
 
 | Content | Medium |
 |--------|--------|
-| UI layout options, wireframes, mockups of views, forms, cards, dialogs | **Screen** |
-| States of a view (empty, loading, error, filled), desktop/mobile, light/dark | **Screen** |
+| UI layout options, mockups of views, forms, dialogs; states of a view (empty, loading, error, filled), desktop/mobile, light/dark; real screenshots for review or acceptance, before/after | **Screen** |
 | A whole page, several tabs or views, a flow over steps (large draft) | **Prototype** (below) |
-| Real screenshots of the running app for review or acceptance, before/after of a visual change | **Screen** |
 
 ### Mandatory Triggers in `/dev` — always, automatically
 

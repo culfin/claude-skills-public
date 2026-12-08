@@ -4,9 +4,9 @@ Do the analyzers find bugs we know are there? Each case is a small, anonymised r
 defect that reached production in a real project, with some harmless code around it.
 
 ```bash
-dev/analyzers/benchmark/run.sh                          # all cases, current analyzers
-dev/analyzers/benchmark/run.sh --cases health-task      # one case
-dev/analyzers/benchmark/run.sh --instructions a.md,b.md # other instructions on the same cases
+benchmarks/dev-analyzers/run.sh                          # all cases, current analyzers
+benchmarks/dev-analyzers/run.sh --cases health-task      # one case
+benchmarks/dev-analyzers/run.sh --instructions a.md,b.md # other instructions on the same cases
 ```
 
 Needs the `claude` CLI and `python3`. One run costs roughly one analyzer session plus one short
@@ -39,7 +39,7 @@ judge call per case.
 | `dev/analyzers` | 6 | 1 (URL encoding) | 0 |
 | previous third-party instructions | 6 | 1 (URL encoding) | 0 |
 
-The same seven defects were also run on the original, non-anonymised code (not published). There
+The same seven defects were also run on the original, non-anonymised code. There
 the previous instructions found 7 of 7 (URL encoding as a note); `dev/analyzers` found 6 of 7 in
 its latest run, missing the `grep -m1` abort that an earlier run had found. **Single runs vary
 more than the difference between the two** — treat one run as a smoke test, and repeat a case

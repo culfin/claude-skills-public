@@ -16,7 +16,7 @@ per item, or runs more than once per request, is **critical**, even when the dat
 ## Checks
 
 1. **Queries.** N+1 (a query per item in a loop); joins that multiply rows (several joins on the same
-   key-value/meta table, one per condition, grow as rows-per-item to the power of joins); `OR`
+   key-value/meta table, one per condition); `OR`
    across different joined columns that defeats indexes; `SELECT *` into memory; missing index for a
    new `WHERE`/`ORDER BY`/join column; `LIKE '%…'`; functions on indexed columns; unbounded result
    sets without `LIMIT`. Look at what an ORM or query builder **generates**, not only at the call.
@@ -53,7 +53,7 @@ Probe for these and judge every hit:
 
 - **WordPress:** `meta_query` builds one join per clause on `postmeta`, and for ordinary clauses the
   `meta_key` condition sits in `WHERE`, not in the join's `ON` — so each join first matches **all**
-  meta rows of the post and the joins multiply (rows-per-post ^ joins), they do not add up. Several
+  meta rows of the post and the joins multiply (rows-per-post ^ joins). Several
   clauses in `OR` can explode — check the generated SQL (`$query->request`) and consider one query with
   `COALESCE`/`CASE` over two joins; `get_posts` inside template loops; autoloaded options size.
 - **React / Next.js:** server components fetching the same data twice; missing `key`; effects that

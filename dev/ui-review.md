@@ -1,7 +1,7 @@
 # `/dev ui [scope]` — Analyse a UI and rework it
 
 Standalone mode like `/dev check`: reviews one part of the running product, writes `UI-REVIEW.md`
-(project root), changes code for uncertain findings only after approval. Screens per `companion.md`.
+(project root), changes code for uncertain findings only after approval. Screens: `companion.md`.
 
 ## Precondition
 
@@ -24,18 +24,18 @@ Standalone mode like `/dev check`: reviews one part of the running product, writ
 ## 2. Screenshots of the running app
 
 Capture every view in scope. **Web:** prefer build + preview; on a dev server hide its overlays first (Astro toolbar, Next.js indicator, Vite error overlay).
-Read the port from the server's own start log and check page title and URL before capturing. Playwright at 1440×900 and 390×844, light,
+Read the port from the server's start log; check page title and URL before capturing. Playwright at 1440×900 and 390×844, light,
 and dark via `prefers-color-scheme` if supported. **Native:** simulator shots. **Sub-states:** with a
 forms or states row or the ux subagent in scope (step 3), trigger error, success, empty and loading with throwaway
 input (never against production) and capture them — else the finding's evidence says "judged from code, not captured".
 
 Save into the screen's `src/` folder (`companion.md`) as `ui-<view>[-<state>]-<viewport>-<theme>.png` — the "before" set. Capture
-all views first, then **Show screen** once: "Real screen" (markers come in step 4). App not
+all views first, then **Show screen** once: "Real screen" (markers: step 4). App not
 startable → say why; screenshot-based analyses report `skipped: app not running`, the rest still run.
 
 ## 3. Analyses — parallel read-only subagents
 
-Load only the `design/INDEX.md` rows that match the scope — never the whole index, never "all":
+Load only the `design/INDEX.md` rows that match the scope, never the whole index:
 
 | Scope has | INDEX row | Used by |
 |---|---|---|
@@ -65,7 +65,7 @@ unbuilt detector, no screenshot → `skipped: <reason>` in `UI-REVIEW.md` and st
 ## 4. Findings, `UI-REVIEW.md`, decision
 
 Merge and deduplicate (same element, same problem = one finding). Analyzers report critical/note
-(`CONTRACT.md`); map them once, here — guideline-checklist findings follow the same rule:
+(`CONTRACT.md`); map them once, here (guideline-checklist findings too):
 
 - **critical** — analyzer critical: the task cannot be completed, content is lost or unreadable.
 - **major** — a note that blocks or misleads a user on a main task, or breaks a hard number

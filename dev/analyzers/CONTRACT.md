@@ -47,7 +47,7 @@ Report the sweep in the `Checked:` line: probes run, candidates found, candidate
 - **Follow the data, not the file.** A value that is safe in the changed file may be unsafe where
   it came from or where it goes. Open the caller and the callee before judging.
 - **Say what you checked** (lenses, paths) in `Checked:`, not only what you found.
-- **"No findings" is a valid result.** Never invent findings to have something to report.
+- **"No findings" is a valid result.** Never invent findings.
 - **Stay in your lane.** Report what your analyzer file asks for. A strong finding outside it may
   be listed once under "Outside scope", without detail work.
 
