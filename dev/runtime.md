@@ -18,7 +18,7 @@ Workflow and gate are the same on every host; this file maps the skill's words t
   (same prompt, input, Codex's rule; evidence `substitute: <reason>`, `@…`); none could run →
   `skipped: <reason>`. Exit 3 of `codex-review.sh` stays `skipped: codex failed — …`, never a substitute.
 - **Models:** a model per subagent only where the host supports it (`models.md`); else it inherits
-  the current model. **Model hook** (`hooks/agent-model-check.py`, `SETUP.md`): denies a Claude Code
+  the current model. `effort` likewise: only where the tool has it, else omitted. **Model hook** (`hooks/agent-model-check.py`, `SETUP.md`): denies a Claude Code
   `Agent` call without `model` (except `fork`); denied → repeat the call with the tier's model.
 - **Superpowers install:** the active install is authoritative — the one Claude Code records in
   `~/.claude/plugins/installed_plugins.json` (`installPath`, `version`), elsewhere `DEV_SUPERPOWERS_ROOT`;

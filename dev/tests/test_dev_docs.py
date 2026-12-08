@@ -72,7 +72,7 @@ class DevDocsTests(unittest.TestCase):
         # model only for these rows; everything else keeps its tier.
         m = " ".join(text("models.md").split())
         self.assertIn("critical = fable", m)
-        self.assertIn("no fable: capable", m)
+        self.assertIn("no fable: opus/`xhigh`", m)  # v4.48.0: the critical fallback keeps xhigh
         self.assertIn("| Security review | **capable**; **critical** if the phase touches sign-in, permissions, "
                       "payments, crypto, secrets, health or personal data, or shared-data migrations, and in "
                       "pre-release full scans |", m)
@@ -81,6 +81,15 @@ class DevDocsTests(unittest.TestCase):
         self.assertIn("| Spec checker with `Domain model:`; `/dev debug` with the cause unproven after a capable "
                       "pass | **critical** |", m)
         self.assertIn("Security review: critical", " ".join(text("commands.md").split()))
+
+    def test_effort_follows_the_tier(self):
+        # v4.48.0 (owner 2026-12-08: /dev picks model and effort per task): without a rule the agents left
+        # `effort` out (the Agent tool sets it only when a skill asks). Effort by tier; a host without it omits it.
+        m = " ".join(text("models.md").split())
+        self.assertIn("Tiers (model/`effort`; `effort` where the tool has it, never `max`): on a Claude host "
+                      "cheap = haiku/`low`, standard = sonnet/`medium`, capable = opus/`high`, critical = "
+                      "fable/`xhigh` (no fable: opus/`xhigh`)", m)
+        self.assertIn("`effort` likewise: only where the tool has it, else omitted.", " ".join(text("runtime.md").split()))
 
     def test_every_dispatch_ends_with_the_process_footer(self):
         # A subagent stopped foreign vitest workers by PID on a shared machine (2026-11-23, 2026-11-27).
@@ -231,7 +240,7 @@ class DevDocsTests(unittest.TestCase):
         self.assertNotIn("pre-v3 checklist", g)  # v4: no rebuild of v2 checklists
         self.assertNotIn("add the pattern to `gate-tier.py`", g)
         self.assertIn("rerun the tier with `--gate full`", g)
-        self.assertIn("Similar-bugs scan, Performance review", text("models.md"))
+        self.assertIn("Spec checker, Performance review", text("models.md"))  # Similar-bugs: own clause
         self.assertIn("never their specs or plans", text("befragung.md"))
 
     def test_v3_1_state_claims_probe_security(self):
