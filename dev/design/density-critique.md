@@ -1,7 +1,7 @@
 # Density critique
 
 Critiques one screen (draft, mockup, or screenshot): how much it shows and how
-well that fits the person's task. It judges information, not visual style. Run it per screen, not per product.
+well that fits the person's task. It judges information, not visual style; run it per screen.
 
 ## Before you start
 
@@ -96,8 +96,6 @@ is not a fix.
 | A status page with twelve KPI tiles of equal size | keep the two or three that trigger a decision, link the rest |
 | An order view listing every invoice, shipment, and note in full | show counts or the latest entry, open the rest on demand |
 | A settings page where rare switches sit next to daily ones | move rare switches under an "Advanced" heading |
-| A search result row with eight metadata fields | keep title, one status, one date; the rest in the detail view |
-| A welcome screen with three paragraphs before the first button | one sentence, then the action |
 
 ## Checklist
 

@@ -10,7 +10,7 @@ webhooks, file uploads, queue consumers, IPC commands) and follow each input to 
 
 1. **Authorization per action, not per page.** Every state-changing action checks that *this*
    caller may do *this* to *this* object — ownership, role and the object's current state. A page
-   that only shows safe items does not protect the handler behind it: requests can be crafted.
+   that only shows safe items does not protect the handler behind it.
    CSRF tokens and nonces prove intent, not permission.
 2. **Authentication and sessions.** Tokens and magic links: entropy, expiry, single use or scoped
    use, stored hashed, compared in constant time, bound to an account whose rights are re-checked
@@ -19,8 +19,7 @@ webhooks, file uploads, queue consumers, IPC commands) and follow each input to 
    (`exec`, `system`, backticks, unquoted variables in remote commands), HTML/JS (output without
    escaping, `innerHTML`, template raw filters), paths (`../`, symlinks), headers, LDAP, template
    engines, deserialization.
-4. **Secrets.** Keys or passwords in code, logs, error messages, URLs (they end up in referrers and
-   access logs), client bundles, or in files with world-readable permissions.
+4. **Secrets.** Keys or passwords in code, logs, error messages, URLs (referrers, access logs), client bundles, or in files with world-readable permissions.
 5. **Data exposure.** Responses that return more fields than the view needs; listings that ignore
    status or ownership; debug output and stack traces in production; IDs that can be enumerated.
 6. **Unsafe defaults and configuration.** CORS with credentials and a reflected origin; cookies

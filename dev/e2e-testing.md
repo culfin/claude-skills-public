@@ -2,8 +2,7 @@
 
 No flow touched → the `E2E Tests` item is left out of the checklist, not ticked.
 
-**What this step must prove:** the user flows this phase touched work end to end on the candidate —
-through the real UI or the real public interface, with the assertions that matter to a user.
+**What this step must prove:** the user flows this phase touched work end to end on the candidate, through the real UI or public interface, with the assertions a user cares about.
 
 **Step 1: Name the flows and assertions.** From the spec (or the acceptance criteria in the phase file), list the
 user flows the phase changed or added and, per flow, the assertions that prove it works (e.g.
@@ -22,7 +21,7 @@ user flows the phase changed or added and, per flow, the assertions that prove i
 | Hybrid (web app + API) | browser tests for UI parts, integration tests for API parts | — |
 
 A **substitute** for the preferred tool counts only if it runs the same flows with the same
-assertions against the same candidate (e.g. Cypress instead of Playwright). Record which substitute ran and which flows/assertions it covered. A unit
+assertions against the same candidate. Record which substitute ran and which flows/assertions it covered. A unit
 suite, a build or a screenshot is never a substitute for a UI flow.
 
 **Step 3: Find the project's infrastructure.**
@@ -31,15 +30,14 @@ suite, a build or a screenshot is never a substitute for a UI flow.
 - `package.json` scripts `test:e2e`, `test:integration`, `e2e` → use those
 - `.xcodeproj` with a UI test target → XCUITest; `*.csproj` with a UI automation project → that
 
-**Step 4: Run.** Matching specs for the changed area first, then the full relevant suite to catch
-regressions. For every flow from step 1: which test covered it, and its result.
+**Step 4: Run.** Specs for the changed area first, then the full relevant suite. For every flow from step 1: which test covered it, and its result.
 
 **Step 5: Missing coverage.** A changed flow without a test gets one now — written from the
 requirement, seen failing once against a deliberately broken implementation, then green.
 
 **Locators** (the deploy E2E is the last gate): role and accessible name first (`getByRole('button', { name:
 'Save' })`, `getByLabel`); `getByText` only with `exact: true` inside a narrowed region (a landmark, dialog or
-test id). A loose text locator breaks once a live region, toast or heading repeats the visible text.
+test id).
 **Red only under load** (CI, parallel workers): reproduce with CI's worker count and `--repeat-each`; wait on
 what the user sees (web-first `expect`), never a fixed timeout.
 

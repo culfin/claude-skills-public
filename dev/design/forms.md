@@ -18,8 +18,7 @@ wording of error messages lives in `ux-writing.md#error-messages`.
   coupled short pairs (city and postcode) may share a row where there is room.
 - Field width hints at the expected answer: a postcode field is short, a
   description field is wide.
-- Labels sit above their field. Above-field labels survive long translations
-  and are read in one downward sweep.
+- Labels sit above their field. Above-field labels survive long translations.
 - Long forms are split into titled groups. Related controls are grouped with a
   visible boundary or heading (on the web: `fieldset` plus `legend`).
 
@@ -29,7 +28,7 @@ wording of error messages lives in `ux-writing.md#error-messages`.
   placeholder is never the label; at most it shows an example value.
 - Labels are short, sentence case, no trailing colon clutter, no all caps.
 - Format and constraint hints sit between label and field, right where they
-  are needed, not in an intro paragraph people have forgotten by field six.
+  are needed.
 - When most fields are required, mark the optional ones ("optional") instead of
   starring the required ones. Whatever the marker, it is also exposed
   programmatically (`required`, `aria-required`).
@@ -74,7 +73,7 @@ On the web, choose `type` and `inputmode` for the right mobile keyboard and set
 
 Keep the primary button enabled and validate when it is pressed. A disabled
 button cannot say why it is disabled, is often skipped by screen readers and
-low in contrast, and leaves the person hunting for the missing piece. On
+low in contrast. On
 press, show all errors and move focus to the first invalid field or summary.
 Prevent double submission with a busy state on the button (label plus
 spinner), not by silently greying it out. If disabling is unavoidable, put a

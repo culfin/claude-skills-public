@@ -4,9 +4,9 @@ Do the analyzers find bugs we know are there? Each case is a small, anonymised r
 defect that reached production in a real project, with some harmless code around it.
 
 ```bash
-dev/analyzers/benchmark/run.sh                          # all cases, current analyzers
-dev/analyzers/benchmark/run.sh --cases health-task      # one case
-dev/analyzers/benchmark/run.sh --instructions a.md,b.md # other instructions on the same cases
+benchmarks/dev-analyzers/run.sh                          # all cases, current analyzers
+benchmarks/dev-analyzers/run.sh --cases health-task      # one case
+benchmarks/dev-analyzers/run.sh --instructions a.md,b.md # other instructions on the same cases
 ```
 
 Needs the `claude` CLI and `python3`. One run costs roughly one analyzer session plus one short

@@ -2,11 +2,10 @@
 
 Workflow and gate are the same on every host; this file maps the skill's words to the host's tools.
 
-- **`$DEV_DIR`** is the directory of this skill's `SKILL.md`, wherever the host installed it.
-  Scripts and references are resolved from there, never from a fixed home-directory path.
+- **`$DEV_DIR`** is this skill's directory wherever the host installed it, never a fixed path.
 - **Tool names are capabilities.** `AskUserQuestion` = the host's structured question tool; if there
   is none, ask the same question in chat with the same options (recommended first) and **wait** for
-  the answer — silence is not approval. A child task: ask its starter ("Asking for the user"). `Agent` = a subagent; if the host cannot run them in
+  the answer — silence is not approval. A child task asks its starter ("Asking for the user"). `Agent` = a subagent; if the host cannot run them in
   parallel, run the analyzers one after another — an analysis by the implementing agent itself is
   not a substitute for an independent one. `Skill` = however the host loads another skill.
 - **Codex names** (trust the actual tool list when it differs): `Agent` = `spawn_agent` (`fork_turns:
@@ -25,18 +24,15 @@ Workflow and gate are the same on every host; this file maps the skill's words t
   never "the newest directory in the cache". Before the first phase step, check it statically:
   `python3 "$DEV_DIR/scripts/check-superpowers.py" --root <active root>`. `blocked` → name what is
   missing; the steps that need it are blocked, not skipped. Its output names what it did not check —
-  never "up to date". A newer install counts from the next phase boundary (O3);
-  updates only when the user asks (`/dev updates`).
+  never "up to date". A newer install counts from the next phase boundary (O3); updates only on request (`/dev updates`).
 - **Stop hook** (`hooks/gate-check.py`): a reminder, not enforcement, only in Claude Code with the user's
   settings — not on Codex or in OpenBot (not registered there); `check-evidence.py` and the merge helper guard the gate.
-- **Slash commands:** `/dev check` names a workflow. Where the host has no slash commands, the user
-  asks for it by name ("use dev: check").
+- **No slash commands** on the host: the user asks by name ("use dev: check").
 
 ## OpenBot
 
 OpenBot mode: the host offers `openbot.start_task` (deferred tools count). A task is a parallel
-conversation of the same agent; its final answer returns to the agent's chat as a task report,
-`openbot.message_task` continues it. Only the agent's own chat starts tasks — a task never does. Tasks
+conversation of the same agent; its final answer returns to the agent's chat as a task report; `openbot.message_task` continues it. Only the agent's own chat starts tasks — a task never does. Tasks
 share the agent's working directory, so one phase = one branch = one git worktree = `.dev/phase-<N>.md`.
 
 `<slug>` — one slug per phase, the same for task title and a branch
