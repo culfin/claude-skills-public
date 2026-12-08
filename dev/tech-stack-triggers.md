@@ -85,4 +85,4 @@ analyses go into `defaults.phase-types` in ROADMAP.md; `/dev` depends on none. F
 - Tech-Stack Reviews and Security Review are **read-only** — they flag, never fix.
 - Critical findings (wrong RSC boundary, missing DB index on an FK, unsafe threading, SQL injection, auth bypass) → the bundled fix (gate Step B), **before** the Similar-bugs scan (Step C).
 - Notices → note, continue.
-- A missing source (tech skill, stack checkout, bundled docs, design source) → warn; its item is closed per `gate.md`, Evidence rules. The analyzers themselves are always there.
+- A missing source (tech skill not installed, stack checkout under `$DEV_STACK_DIR`, bundled docs, design sources under `$DEV_DESIGN_DIR`) → warn; its item is `skipped: <reason>`, listed under "Skipped checks" (`gate.md`, Evidence rules). The analyzers themselves are always there.
