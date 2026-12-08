@@ -1686,6 +1686,28 @@ def test_named_ci_job_of_a_reusable_workflow_matches_its_inner_runs(tmp_path):
     assert r.returncode == 0 and f"MERGED {sha}" in log, r.stdout
 
 
+def test_every_named_ci_job_of_a_line_is_collected(tmp_path):
+    # review of v4.53.3: the pattern anchored at the line start took only the first `full: CI` of an item
+    m = _slug_module()
+    f = tmp_path / "phase.md"
+    f.write_text("- [x] Typecheck + lint + tests — unit 3 passed; full: CI test; e2e 2 passed; full: CI build @abc\n"
+                 "- [x] Production Build — full: CI Production build, 0 warnings @abc\n"
+                 "- [x] E2E Tests — 4 passed; full: CI e2e @ merge\n"
+                 "- [ ] Other — full: CI open\n- [x] Old — 3 passed; full: CI 1a2b3c4\n")
+    m.CI_JOBS.clear()
+    m.collect_ci_jobs(str(f))
+    assert m.CI_JOBS == {"test", "build", "Production build", "e2e"}
+
+
+def test_second_named_ci_job_of_a_line_is_waited_for(tmp_path):
+    phase = ("## Quality Gate — Phase 1: x\n- [x] Typecheck + lint + tests — unit 3 passed; full: CI test; e2e 2 passed; "
+             "full: CI e2e @abc\n")
+    runs = [_run("lint"), _run("test")]
+    r, log, _ = run(tmp_path, checks=(runs,), pr_phase=phase, extra_state={"branch": ONLY_LINT, "rules": []})
+    assert r.returncode == 6 and not merged(log), r.stdout
+    assert "full: CI e2e" in r.stdout
+
+
 # --- a signal (the lead's task stops, a timeout) removes the temporary files and ends with 128 + its number ---
 
 def wait_for(cond, secs=20):

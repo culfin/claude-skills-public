@@ -586,7 +586,8 @@ CI_WHY = ""  # what a pending ci_state() waits for
 # each must have passed on the head, required check or not. A SHA there (older gates) names no job.
 CI_JOBS = set()
 CI_JOBS_MISSED = {}  # head sha -> polls on which a named job had no passed run (one miss is no verdict)
-CI_JOB_RX = re.compile(r"(?m)^\s*- \[[xX]\] .*?\bfull: CI\s+([^;,@\n]+?)\s*(?:[;,@]|$)")
+CI_ITEM_RX = re.compile(r"(?m)^\s*- \[[xX]\] (.*)$")  # a ticked checklist item
+CI_JOB_RX = re.compile(r"\bfull: CI\s+([^;,@\n]+?)\s*(?=[;,@]|$)")  # every one of an item, not only the first
 
 
 def collect_ci_jobs(path):
@@ -594,7 +595,8 @@ def collect_ci_jobs(path):
         text = open(path, encoding="utf-8").read()
     except OSError:
         return
-    CI_JOBS.update(j for j in CI_JOB_RX.findall(text) if not re.fullmatch(r"[0-9a-f]{7,40}", j))
+    CI_JOBS.update(j for item in CI_ITEM_RX.findall(text) for j in CI_JOB_RX.findall(item)
+                   if not re.fullmatch(r"[0-9a-f]{7,40}", j))
 
 
 def ci_jobs_state(slug, sha):

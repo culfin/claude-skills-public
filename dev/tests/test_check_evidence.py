@@ -491,10 +491,10 @@ class EvidenceTests(unittest.TestCase):
         for ev in ("full: CI", "full: CI;", "full: CI tbd", "full: CI TODO", "full: CI ?", "full: CI …",
                    "full: CI <job>", "full: CI: pending", "full: CI pending (after merge)", "Full: CI pending"):
             self.state([f"- [x] Typecheck + lint + tests — 37 passed; {ev} @{i}"])
-            for as_of, problems in self.gate_dates():
-                self.assertEqual(len(problems), 1, (ev, as_of, problems))
-                self.assertIn("placeholder", problems[0], (ev, as_of))
-                self.assertIn("build, test", problems[0], (ev, as_of))
+            problems = self.run_check()  # an older gate: test_older_gates_keep_the_rules_of_their_date
+            self.assertEqual(len(problems), 1, (ev, problems))
+            self.assertIn("placeholder", problems[0], ev)
+            self.assertIn("build, test", problems[0], ev)
 
     def test_ci_job_spelled_differently_is_rejected(self):
         # The merge helper waits only for `full: CI <job>` as written; another spelling would go unwaited.
@@ -510,10 +510,10 @@ class EvidenceTests(unittest.TestCase):
         self.workflow(self.AFTER_MERGE_YML, "deploy.yml")
         i = self.sid()
         self.state([f"- [x] E2E Tests — e2e 18 passed; full: CI e2e @{i}"])
-        for as_of, problems in self.gate_dates():
-            self.assertEqual(len(problems), 1, (as_of, problems))
-            self.assertIn("'full: CI e2e' is no job that runs on a pull request — jobs that do: build, test", problems[0])
-            self.assertIn(self.HEAVY_HINT, problems[0])
+        problems = self.run_check()
+        self.assertEqual(len(problems), 1, problems)
+        self.assertIn("'full: CI e2e' is no job that runs on a pull request — jobs that do: build, test", problems[0])
+        self.assertIn(self.HEAVY_HINT, problems[0])
 
     def test_ci_job_whose_if_excludes_pull_requests_is_rejected(self):
         # Same workflow, but the job (or the job it needs) runs only on main: no PR ever runs it.
@@ -571,11 +571,105 @@ class EvidenceTests(unittest.TestCase):
 
     def test_repo_without_workflows_rejects_full_ci_with_the_heavy_run_hint(self):
         i = self.sid()
-        self.state([f"- [x] E2E Tests — e2e 18 passed; full: CI e2e @{i}"])
-        for as_of, problems in self.gate_dates():
+        # today any job; an older gate (--as-of before the rule) only a placeholder the merge would wait for in vain
+        for as_of, ev in ((None, "full: CI e2e"), ("2026-12-08", "full: CI pending")):
+            self.state([f"- [x] E2E Tests — e2e 18 passed; {ev} @{i}"])
+            ce.AS_OF = as_of
+            try:
+                problems = self.run_check()
+            finally:
+                ce.AS_OF = None
             self.assertEqual(len(problems), 1, (as_of, problems))
             self.assertIn("no workflow under .github/workflows/", problems[0])
             self.assertIn(self.HEAVY_HINT, problems[0])
+
+    # --- review of v4.53.3 ---
+
+    def test_a_name_ended_by_at_is_still_checked(self):
+        # The merge helper stops the name at `@` too; `pending @ merge` must not slip past unchecked.
+        self.workflow(self.PR_YML)
+        i = self.sid()
+        for ev, needle in (("full: CI pending @ merge", "placeholder"), ("full: CI e2e @main", "'full: CI e2e' is no job")):
+            self.state([f"- [x] E2E Tests — e2e 18 passed; {ev} @{i}"])
+            problems = self.run_check()
+            self.assertEqual(len(problems), 1, (ev, problems))
+            self.assertIn(needle, problems[0], ev)
+
+    def e2e_job(self, cond, on="on:\n  pull_request:\n  push:\n    branches: [main]\n"):
+        self.workflow(on + "jobs:\n  test:\n    runs-on: x\n  e2e:\n" + cond + "    runs-on: x\n")
+        i = self.sid()
+        self.state([f"- [x] E2E Tests — e2e 18 passed; full: CI e2e @{i}"])
+        return self.run_check()
+
+    def test_if_forms_that_exclude_pull_requests(self):
+        for cond in ("    if: github.event_name == 'push'\n", "    if: \"github.event_name == 'push'\"\n",
+                     "    if: 'github.ref == ''refs/heads/main'''\n", "    if: ${{ github.event_name == 'push' }}\n",
+                     "    if: 'refs/heads/main' == github.ref\n", "    if: ${{ 'push' == github.event_name }}\n",
+                     "    if: >-\n      github.event_name == 'push' &&\n      github.actor != 'bot'\n",
+                     "    if: |\n      github.ref == 'refs/heads/main'\n"):
+            problems = self.e2e_job(cond)
+            self.assertEqual(len(problems), 1, (cond, problems))
+            self.assertIn("jobs that do: test", problems[0], cond)
+
+    def test_if_forms_that_can_hold_on_a_pull_request(self):
+        for cond in ("    if: \"!startsWith(github.ref, 'refs/tags/')\"\n",
+                     "    if: ${{ !startsWith(github.ref, 'refs/tags/') }}\n",
+                     "    if: ${{ ! (github.ref == 'refs/heads/main') }}\n", "    if: github.event_name != 'push'\n",
+                     "    if: >-\n      github.event_name == 'pull_request' ||\n      github.ref == 'refs/heads/main'\n"):
+            self.assertEqual(self.e2e_job(cond), [], cond)
+
+    def test_real_job_names_are_never_placeholders(self):
+        for name in ("✅ Test", "[e2e] tests", "Pending checks", "Unknown linter", "NA"):
+            self.workflow(f"on: [pull_request]\njobs:\n  j:\n    name: \"{name}\"\n    runs-on: x\n")
+            i = self.sid()
+            self.state([f"- [x] E2E Tests — e2e 18 passed; full: CI {name} @{i}"])
+            for as_of, problems in self.gate_dates():
+                self.assertEqual(problems, [], (name, as_of))
+
+    def test_a_space_before_the_separator_is_fine(self):
+        self.workflow(self.PR_YML)
+        i = self.sid()
+        self.state([f"- [x] Typecheck + lint + tests — 37 passed; full: CI test ; lint ok @{i}"])
+        self.assertEqual(self.run_check(), [])
+
+    def test_nested_reusable_workflows_are_expanded(self):
+        self.workflow("on: [pull_request]\njobs:\n  a:\n    uses: ./.github/workflows/b.yml\n")
+        self.workflow("on: [workflow_call]\njobs:\n  b:\n    uses: ./.github/workflows/c.yml\n", "b.yml")
+        self.workflow("on: [workflow_call]\njobs:\n  c:\n    name: Playwright\n    runs-on: x\n", "c.yml")
+        i = self.sid()
+        for job in ("a", "a / b", "a / b / Playwright"):
+            self.state([f"- [x] E2E Tests — e2e 18 passed; full: CI {job} @{i}"])
+            self.assertEqual(self.run_check(), [], job)
+        # a workflow that calls itself ends at the depth limit instead of recursing forever
+        self.workflow("on: [pull_request, workflow_call]\njobs:\n  loop:\n    uses: ./.github/workflows/ci.yml\n")
+        self.assertIn("loop / loop", ce.ci_jobs((self.root / ".github/workflows/ci.yml").read_text(), self.root))
+
+    def test_older_gates_keep_the_rules_of_their_date(self):
+        # Before the "ci job" rule (2026-12-09) the merge helper merged what it did not collect (other spellings) and
+        # nothing checked `no CI this run`; only a placeholder the merge helper would wait for in vain is refused.
+        self.workflow(self.PR_YML)
+        self.workflow(self.AFTER_MERGE_YML, "deploy.yml")
+        i = self.sid()
+        ce.AS_OF = "2026-12-08"
+        try:
+            for ev in ("Full: CI pending", "full:CI test", "full: CI", "full: CI e2e", "full: CI 1a2b3c4",
+                       "full: CI: pending"):
+                self.state([f"- [x] E2E Tests — e2e 18 passed; {ev} @{i}"])
+                self.assertEqual(self.run_check(), [], ev)
+            (self.root / "STATE.md").write_text("# State\n\n## Quality Gate — Phase 3: Login\n"
+                                                f"- [x] E2E Tests — e2e 18 passed; full: CI test @{i}\n\n## CI\n"
+                                                "- no CI this run\n")
+            self.assertEqual(self.run_check(), [])
+            for ev in ("full: CI pending", "full: CI TBD", "full: CI ?", "full: CI pending @ merge"):
+                self.state([f"- [x] E2E Tests — e2e 18 passed; {ev} @{i}"])
+                problems = self.run_check()
+                self.assertEqual(len(problems), 1, (ev, problems))
+                self.assertIn("placeholder", problems[0], ev)
+        finally:
+            ce.AS_OF = None
+        for ev in ("Full: CI pending", "full:CI test", "full: CI e2e", "full: CI: pending"):  # today: refused
+            self.state([f"- [x] E2E Tests — e2e 18 passed; {ev} @{i}"])
+            self.assertEqual(len(self.run_check()), 1, ev)
 
     OLD = "0123456789ab"
 

@@ -469,7 +469,7 @@ def check(root, state_file, before_commit=False, repair=False):
             if not related_none and (not counts or min(counts) == 0):
                 problems.append(f"no test count: {name} (write '<N> passed' per suite, N > 0, "
                                 "or 'no tests configured')")
-        if evidence:  # dates itself: a SHA only before the "ci job" rule (ci_problems)
+        if evidence:  # dated inside: before the "ci job" rule only a placeholder the merge would wait for in vain
             problems += ci_problems(root, name, evidence, text)
         if not tag:
             problems.append(f"no @state: {name} (append '@{current}' when checked on this state)")
@@ -598,15 +598,29 @@ _ON_MAIN_ONLY = re.compile(r"""github\.ref\s*==\s*['"]refs/(?:heads|tags)/|githu
                            r"""startsWith\(\s*github\.ref\s*,\s*['"]refs/tags/|github\.ref_type\s*==\s*['"]tag['"]""")
 _EVENT_IS = re.compile(r"""github\.event_name\s*(==|!=)\s*['"]([a-z_]+)['"]""")
 _STATUS_FN = re.compile(r"\b(always|failure|cancelled)\s*\(")
+# `'literal' == github.x` -> `github.x == 'literal'`
+_REVERSED = re.compile(r"""('[^']*'|"[^"]*")\s*(==|!=)\s*(github\.[\w.]+)""")
+
+
+def _if_text(value, sub):
+    """The condition of an `if:` (value, sub-lines from _children): YAML quotes undone, a block scalar or a plain
+    scalar continued on the next lines joined, `${{ … }}` unwrapped."""
+    cond = value.strip()
+    if re.fullmatch(r"[>|][-+]?\d*", cond) or (not cond and sub):
+        cond = " ".join(l.strip() for l in sub if l.strip())
+    if len(cond) > 1 and cond[0] == cond[-1] == "'":
+        cond = cond[1:-1].replace("''", "'")
+    elif len(cond) > 1 and cond[0] == cond[-1] == '"':
+        cond = cond[1:-1].replace('\\"', '"')
+    return re.sub(r"^\$\{\{(.*)\}\}$", r"\1", cond.strip(), flags=re.S).strip()
 
 
 def _never_on_pr(cond, events):
-    """True if a job `if:` cannot hold on a run of EVENTS (a workflow's branch_events): one of its `&&` terms excludes
-    them all. A condition with `||`, `!(` or a status function is never judged (it may still run)."""
-    cond = re.sub(r"^\$\{\{(.*)\}\}$", r"\1", cond.strip().strip("\"'").strip()).strip()
-    if not cond or "||" in cond or re.search(r"!\s*\(", cond) or _STATUS_FN.search(cond):
+    """True if a job `if:` (_if_text) cannot hold on a run of EVENTS (a workflow's branch_events): one of its `&&`
+    terms excludes them all. A condition with `||`, a negation `!` or a status function is never judged (it may run)."""
+    if not cond or "||" in cond or re.search(r"!(?!=)", cond) or _STATUS_FN.search(cond):
         return False
-    for term in cond.split("&&"):
+    for term in _REVERSED.sub(r"\3 \2 \1", cond).split("&&"):
         if _ON_MAIN_ONLY.search(term):
             return True
         m = _EVENT_IS.search(term)
@@ -623,17 +637,20 @@ def _needs(value, sub):
     return [l.strip()[2:].strip().strip("\"'") for l in sub if l.strip().startswith("- ")]
 
 
-def ci_jobs(text, root=None, events=frozenset({"pull_request", "push"})):
+REUSE_DEPTH = 10  # GitHub's own limit on nested reusable workflows (a caller and 9 levels below)
+
+
+def ci_jobs(text, root=None, events=frozenset({"pull_request", "push"}), depth=0):
     """The check-run names of a workflow's jobs that can run on EVENTS: its `name:` (also without a matrix or `(…)`
     suffix), else its id. A job whose `if:` excludes them, or that needs such a job without a status function in its
     own `if:`, is left out. A job calling a reusable workflow `./.github/workflows/<f>` (ROOT given) also adds
-    `<caller> / <callee job>`, the name its runs report."""
+    `<caller> / <callee job>`, the name its runs report, nested up to REUSE_DEPTH levels."""
     jobs = _block(text.splitlines(), "jobs")
     rows = {key: {k: (v, s) for k, v, s in _children(sub)} for key, _value, sub in _children(jobs[1] if jobs else [])}
     never = set()
     for _ in rows:  # until stable: a chain of needs
         for key, keys in rows.items():
-            cond = keys.get("if", ("", []))[0]
+            cond = _if_text(*keys.get("if", ("", [])))
             if key not in never and (_never_on_pr(cond, set(events)) or (
                     not _STATUS_FN.search(cond) and set(_needs(*keys.get("needs", ("", [])))) & never)):
                 never.add(key)
@@ -652,16 +669,16 @@ def ci_jobs(text, root=None, events=frozenset({"pull_request", "push"})):
         out |= callers
         uses = keys.get("uses", ("", []))[0].strip("\"'")
         callee = Path(root) / uses[2:] if root and uses.startswith("./.github/workflows/") else None
-        if callee and callee.is_file():
-            inner = ci_jobs(callee.read_text(encoding="utf-8", errors="replace"), None, events)
+        if callee and depth < REUSE_DEPTH - 1 and callee.is_file():
+            inner = ci_jobs(callee.read_text(encoding="utf-8", errors="replace"), root, events, depth + 1)
             out |= {f"{c} / {j}" for c in callers for j in inner}
     return {j for j in out if j}
 
 
-# `full: CI` in any spelling, with whatever follows up to `;`, `,`, `@` or the end (the merge helper reads only
-# `full: CI <job>` exactly as written). A first character that no job name starts with, or a word that only
-# says the run is still to come, is a placeholder.
-CI_FULL_ANY = re.compile(r"\bfull\s*:\s*CI\b:?[ \t]*([^;,@]*?)\s*(?=[;,]|$)", re.I)
+# `full: CI` in any spelling, with whatever follows up to `;`, `,`, `@` or the end, as the merge helper stops it; the
+# merge helper reads only `full: CI <job>` exactly so. An unknown name that starts with a character no job name
+# starts with, or with a word that only says the run is still to come, is a placeholder.
+CI_FULL_ANY = re.compile(r"\bfull\s*:\s*CI\b:?[ \t]*([^;,@]*?)\s*(?=[;,@]|$)", re.I)
 PLACEHOLDER = re.compile(r"(?:[^\w]|(?:pending|tbd|tba|tbc|todo|to do|wip|later|unknown|none|n/?a|xx+)(?=$|[\s(.:!?]))",
                          re.I)
 LOCAL_RUN = ("a suite the PR's CI does not run (e.g. E2E only after the merge) runs locally under machine.py heavy run "
@@ -671,21 +688,24 @@ LOCAL_RUN = ("a suite the PR's CI does not run (e.g. E2E only after the merge) r
 
 def ci_problems(root, name, evidence, text=""):
     """`full: CI <job>` (gate.md, "Local or CI"): each must name a job that runs on the PR in a workflow of the repo.
-    Older gates (before the "ci job" rule) may name a SHA there. Any other name is checked whatever the gate's date:
-    the merge helper waits for it anyway and stops when it never runs."""
+    Before the "ci job" rule (--as-of) only a placeholder in the form the merge helper collects is refused: it would
+    wait for that name in vain."""
     problems = []
     for m in CI_FULL_ANY.finditer(evidence):
-        problems += _ci_problem(root, name, m.group(0), m.group(1).strip(), text) or []
+        problems += _ci_problem(root, name, m.group(0).strip(), m.group(1).strip(), text) or []
     return problems
 
 
 def _ci_problem(root, name, written, job, text):
-    if re.fullmatch(r"[0-9a-f]{7,40}", job):
-        if not rule_applies("ci job"):
-            return None
+    strict = rule_applies("ci job")
+    exact = bool(re.fullmatch(r"full: CI\s+" + re.escape(job), written)) and bool(job)
+    sha = bool(re.fullmatch(r"[0-9a-f]{7,40}", job))
+    if not strict and (not exact or sha or not PLACEHOLDER.match(job)):
+        return None  # an older gate: a SHA, a spelling the merge helper ignores, or a name it waits for
+    if sha:
         return [f"{name}: 'full: CI {job}' names a SHA — name the CI job that runs it (gate.md, \"Local or CI\")"]
     ci = re.search(r"^## CI\s*$(.*?)(?=^## |\Z)", text, re.M | re.S)
-    if ci and re.search(r"no CI this run", ci.group(1), re.I):
+    if strict and ci and re.search(r"no CI this run", ci.group(1), re.I):
         return [f"{name}: '{written}' but the phase's ## CI says 'no CI this run' — run it locally under machine.py "
                 "heavy run <repo> --holder <branch> --wait-min 60 -- <command> (gate.md, \"Local or CI\")"]
     files = sorted(p for p in (Path(root) / ".github" / "workflows").glob("*")
@@ -697,21 +717,23 @@ def _ci_problem(root, name, written, job, text):
                 "name its count (gate.md, \"Local or CI\")"]
     branch = [(t, branch_events(t)) for t in texts]
     branch = [(t, ev) for t, ev in branch if ev]
+    if not strict and job.casefold() in {j.casefold() for t in texts for j in ci_jobs(t, root)}:
+        return None  # an older gate: a real job's name, whatever it runs on
     if not branch:
         return [f"{name}: '{written}' but no workflow runs on a pull request or a branch push, so CI checks "
                 "nothing before the merge — run it locally under machine.py heavy run <repo> --holder <branch> "
                 "--wait-min 60 -- <command> (gate.md, \"Local or CI\")"]
     jobs = set().union(*(ci_jobs(t, root, ev) for t, ev in branch))
     listed = ", ".join(sorted(jobs, key=str.casefold)) or "none"
+    if job.casefold() in {j.casefold() for j in jobs}:
+        if not exact:
+            return [f"{name}: '{written}' — write it as 'full: CI {job}': the merge helper waits only for that form"]
+        return None
     if not job or PLACEHOLDER.match(job):
         return [f"{name}: '{written}' is a placeholder, not a CI job — jobs that run on a pull request here: {listed}. "
                 f"Name one only if it runs this suite; {LOCAL_RUN}"]
-    if job.casefold() not in {j.casefold() for j in jobs}:
-        return [f"{name}: 'full: CI {job}' is no job that runs on a pull request — jobs that do: {listed}. Name one as "
-                f"its check run is named, and only if it runs this suite; {LOCAL_RUN}"]
-    if not re.fullmatch(r"full: CI\s+" + re.escape(job), written):
-        return [f"{name}: '{written}' — write it as 'full: CI {job}': the merge helper waits only for that form"]
-    return None
+    return [f"{name}: 'full: CI {job}' is no job that runs on a pull request — jobs that do: {listed}. Name one as "
+            f"its check run is named, and only if it runs this suite; {LOCAL_RUN}"]
 
 
 def register_problems(state_file):
