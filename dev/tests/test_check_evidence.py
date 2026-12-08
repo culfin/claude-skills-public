@@ -671,6 +671,51 @@ class EvidenceTests(unittest.TestCase):
             self.state([f"- [x] E2E Tests — e2e 18 passed; {ev} @{i}"])
             self.assertEqual(len(self.run_check()), 1, ev)
 
+    # --- second review of v4.53.3 ---
+
+    def test_a_multi_line_if_keeps_its_continuation(self):
+        # pyyaml reads a plain or quoted scalar over several lines as one string: the `||` on line 2 counts.
+        for cond in ("    if: github.ref == 'refs/heads/main'\n      || github.event_name == 'pull_request'\n",
+                     "    if: \"github.ref == 'refs/heads/main'\n      || github.event_name == 'pull_request'\"\n",
+                     "    if: ${{ github.ref == 'refs/heads/main'\n      || github.event_name == 'pull_request' }}\n"):
+            self.assertEqual(self.e2e_job(cond), [], cond)
+        problems = self.e2e_job("    if: github.ref == 'refs/heads/main'\n      && github.actor != 'bot'\n")
+        self.assertEqual(len(problems), 1, problems)
+
+    def test_a_real_job_after_the_merge_is_no_placeholder(self):
+        self.workflow(self.PR_YML)
+        self.workflow("on:\n  push:\n    branches: [main]\njobs:\n  d:\n    name: Pending deploy\n    runs-on: x\n",
+                      "deploy.yml")
+        i = self.sid()
+        self.state([f"- [x] E2E Tests — e2e 18 passed; full: CI Pending deploy @{i}"])
+        problems = self.run_check()
+        self.assertEqual(len(problems), 1, problems)
+        self.assertIn("'full: CI Pending deploy' is no job that runs on a pull request — jobs that do: build, test",
+                      problems[0])
+
+    def test_no_related_tests_with_a_name_ended_by_at(self):
+        self.workflow(self.PR_YML)
+        i = self.sid()
+        self.state([f"- [x] Typecheck + lint + tests — 0 errors; no related tests; full: CI test @ run 12 @{i}"])
+        self.assertEqual(self.run_check(), [])
+
+    def test_a_self_calling_workflow_is_expanded_once(self):
+        import time
+        jobs = "".join(f"  j{k}:\n    uses: ./.github/workflows/ci.yml\n" for k in range(4))
+        self.workflow("on: [pull_request, workflow_call]\njobs:\n" + jobs)
+        start = time.monotonic()
+        names = ce.ci_jobs((self.root / ".github/workflows/ci.yml").read_text(), self.root)
+        self.assertLess(time.monotonic() - start, 2)
+        self.assertIn("j0 / j1", names)
+        self.assertFalse([n for n in names if n.count(" / ") > 1], sorted(names)[:5])
+
+    def test_a_bang_inside_a_string_does_not_stop_judging(self):
+        problems = self.e2e_job("    if: contains(github.event.head_commit.message, 'go!') && "
+                                "github.ref == 'refs/heads/main'\n")
+        self.assertEqual(len(problems), 1, problems)
+        self.assertEqual(self.e2e_job("    if: contains(github.ref, 'x') && !contains(github.ref, 'refs/heads/main')\n"),
+                         [])
+
     OLD = "0123456789ab"
 
     def test_review_items_valid_with_current_fix_review(self):

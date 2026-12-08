@@ -126,7 +126,7 @@ COUNT = re.compile(r"\b(\d+)\s+(?:tests?\s+)?passed\b", re.I)
 NO_TESTS = re.compile(r"\bno tests configured\b", re.I)
 # The full run is the PR's CI (gate.md, "Local or CI"): `full: CI <job>`; a test item whose diff reaches no test
 # may say `no related tests` instead of a count, but only beside such a CI job.
-CI_FULL = re.compile(r"\bfull: CI\s+([^;,@]+?)\s*(?:[;,]|$)")
+CI_FULL = re.compile(r"\bfull: CI\s+([^;,@]+?)\s*(?=[;,@]|$)")
 NO_RELATED = re.compile(r"\bno related tests\b", re.I)
 # Design detector and Motion review left the gate in v4.18.0; checklists written before still list them.
 LEGACY = ("design detector", "motion review")
@@ -605,10 +605,9 @@ _REVERSED = re.compile(r"""('[^']*'|"[^"]*")\s*(==|!=)\s*(github\.[\w.]+)""")
 
 def _if_text(value, sub):
     """The condition of an `if:` (value, sub-lines from _children): YAML quotes undone, a block scalar or a plain
-    scalar continued on the next lines joined, `${{ … }}` unwrapped."""
-    cond = value.strip()
-    if re.fullmatch(r"[>|][-+]?\d*", cond) or (not cond and sub):
-        cond = " ".join(l.strip() for l in sub if l.strip())
+    scalar (plain or quoted) continued on the next lines joined, `${{ … }}` unwrapped."""
+    block = re.fullmatch(r"[>|][-+]?\d*", value.strip())
+    cond = " ".join(l.strip() for l in ([] if block else [value]) + list(sub) if l.strip())
     if len(cond) > 1 and cond[0] == cond[-1] == "'":
         cond = cond[1:-1].replace("''", "'")
     elif len(cond) > 1 and cond[0] == cond[-1] == '"':
@@ -618,8 +617,10 @@ def _if_text(value, sub):
 
 def _never_on_pr(cond, events):
     """True if a job `if:` (_if_text) cannot hold on a run of EVENTS (a workflow's branch_events): one of its `&&`
-    terms excludes them all. A condition with `||`, a negation `!` or a status function is never judged (it may run)."""
-    if not cond or "||" in cond or re.search(r"!(?!=)", cond) or _STATUS_FN.search(cond):
+    terms excludes them all. A condition with `||`, a negation `!` or a status function outside a string literal is
+    never judged (it may run)."""
+    bare = re.sub(r"'(?:[^']|'')*'|\"[^\"]*\"", "''", cond)  # string literals blanked: their `!` or `||` is text
+    if not cond or "||" in bare or re.search(r"!(?!=)", bare) or _STATUS_FN.search(bare):
         return False
     for term in _REVERSED.sub(r"\3 \2 \1", cond).split("&&"):
         if _ON_MAIN_ONLY.search(term):
@@ -641,18 +642,19 @@ def _needs(value, sub):
 REUSE_DEPTH = 10  # GitHub's own limit on nested reusable workflows (a caller and 9 levels below)
 
 
-def ci_jobs(text, root=None, events=frozenset({"pull_request", "push"}), depth=0):
+def ci_jobs(text, root=None, events=frozenset({"pull_request", "push"}), depth=0, seen=frozenset()):
     """The check-run names of a workflow's jobs that can run on EVENTS: its `name:` (also without a matrix or `(…)`
     suffix), else its id. A job whose `if:` excludes them, or that needs such a job without a status function in its
     own `if:`, is left out. A job calling a reusable workflow `./.github/workflows/<f>` (ROOT given) also adds
-    `<caller> / <callee job>`, the name its runs report, nested up to REUSE_DEPTH levels."""
+    `<caller> / <callee job>`, the name its runs report, nested up to REUSE_DEPTH levels; a workflow already being
+    expanded (SEEN) is not expanded again. EVENTS None: every job, no `if:` judged."""
     jobs = _block(text.splitlines(), "jobs")
     rows = {key: {k: (v, s) for k, v, s in _children(sub)} for key, _value, sub in _children(jobs[1] if jobs else [])}
     never = set()
     for _ in rows:  # until stable: a chain of needs
         for key, keys in rows.items():
             cond = _if_text(*keys.get("if", ("", [])))
-            if key not in never and (_never_on_pr(cond, set(events)) or (
+            if events is not None and key not in never and (_never_on_pr(cond, set(events)) or (
                     not _STATUS_FN.search(cond) and set(_needs(*keys.get("needs", ("", [])))) & never)):
                 never.add(key)
     out = set()
@@ -670,8 +672,9 @@ def ci_jobs(text, root=None, events=frozenset({"pull_request", "push"}), depth=0
         out |= callers
         uses = keys.get("uses", ("", []))[0].strip("\"'")
         callee = Path(root) / uses[2:] if root and uses.startswith("./.github/workflows/") else None
-        if callee and depth < REUSE_DEPTH - 1 and callee.is_file():
-            inner = ci_jobs(callee.read_text(encoding="utf-8", errors="replace"), root, events, depth + 1)
+        if callee and depth < REUSE_DEPTH - 1 and callee.resolve() not in seen and callee.is_file():
+            inner = ci_jobs(callee.read_text(encoding="utf-8", errors="replace"), root, events, depth + 1,
+                            seen | {callee.resolve()})
             out |= {f"{c} / {j}" for c in callers for j in inner}
     return {j for j in out if j}
 
@@ -718,8 +721,9 @@ def _ci_problem(root, name, written, job, text):
                 "name its count (gate.md, \"Local or CI\")"]
     branch = [(t, branch_events(t)) for t in texts]
     branch = [(t, ev) for t, ev in branch if ev]
-    if not strict and job.casefold() in {j.casefold() for t in texts for j in ci_jobs(t, root)}:
-        return None  # an older gate: a real job's name, whatever it runs on
+    every = {j.casefold() for t in texts for j in ci_jobs(t, root, None)}  # whatever they run on
+    if not strict and job.casefold() in every:
+        return None  # an older gate: a real job's name
     if not branch:
         return [f"{name}: '{written}' but no workflow runs on a pull request or a branch push, so CI checks "
                 "nothing before the merge — run it locally under machine.py heavy run <repo> --holder <branch> "
@@ -730,7 +734,7 @@ def _ci_problem(root, name, written, job, text):
         if not exact:
             return [f"{name}: '{written}' — write it as 'full: CI {job}': the merge helper waits only for that form"]
         return None
-    if not job or PLACEHOLDER.match(job):
+    if not job or (PLACEHOLDER.match(job) and job.casefold() not in every):
         return [f"{name}: '{written}' is a placeholder, not a CI job — jobs that run on a pull request here: {listed}. "
                 f"Name one only if it runs this suite; {LOCAL_RUN}"]
     return [f"{name}: 'full: CI {job}' is no job that runs on a pull request — jobs that do: {listed}. Name one as "
