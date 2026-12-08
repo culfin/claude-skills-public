@@ -39,7 +39,10 @@ Entry fields:
               R-reachable security, data integrity, calculation or noticeable performance risk on a
                           real path
               R-latent    the same only as a second line of defence or in theory
-              W           maintainability (dead code, docs, duplicates, structure); W-test: a test gap
+              W           maintainability (dead code, docs, duplicates, structure); W-test: a test gap.
+                          A W-test or a test key (`test-cannot-fail`) at a file the reporting phase
+                          changed (`--by "phase N"`, diff against its phase file's `Phase base:`) is
+                          refused: a weak test of the phase is critical, fixed in this round (gate.md)
               S           style or convention; --guard names the lint, test or check that would
                           enforce it, without one it is fixed when the file is next touched
               (FP and Q are no entries: a false positive is dismissed with its reason in the gate
@@ -306,8 +309,41 @@ def file_of(loc):
     return m.group("path") if m else loc
 
 
+TEST_KEY = re.compile(r"(^|-)tests?(-|$)")
+PHASE_BY = re.compile(r"^phase (\S+)$")
+
+
+def phase_files(root, by):
+    """Paths the reporting phase changed (relative to root and to the git top level), from its phase file's
+    `Phase base:` (and `Phase head:`); empty when BY is no phase or the base is unknown."""
+    m = PHASE_BY.match(by.strip())
+    f = Path(root) / ".dev" / f"phase-{m.group(1)}.md" if m else None
+    if not f or not f.is_file():
+        return set()
+    text = f.read_text(encoding="utf-8")
+    base = re.search(r"^Phase base:\s*([0-9a-f]{7,40})\b", text, re.M)
+    head = re.search(r"^Phase head:\s*([0-9a-f]{7,40})\b", text, re.M)
+    if not base:
+        return set()
+    out = set()
+    for rel in (["--relative"], []):
+        r = git(root, "diff", "--name-only", *rel, base.group(1), *([head.group(1)] if head else []), "--")
+        if r is None or r.returncode:
+            return set()
+        out.update(r.stdout.split("\n"))
+    if not head:
+        r = git(root, "ls-files", "--others", "--exclude-standard")
+        out.update(r.stdout.split("\n") if r is not None and not r.returncode else [])
+    return {p for p in out if p}
+
+
 def add(root, cls, key, at, by, text, source=None, guard=None, date=None, priority=None, branch=None):
     """Returns the output line; raises ValueError for an entry the register refuses."""
+    if cls != "Q" and (cls == "W-test" or TEST_KEY.search(key or "")):
+        mine = sorted({file_of(a) for a in at or []} & phase_files(root, by))
+        if mine:
+            raise ValueError(f"a weak or missing test in a file {by} changes ({', '.join(mine)}) is critical: "
+                             "fix it in this round (gate.md Step B), not in the register")
     if cls == "Q":
         return ask(root, key, at, by, text, source, date, priority)
     if cls in NOT_ENTRIES:

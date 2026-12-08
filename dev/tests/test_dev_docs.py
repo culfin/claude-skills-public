@@ -1145,6 +1145,18 @@ class DevDocsTests(unittest.TestCase):
         self.assertIn("`defaults.archive` applies, `roadmap-creation.md` Align step 2); run the `guards:` it names, "
                       "green → commit `roadmap: archive <milestone>`", cm)
 
+    def test_weak_test_is_a_fix_round_not_a_register_note(self):
+        # Owner 2026-12-08: a weak test triggers a fix round at once, never a register note (67 of 73
+        # test-weakness entries stayed open). The register refuses them (quality-register.py add).
+        gate, slim = " ".join(text("gate.md").split()), " ".join(text("gate-slim.md").split())
+        self.assertIn("`W-test` a test gap in a file the phase did not change", gate)
+        self.assertIn("**So is a weak test in a file the phase diff changes** (cannot fail, green on the phase base, "
+                      "too loose, a mock or copy instead of the real path, a guard that misses cases): this round "
+                      "fixes it; `add` refuses it.", gate)
+        self.assertIn("on unchanged lines, and so is a weak test there (`gate.md` Step B): it goes into the next fix round", slim)
+        # A guard test without its planted violation is fixed, never undone or allowed away.
+        self.assertIn("undo it (`guard-…`: add the self-test or glob instead)", gate)
+
     def test_word_budget(self):
         # Keep /dev lean: hot path read on every phase (models.md included since v4), whole skill not above v2.
         def words(f):

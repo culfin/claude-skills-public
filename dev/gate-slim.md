@@ -31,7 +31,7 @@ Only with ROADMAP.md frontmatter `defaults.gate: slim`. Replaces `gate.md`'s che
    owner lifts it, per round: its and each later round's evidence add `; approved round <k>: "<owner's
    words>" <YYYY-MM-DD>` (card: `card "<title>"`).
 5. **A critical in a file the phase diff changes, or one that bypasses an acceptance criterion, is an
-   in-spec gap** — also when pre-existing or on unchanged lines: it goes into the next fix round, never
+   in-spec gap** — also when pre-existing or on unchanged lines, and so is a weak test there (`gate.md` Step B): it goes into the next fix round, never
    a follow-up (a migration it needs is written; running it beyond dev stays a halt). Any other finding
    outside the spec, pre-existing one or unfixed note is **never a ROADMAP.md milestone or phase**: triage
    it and record it in the register as `gate.md` Step B's first bullets say (`quality-register.py add`; FP →

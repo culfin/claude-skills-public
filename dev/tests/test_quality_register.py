@@ -502,5 +502,56 @@ class RegisterTests(unittest.TestCase):
         self.assertIn("merge=union", r.stdout)
 
 
+class WeakTestInPhaseDiffTests(unittest.TestCase):
+    """A weak test in a file the phase changes is a critical for this round's fix (gate.md Step B), not a note."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.root = Path(self.tmp.name)
+        g = lambda *a: subprocess.run(["git", "-C", str(self.root), *a], check=True, capture_output=True, text=True).stdout
+        g("init", "-q")
+        g("config", "user.email", "t@example.com")
+        g("config", "user.name", "t")
+        (self.root / "tests").mkdir()
+        (self.root / "tests" / "old.test.ts").write_text("expect(a).toBe(1)\n")
+        (self.root / "ROADMAP.md").write_text("# Roadmap\n")
+        g("add", "-A")
+        g("commit", "-qm", "base")
+        base = g("rev-parse", "HEAD").strip()
+        (self.root / ".dev").mkdir()
+        (self.root / ".dev" / "phase-7.md").write_text(f"Branch: phase-7-x\n\n## Position\n\nPhase base: {base}\n")
+        (self.root / "tests" / "price.test.ts").write_text("expect(price()).toBeDefined()\n")
+        (self.root / "src").mkdir()
+        (self.root / "src" / "price.ts").write_text("export const price = () => 1\n")
+        g("add", "src/price.ts")
+        g("commit", "-qm", "phase work")
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def add(self, cls, key, at, by="phase 7"):
+        out, err = io.StringIO(), io.StringIO()
+        with redirect_stdout(out), redirect_stderr(err):
+            code = qr.main(["--root", str(self.root), "add", "--class", cls, "--key", key, "--at", at, "--by", by,
+                            "--text", "passes on the old code", "--date", "2026-12-08"])
+        return code, out.getvalue(), err.getvalue()
+
+    def test_weak_test_in_phase_diff_is_refused(self):
+        for cls, key, at in (("W-test", "test-cannot-fail", "tests/price.test.ts:1"),   # untracked, new
+                             ("W", "pricing-test-fidelity", "tests/price.test.ts:1"),
+                             ("W-test", "price-coverage", "src/price.ts:1")):          # committed in the phase
+            with self.subTest(key=key, at=at):
+                code, out, err = self.add(cls, key, at)
+                self.assertEqual(code, 1, out)
+                self.assertIn("critical", err)
+                self.assertIn("gate.md", err)
+        self.assertFalse((self.root / "docs" / "quality" / "register.jsonl").exists())
+
+    def test_weak_test_outside_phase_diff_or_outside_a_phase_is_an_entry(self):
+        self.assertEqual(self.add("W-test", "test-cannot-fail", "tests/old.test.ts:1")[0], 0)
+        self.assertEqual(self.add("W-test", "test-cannot-fail", "tests/price.test.ts:1", by="check 2026-12-08")[0], 0)
+        self.assertEqual(self.add("W", "price-naming", "src/price.ts:1")[0], 0)
+
+
 if __name__ == "__main__":
     unittest.main()

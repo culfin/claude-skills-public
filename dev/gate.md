@@ -179,8 +179,10 @@ substitute counts (same analyzer file in another subagent, or an equivalent tool
 - **First triage every non-critical finding** (ledger `minor`/`parked` lines too): `F` a defect users meet
   (wrong result, broken page or URL, wrong display, crash, barrier); `R-reachable` a security, data,
   calculation or noticeable performance risk on a real path, `R-latent` only in theory or behind another
-  guard; `W` maintainability (`W-test` a test gap); `S` style; `FP` a misreading or against a decision,
+  guard; `W` maintainability (`W-test` a test gap in a file the phase did not change); `S` style; `FP` a misreading or against a decision,
   ADR or the threat model; `Q` for the owner. **`F` in a changed file or against a criterion is critical.**
+  **So is a weak test in a file the phase diff changes** (cannot fail, green on the phase base, too loose,
+  a mock or copy instead of the real path, a guard that misses cases): this round fixes it; `add` refuses it.
   FP → `Not findings:` with reason and reference; Q → `add --class Q --priority <P1–P3>` as
   below (the next Quality phase asks it, no halt now) and `Questions:`.
   The rest, one entry per cause however small: `python3 "$DEV_DIR/scripts/quality-register.py" add --class
@@ -212,7 +214,7 @@ input, whole codebase. A confirmed twin goes back through Step B; complex ones: 
 1. **Typecheck + lint + tests and Production Build in parallel** — two background commands
    ("Project Commands per Stack"; their end wakes you; an OpenBot task: `runtime.md`); sequential only if both write the same output directory.
    Before `[gate-pass]` also run `python3 "$DEV_DIR/scripts/floor-guard.py" --base <phase base>` (`--root` as for the tier); its result
-   (`floor-guard: 0 critical` or the list) joins that evidence. Full runs that rules send to CI: affected suites locally, evidence `<n> passed; full: CI <sha>`; `[x]` waits for that SHA `green`, then names that run's counts and id (`ci.md`). A critical finding blocks: undo it,
+   (`floor-guard: 0 critical` or the list) joins that evidence. Full runs that rules send to CI: affected suites locally, evidence `<n> passed; full: CI <sha>`; `[x]` waits for that SHA `green`, then names that run's counts and id (`ci.md`). A critical finding blocks: undo it (`guard-…`: add the self-test or glob instead),
    or record it in `.floor-guard-allow` with the reason after the user's explicit approval. Notes
    (type or lint suppressions) never block; list them in the gate summary.
 2. **E2E Tests** after the build — small tier only if UI files or a user flow changed, large tier
