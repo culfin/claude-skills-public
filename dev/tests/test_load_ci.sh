@@ -31,8 +31,23 @@ watch(){ PATH="$tmp/bin:$PATH" STUB_DIR="$tmp/stub" DEV_CI_INTERVAL=0 DEV_CI_SET
 
 echo '[{"databaseId":1,"status":"completed","conclusion":"success","name":"ci"},{"databaseId":2,"status":"completed","conclusion":"success","name":"e2e"}]' > "$tmp/stub/answer"
 [[ "$(watch)" == "green 1 2" ]] && ok "all success -> green" || bad "green: $(cat "$tmp/status")"
-echo '[{"databaseId":1,"status":"completed","conclusion":"success","name":"ci"},{"databaseId":2,"status":"completed","conclusion":"skipped","name":"e2e"}]' > "$tmp/stub/answer"
-[[ "$(watch)" == "red e2e=skipped" ]] && ok "skipped -> red" || bad "skipped: $(cat "$tmp/status")"
+# A workflow whose only job is skipped on purpose (`if:` for Dependabot PRs) ends `skipped`: not red. The
+# green line names only runs that tested the commit; neutral counts as passed (as GitHub does).
+echo '[{"databaseId":1,"status":"completed","conclusion":"success","name":"ci"},{"databaseId":2,"status":"completed","conclusion":"skipped","name":"label"}]' > "$tmp/stub/answer"
+[[ "$(watch)" == "green 1" ]] && ok "skipped beside success -> green" || bad "skipped: $(cat "$tmp/status")"
+echo '[{"databaseId":1,"status":"completed","conclusion":"success","name":"ci"},{"databaseId":2,"status":"completed","conclusion":"neutral","name":"lint"}]' > "$tmp/stub/answer"
+[[ "$(watch)" == "green 1 2" ]] && ok "neutral -> green" || bad "neutral: $(cat "$tmp/status")"
+echo '[{"databaseId":1,"status":"completed","conclusion":"failure","name":"ci"},{"databaseId":2,"status":"completed","conclusion":"skipped","name":"label"}]' > "$tmp/stub/answer"
+[[ "$(watch)" == "red ci=failure" ]] && ok "red names the failed run, not the skipped one" || bad "red+skipped: $(cat "$tmp/status")"
+echo '[{"databaseId":3,"status":"completed","conclusion":"neutral","name":"lint"},{"databaseId":4,"status":"completed","conclusion":"skipped","name":"label"}]' > "$tmp/stub/answer"
+[[ "$(watch)" == "green 3" ]] && ok "neutral beside skipped -> green" || bad "neutral only: $(cat "$tmp/status")"
+# Every run skipped: nothing tested the commit. Never green (the old protection), not red either: none,
+# and only after DEV_CI_NONE_AFTER like a commit without runs (a real run may still be registered).
+echo '[{"databaseId":1,"status":"completed","conclusion":"skipped","name":"ci"},{"databaseId":2,"status":"completed","conclusion":"skipped","name":"label"}]' > "$tmp/stub/answer"
+[[ "$(watch)" == "none" ]] && ok "all skipped -> none" || bad "all skipped: $(cat "$tmp/status")"
+PATH="$tmp/bin:$PATH" STUB_DIR="$tmp/stub" DEV_CI_INTERVAL=0 DEV_CI_SETTLE=0 DEV_CI_NONE_AFTER=99 DEV_CI_MAX=1 \
+  bash "$here/scripts/ci-watch.sh" abc123 "$tmp/status"
+[[ "$(cat "$tmp/status")" == "timeout" ]] && ok "all skipped waits like no run" || bad "all skipped wait: $(cat "$tmp/status")"
 echo '[]' > "$tmp/stub/answer"
 [[ "$(watch)" == "none" ]] && ok "no run -> none" || bad "none: $(cat "$tmp/status")"
 echo '[{"databaseId":1,"status":"in_progress","conclusion":"","name":"ci"}]' > "$tmp/stub/answer"
@@ -79,6 +94,16 @@ echo "[$(run "$A" 123 cancelled)]" > "$tmp/stub2/branch"
 echo "[$(run "$C" 789 success),$(run "$A" 123 cancelled)]" > "$tmp/stub2/branch"
 [[ "$(follow)" == "red ci=cancelled" ]] && ok "non_descendant_newer_run_is_ignored" \
   || bad "non_descendant_newer_run_is_ignored: $(cat "$tmp/status2")"
+# a skipped run beside the cancelled one does not stop following the descendant
+echo "[$(run "$A" 123 cancelled),{\"databaseId\":124,\"status\":\"completed\",\"conclusion\":\"skipped\",\"name\":\"label\"}]" \
+  > "$tmp/stub2/commit-$A"
+echo "[$(run "$B" 456 success),$(run "$A" 123 cancelled)]" > "$tmp/stub2/branch"
+[[ "$(follow)" == "green 456 via ${B:0:7}" ]] && ok "cancelled_and_skipped_followed_to_descendant" \
+  || bad "cancelled_and_skipped_followed_to_descendant: $(cat "$tmp/status2")"
+echo "[$(run "$C" 789 success),$(run "$A" 123 cancelled)]" > "$tmp/stub2/branch"
+[[ "$(follow)" == "red ci=cancelled" ]] && ok "cancelled_and_skipped_without_descendant_names_only_cancelled" \
+  || bad "cancelled_and_skipped_without_descendant_names_only_cancelled: $(cat "$tmp/status2")"
+echo "[$(run "$A" 123 cancelled)]" > "$tmp/stub2/commit-$A"
 # gate and completion commit pushed together: the gate SHA has no run, the head (descendant) has
 rm -f "$tmp/stub2/commit-$A"
 echo "[$(run "$B" 456 success)]" > "$tmp/stub2/branch"

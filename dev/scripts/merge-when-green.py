@@ -24,7 +24,8 @@ check sends the script back to re-check capacity, head, base and CI before the m
 CI green: with required status checks on the PR's base branch (classic branch protection from
 repos/O/R/branches/<base>, plus every active ruleset from rules/branches/<base>) only they count — each must be
 reported (by its app, when one is set; a legacy status only without an app) and every run of its name pass
-(success, neutral, skipped: GitHub counts a skipped job as passed); other checks never block (a job queued for
+(success, neutral, skipped: GitHub counts a skipped job as passed; when every check counts and every run was
+skipped, the head merges as GitHub allows, named "nothing tested the head"); other checks never block (a job queued for
 ever on a runner it may not use), a failed one is named; check suites are not read then; both sources are read
 again on every CI read. Without required checks, or when either source is unreadable (no right, error, protection
 hidden from the token), a ruleset holds a rule that may block on more (workflows, code_scanning, required_deployments,
@@ -302,7 +303,10 @@ def follow_deploy(slug, sha, a):
             if quiet_since is None or len(runs) != seen:
                 quiet_since, seen = time.monotonic(), len(runs)
             if time.monotonic() - quiet_since >= a.deploy_settle:
-                say(f"deploy green for {sha} ({len(runs)} run(s))")
+                if all(r.get("conclusion") == "skipped" for r in runs):  # jobs' `if:` false: nothing deployed
+                    say(f"every deploy run skipped for {sha} ({len(runs)} run(s)) -> nothing deploys this merge")
+                else:
+                    say(f"deploy green for {sha} ({len(runs)} run(s))")
                 return 0
         else:
             quiet_since = None
@@ -759,6 +763,10 @@ def ci_state(slug, sha, no_pr_ci=False, base_sha=None, base_ref=None):
             CI_WHY = (f"GitHub requires {', '.join(missing)} (named when it refused the merge): not reported yet"
                       + ("; status list incomplete" if (status.get("total_count") or 0) > len(status.get("statuses") or []) else ""))
             return "pending"
+        if runs and all(c == "skipped" for c in done) and legacy is None:
+            # GitHub merges it (a skipped job counts as passed: a path-filtered docs-only PR), so does this helper —
+            # never silently: nothing tested the head (ci-watch.sh calls such a SHA `none`, never green)
+            tell("every check run skipped: nothing tested the head (merging as GitHub allows)")
         if not runs and no_pr_ci:
             # the base too: a pull_request_target workflow runs from the base branch, not from the PR head
             why = (pr_trigger_workflow(slug, sha, base_ref)

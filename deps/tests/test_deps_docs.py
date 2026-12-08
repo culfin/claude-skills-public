@@ -24,6 +24,14 @@ class ScanDocTests(unittest.TestCase):
             self.assertIn(needle, merge)
         self.assertIn("| 37 |", text("SKILL.md"))
 
+    def test_skipped_check_is_not_red_and_all_skipped_is_not_green(self):
+        # 2026-12-08: a check skipped by its job's `if:` (a preview deploy not for Dependabot) fit none of
+        # green/red/pending, so a PR with only that beside green checks was never merged.
+        merge = " ".join(text("references/merge.md").split())
+        self.assertIn("All checks `COMPLETED` with `SUCCESS`, `NEUTRAL` or `SKIPPED` (a job whose `if:` is false), "
+                      "at least one `SUCCESS` or `NEUTRAL` → **green**", merge)
+        self.assertIn("All checks `SKIPPED` → **not green**: nothing tested the head", merge)
+
 
 if __name__ == "__main__":
     unittest.main()
