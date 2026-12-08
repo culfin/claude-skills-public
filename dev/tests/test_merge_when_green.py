@@ -1810,7 +1810,7 @@ def no_leftovers(tmp_path, tmp):
 
 
 def test_sigterm_during_the_evidence_cleanup_still_removes_everything(tmp_path):
-    # review of v4.52.1: a signal inside a `finally` cut the rest of that cleanup short
+    # review of v4.53.2: a signal inside a `finally` cut the rest of that cleanup short
     tmp = tmp_path / "tmpdir"
     tmp.mkdir()
     r, log, _ = run(tmp_path, ev_script=True, pr_phase="good", extra_env={"TMPDIR": str(tmp)},
@@ -1854,7 +1854,7 @@ def test_sigterm_while_following_the_deploy_says_the_pr_is_merged(tmp_path):
     assert "the PR is merged (above), only following the deploy stopped" in r.stdout, r.stdout
 
 
-# --- second review of v4.52.1 ---
+# --- second review of v4.53.2 ---
 
 def test_sigterm_right_after_the_merge_answer_does_not_say_nothing_merged(tmp_path):
     r, log, _ = run(tmp_path, pr_phase="good", wrapper=self_signal(tmp_path, "PUT pulls/7/merge >> json"))

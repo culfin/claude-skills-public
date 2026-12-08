@@ -1648,7 +1648,7 @@ class RegisterFindingTests(unittest.TestCase):
         self.assertEqual(len(found), 1, found)
         self.assertNotIn("matches no milestone", found[0])
 
-    # Review of v4.52.1: merges, squash merges, a subdirectory, an inserted milestone, reopened entries.
+    # Review of v4.53.2: merges, squash merges, a subdirectory, an inserted milestone, reopened entries.
     def test_branch_that_merges_main_still_reports_its_own_later_p1(self):
         self.register(("F", "invoice-rounding", "open", 1))
         self.commit("register")
@@ -1736,7 +1736,7 @@ class RegisterFindingTests(unittest.TestCase):
         self.assertEqual(len(found), 1, found)
         self.assertNotIn("matches no milestone", found[0])
 
-    # Second review of v4.52.1.
+    # Second review of v4.53.2.
     def test_milestone_inserted_here_does_not_take_mains_match(self):
         self.register(("F", "invoice-rounding", "open", 1))
         self.roadmap(extra_top="- [~] Phase 4: Quality: invoice-rounding @type:refactor @claim:main@2026-10-06\n")
