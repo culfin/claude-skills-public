@@ -28,6 +28,9 @@ class AgentModelCheck(unittest.TestCase):
         self.assertIn("models.md", spec["permissionDecisionReason"])
         self.assertIn("haiku|sonnet|opus|fable", spec["permissionDecisionReason"])
         self.assertIn("critical = fable", spec["permissionDecisionReason"])
+        # v4.48.0: the retry also names the tier's effort, only where the tool has the parameter.
+        self.assertIn("critical = fable/xhigh", spec["permissionDecisionReason"])
+        self.assertIn("`effort` where the tool has it", spec["permissionDecisionReason"])
 
     def assertAllowed(self, payload):
         code, out = run(payload)
@@ -46,6 +49,11 @@ class AgentModelCheck(unittest.TestCase):
     def test_named_model_passes(self):
         for m in ("haiku", "sonnet", "opus", "fable"):
             self.assertAllowed(call(description="d", prompt="x", subagent_type="Explore", model=m))
+
+    def test_missing_effort_is_not_enforced(self):
+        # The hook input carries no tool schema or host version: older Claude Code and other hosts have no
+        # `effort`, so requiring it would block every dispatch there.
+        self.assertAllowed(call(description="d", prompt="x", model="sonnet"))
 
     def test_fork_is_exempt(self):
         # A fork always runs on the parent's model and ignores `model`.

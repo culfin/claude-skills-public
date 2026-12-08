@@ -32,6 +32,8 @@ checks it only when it is there.
 session's (usually most expensive) model. This PreToolUse hook denies an `Agent` call without
 `model` ("Modell nach models.md angeben: haiku|sonnet|opus|fable"); the agent retries with a model.
 `subagent_type: "fork"` passes (a fork ignores `model`).
+It names each tier's `effort` in its reason but never requires `effort`: the hook input has no tool schema or
+Claude Code version, and hosts without the parameter (Claude Code before 2.1.292, Codex) could not satisfy it.
 
 Hooks load from the settings of the session's config directory: `~/.claude/settings.json`, or
 `$CLAUDE_CONFIG_DIR/settings.json` when the host sets that variable (agent apps may run one config

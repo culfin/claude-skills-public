@@ -16,7 +16,7 @@ Swift and .NET typecheck with the build. No build file (`scripts.build`, `Makefi
 
 ## Tier
 
-At gate entry, decide the tier with the script, not by eye:
+At gate entry, `gate-tier.py` decides the tier:
 
 ```bash
 python3 "$DEV_DIR/scripts/gate-tier.py" --base <phase base> --type <@type> --tasks <n> [--gate full]
