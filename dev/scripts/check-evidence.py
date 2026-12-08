@@ -50,10 +50,11 @@ item whose diff reaches no test may say `no related tests; full: CI <job>` inste
 item must name a job (id or `name:`, `<caller> / <job>` of a local reusable workflow) of a .github/workflows file
 that runs on a pull request or a push without a branch filter, and whose `if:` (or a job it needs) does not rule
 out such a run — else CI checks nothing before the merge and the full run belongs on the machine (machine.py
-heavy run). Empty or a placeholder (`pending`, `tbd`, `?`, …), no workflow at all, or another spelling than
-`full: CI <job>` is refused; the message lists the jobs that do run on a pull request. Older gates named a SHA
-there (`full: CI 1a2b3c4`), allowed before 2026-12-09 for `--as-of`; any other name is checked whatever the date,
-since the merge helper waits for it anyway. Whether CI ends green is the merge's check (merge-when-green.py).
+heavy run). Empty or a placeholder (`pending`, `tbd`, `?`, … — never the name of a real job), no workflow at all,
+or another spelling than `full: CI <job>` is refused; the message lists the jobs that do run on a pull request.
+Rule from 2026-12-09 for `--as-of`: before it, gates named a SHA there (`full: CI 1a2b3c4`) and only a placeholder
+in the form the merge helper collects is refused (it would wait for that name in vain). Whether CI ends green is
+the merge's check (merge-when-green.py).
 
 After a bundled fix the gate reviews only the fix diff ("Fix review"). So when a checked Fix review
 carries the current @state, the review items in REVIEW_ITEMS (diff, spec, security, ...) may keep
