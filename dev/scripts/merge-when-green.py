@@ -947,7 +947,9 @@ def point_ok(git, repo, tmp, script, point):
     prefix = m.group(1) or ""
     at = git("rev-parse", f"{c}^").stdout.strip() if kind == "gate" else c
     wt = os.path.join(tmp, f"at-{at[:12]}")
-    if git("worktree", "add", "--detach", wt, at).returncode:
+    with held():  # git checks out in a child of its own, which a signal here would leave writing into tmp
+        added = not git("worktree", "add", "--detach", wt, at).returncode
+    if not added:
         say(f"evidence: cannot check out {at[:12]}")
         return False
     try:
@@ -1029,6 +1031,7 @@ def base_script(repo, pr, base, rel, dest):
     every way out (evidence() fetches its own)."""
     ref = f"refs/mwg/base-{pr}"
     git = lambda *a: subprocess.run(["git", "-C", repo, *a], capture_output=True, text=True)
+    drop = on_stop(lambda: git("update-ref", "-d", ref))
     try:
         if git("fetch", "-q", "origin", f"+refs/heads/{base}:{ref}").returncode:
             say(f"evidence script: cannot fetch origin/{base} -> no merge")
@@ -1051,8 +1054,7 @@ def base_script(repo, pr, base, rel, dest):
             path = os.path.join(dest, "check-evidence.py") if name == "check-evidence.py" else path
         return path
     finally:
-        with held():
-            git("update-ref", "-d", ref)
+        drop()
 
 
 def evidence(repo, pr, sha, phase_file, script, base_ref):
@@ -1063,10 +1065,12 @@ def evidence(repo, pr, sha, phase_file, script, base_ref):
     base branch (a merge of main), so a fix after the gate needs fresh evidence."""
     ref = f"refs/mwg/pr-{pr}"
     git = lambda *a: subprocess.run(["git", "-C", repo, *a], capture_output=True, text=True)
-    tmp = None
+    drop = None
     try:
         with held():  # created and cleaned up whole: a stop signal waits for either
             tmp = tempfile.mkdtemp(prefix="mwg-")
+            drop = on_stop(lambda: (drop_worktrees(git, tmp), git("update-ref", "-d", ref),
+                                    git("update-ref", "-d", f"refs/mwg/base-{pr}")))
         wt = os.path.join(tmp, "head")
         if inside(script, tmp):  # defence in depth: never run a checker from the PR worktree
             say("evidence: script lies inside the PR worktree -> no merge")
@@ -1114,7 +1118,9 @@ def evidence(repo, pr, sha, phase_file, script, base_ref):
                     f"/dev check covers it: {', '.join(late[:8])} -> no merge")
                 return False
         if files:
-            if git("worktree", "add", "--detach", wt, sha).returncode:
+            with held():  # git checks out in a child of its own, which a signal here would leave writing into tmp
+                added = not git("worktree", "add", "--detach", wt, sha).returncode
+            if not added:
                 git("worktree", "prune")
                 say("evidence: cannot check out the PR head")
                 return False
@@ -1132,11 +1138,8 @@ def evidence(repo, pr, sha, phase_file, script, base_ref):
         say(f"evidence ok ({', '.join(files + [p[2] for p in points])})")
         return True
     finally:
-        if tmp:
-            with held():
-                drop_worktrees(git, tmp)
-                git("update-ref", "-d", ref)
-                git("update-ref", "-d", f"refs/mwg/base-{pr}")
+        if drop:
+            drop()
 
 
 WAITING = None  # the reason last printed by waiting()
@@ -1194,6 +1197,22 @@ class held:
         signal.pthread_sigmask(signal.SIG_SETMASK, self.old)
 
 
+CLEANUPS = []  # registered by on_stop and not run yet
+
+
+def on_stop(fn):
+    """Register cleanup `fn` (inside the held() block that creates what it removes); returns the call that runs it
+    once with the stop signals blocked. A signal that cuts a `finally` short before that call leaves it to main()."""
+    CLEANUPS.append(fn)
+
+    def drop():
+        with held():
+            if fn in CLEANUPS:
+                CLEANUPS.remove(fn)
+                fn()
+    return drop
+
+
 def stop(signum, frame):
     for s in STOP_SIGNALS:  # a second signal must not cut the cleanup short
         if signal.getsignal(s) is stop:
@@ -1208,6 +1227,9 @@ def main():
     try:
         return helper()
     except Terminated as t:
+        with held():
+            while CLEANUPS:  # those a signal cut short, newest first
+                CLEANUPS.pop()()
         name = signal.Signals(t.signum).name
         try:
             say(f"terminated by {name} -> stopped; temporary files removed; " + {
@@ -1259,19 +1281,19 @@ def helper():
         say("cannot derive owner/repo from the origin URL -> no merge")
         return 7
     ORG = slug.split("/")[0]
-    a.script_dir, a.script_from_base_said = None, None
+    a.script_dir, a.script_from_base_said, drop = None, None, None
     try:
         if a.script_from_base:
             with held():  # private; the base's checker lives here, removed below
                 a.script_dir = tempfile.mkdtemp(prefix="mwg-script-")
+                drop = on_stop(lambda: shutil.rmtree(a.script_dir, ignore_errors=True))
         return run(a, slug)
     except RateLimited:
         say("rate limited (GitHub API) until --max-min ran out -> no merge")
         return 5
     finally:
-        if a.script_dir:
-            with held():
-                shutil.rmtree(a.script_dir, ignore_errors=True)
+        if drop:
+            drop()
 
 
 def run(a, slug):

@@ -1790,6 +1790,22 @@ class RegisterFindingTests(unittest.TestCase):
         self.assertEqual(len(found), 1, found)
         self.assertIn("(1-2)", found[0])
 
+    def test_closing_found_by_bisection_far_back(self):
+        # gallop probes 1, 3, 7 (done, done, not): only the bisection between 3 and 7 finds the closing at 5;
+        # stopping at 3 would take the register of a commit that already holds 1-2
+        self.register(("F", "invoice-rounding", "open", 1))
+        self.commit("register")
+        self.roadmap(extra_top=self.QDONE)
+        self.commit("phase 4: close")
+        self.register(("F", "invoice-rounding", "open", 1), ("F", "csv-quoting", "open", 1))
+        self.commit("phase 5: gate adds a P1")
+        for i in range(4):
+            (self.root / f"f{i}.txt").write_text(str(i))
+            self.commit(f"later {i}")
+        found = self.found("quality:")
+        self.assertEqual(len(found), 1, found)
+        self.assertIn("(1-2)", found[0])
+
     def test_milestone_numbers(self):
         k = {("2", "pdf export")}
         same = sc.same_milestone

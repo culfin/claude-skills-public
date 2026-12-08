@@ -1747,16 +1747,25 @@ SELF_SIGNAL = """import importlib.util, json, os, signal, subprocess, sys
 spec = importlib.util.spec_from_file_location("mwg", os.environ["MWG_REAL"])
 m = importlib.util.module_from_spec(spec)
 # trigger: "<words>" signals at the first command holding them; "<words> >> json" at the next json.loads after it;
-# "<words> !lock" runs that command, locks the worktree it added (an interrupted `git worktree add`), then signals
+# "<words> !lock" runs that command, locks the worktree it added (an interrupted `git worktree add`), then signals;
+# "<words> !slow" starts that command (0.5 s late), signals while it runs, then waits for it: a process the helper
+# does not wait for (git's checkout child) goes on writing; "<words> >> block" signals at the next signal block after it
 spec_ = sys.argv[1]
 words, after = (spec_.split(" >> ") + [None])[:2]
-lock = words.endswith(" !lock")
-words = words.removesuffix(" !lock").split()
-real, real_loads, armed = subprocess.run, json.loads, [False]
+lock, slow = words.endswith(" !lock"), words.endswith(" !slow")
+words = words.removesuffix(" !lock").removesuffix(" !slow").split()
+real, real_loads, real_mask, armed = subprocess.run, json.loads, signal.pthread_sigmask, [False]
 def run(cmd, *a, **k):
     if isinstance(cmd, list) and all(w in " ".join(map(str, cmd)) for w in words) and not armed[0]:
         if after:
             armed[0] = True
+        elif slow:
+            # no pipe: a process left running must not die of SIGPIPE once the helper is gone
+            p = subprocess.Popen(["sh", "-c", 'sleep 0.5; exec "$@"', "sh", *map(str, cmd)],
+                                 stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            os.kill(os.getpid(), signal.SIGTERM)
+            empty = "" if k.get("text") else b""
+            return subprocess.CompletedProcess(cmd, p.wait(), empty, empty)
         elif lock:
             r = real(cmd, *a, **k)
             real(["git", "-C", cmd[2], "worktree", "lock", "--reason", "initializing", cmd[-2]])
@@ -1770,7 +1779,12 @@ def loads(*a, **k):
         armed[0] = None
         os.kill(os.getpid(), signal.SIGTERM)
     return real_loads(*a, **k)
-subprocess.run, json.loads = run, loads
+def mask(how, sigs):
+    if armed[0] and after == "block" and how == signal.SIG_BLOCK:
+        armed[0] = None
+        os.kill(os.getpid(), signal.SIGTERM)
+    return real_mask(how, sigs)
+subprocess.run, json.loads, signal.pthread_sigmask = run, loads, mask
 spec.loader.exec_module(m)
 sys.argv = [os.environ["MWG_REAL"]] + sys.argv[2:]
 sys.exit(m.main())
@@ -1886,3 +1900,46 @@ def test_closed_stdout_still_exits_with_the_signal_code(tmp_path):
         p.kill()
     assert p.returncode == 129, (p.returncode, p.stderr.read())
     assert list(tmp.iterdir()) == []
+
+
+# --- review of the second-review fixes ---
+
+def test_sigterm_during_a_running_worktree_add_leaves_nothing(tmp_path):
+    # git checks out in a child of its own: a signal must not leave it writing into the removed temp folder
+    import time
+    tmp = tmp_path / "tmpdir"
+    tmp.mkdir()
+    r, log, _ = run(tmp_path, ev_script=True, pr_phase="good", extra_env={"TMPDIR": str(tmp)},
+                    wrapper=self_signal(tmp_path, "worktree add !slow"))
+    time.sleep(1.5)  # a command left running would have finished by now
+    assert r.returncode == 143, r.stdout + r.stderr
+    no_leftovers(tmp_path, tmp)
+    assert not merged(log)
+
+
+def test_sigterm_during_a_running_gate_point_worktree_add_leaves_nothing(tmp_path):
+    import time
+    history_repo(tmp_path, [GATE, DONE])
+    ev = tmp_path / "ev.py"
+    ev.write_text(FAKE_EV)
+    tmp = tmp_path / "tmpdir"
+    tmp.mkdir()
+    r, log, _ = run(tmp_path, ev_arg=str(ev), extra_env={"TMPDIR": str(tmp)},
+                    wrapper=self_signal(tmp_path, "worktree add at- !slow"))
+    time.sleep(1.5)
+    assert r.returncode == 143, r.stdout + r.stderr
+    no_leftovers(tmp_path, tmp)
+    assert not merged(log)
+
+
+@pytest.mark.parametrize("at", ["ev.py check >> block", "show mwg/base >> block", "PUT pulls/7/merge >> block"])
+def test_sigterm_as_a_cleanup_starts_still_removes_everything(tmp_path, at):
+    # the signal lands in a `finally` before its cleanup blocks the stop signals
+    tmp = tmp_path / "tmpdir"
+    tmp.mkdir()
+    self_in_repo = "ev.py" not in at
+    r, log, _ = run(tmp_path, self_in_repo=self_in_repo, base_files=BASE_CHECK if self_in_repo else None,
+                    ev_script=not self_in_repo, pr_phase="good", extra_env={"TMPDIR": str(tmp)},
+                    wrapper=self_signal(tmp_path, at))
+    assert r.returncode == 143, r.stdout + r.stderr
+    no_leftovers(tmp_path, tmp)
