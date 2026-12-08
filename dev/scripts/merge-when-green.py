@@ -60,12 +60,20 @@ in the simple whitelisted forms (check_triggers), or whose `push` may run on a P
 exactly the base branch, or only `tags:`/`tags-ignore:`) exits 7. Any existing check run is judged as
 without the flag (red stays red, pending pending). The branch is kept (no --delete-branch). --dry-run does all but the merge.
 
-Exit codes: 0 merged (or dry-run ok; with --follow-deploy: deploy green or none), 1 the REST merge itself failed, 2 usage,
+Exit codes: 0 merged (or dry-run ok; with --follow-deploy: deploy green or none), 1 the REST merge itself failed, 2 usage
+(also an explicit --evidence-script inside --repo, or a base branch without a readable check-evidence.py when the default lies in --repo),
 3 merge conflict with the base branch (mergeable_state dirty, checked first and after a refused merge), 4 CI red, 5 CI or capacity not ready within
 --max-min or GitHub rate limited until then ("rate limited"), 6 evidence check failed or PR head/base not fetchable, 7 variable, runner list, PR head or (--no-pr-ci) a workflow file unreadable (never merges blind), 8 a deploy run of
 the merge commit red, 9 deploy runs not finished within --deploy-max-min, 10 GitHub refused the merge for a status check
 again although every check it names and every reported check passed (above; a person fixes the rule or the workflow;
 the helper never forces a merge, no admin override).
+--evidence-script: default check-evidence.py beside this script. When that lies inside --repo (the helper runs from the
+checkout it merges for, e.g. the skill repo itself) and the option is not given, the helper fetches origin's base branch
+of the PR and writes check-evidence.py (plus the quality-register.py it loads, when the base has it) from there into a
+private temporary directory (removed at the end), prints `evidence script: from origin/<base> (default lies inside
+--repo)`, and runs that copy: never the PR head's or the working folder's. An explicit path inside --repo exits 2, and
+so does a base that cannot be fetched or has no readable script there. No other file is loaded from the script's folder
+by this helper.
 The merge is pinned: the head SHA seen green is the one evidence-checked and the one passed
 as `sha=` to the REST merge (like --match-head-commit); if the head moves, or the merge answers 409
 "Head branch was modified", everything starts over.
@@ -927,6 +935,44 @@ def unchecked_changes(git, since, sha, bref):
     return out
 
 
+def repo_relative(repo, path):
+    """`path` relative to the top of the git tree of `repo` (posix), or None."""
+    top = subprocess.run(["git", "-C", repo, "rev-parse", "--show-toplevel"], capture_output=True, text=True)
+    if top.returncode or not top.stdout.strip():
+        return None
+    rel = os.path.relpath(os.path.realpath(path), os.path.realpath(top.stdout.strip()))
+    return None if rel.startswith("..") else rel.replace(os.sep, "/")
+
+
+# check-evidence.py loads these from its own folder (quality-register.py: the project's quality register)
+EVIDENCE_SIBLINGS = ("quality-register.py",)
+
+
+def base_script(repo, pr, base, rel, dest):
+    """Write check-evidence.py (and the siblings it loads) as they are on origin's `base` branch (fetched now,
+    never the PR head or the working folder) into dest; returns the script path or None."""
+    ref = f"refs/mwg/base-{pr}"
+    git = lambda *a: subprocess.run(["git", "-C", repo, *a], capture_output=True, text=True)
+    if git("fetch", "-q", "origin", f"+refs/heads/{base}:{ref}").returncode:
+        say(f"evidence script: cannot fetch origin/{base} -> no merge")
+        return None
+    folder = os.path.dirname(rel)
+    path = None
+    for name in ("check-evidence.py", *EVIDENCE_SIBLINGS):
+        got = subprocess.run(["git", "-C", repo, "show", f"{ref}:{(folder + '/' if folder else '') + name}"],
+                             capture_output=True)
+        if got.returncode:
+            if name == "check-evidence.py":
+                say(f"evidence script: {rel} is not readable on origin/{base} -> no merge "
+                    "(pass --evidence-script with a copy outside --repo)")
+                return None
+            continue  # a sibling the base does not have: the checker only needs it for a project with a register
+        with open(os.path.join(dest, name), "wb") as f:
+            f.write(got.stdout)
+        path = os.path.join(dest, "check-evidence.py") if name == "check-evidence.py" else path
+    return path
+
+
 def evidence(repo, pr, sha, phase_file, script, base_ref):
     """True ok/skip, False failed or unverifiable, "moved" when the PR head is no longer `sha`.
     Unfinished .dev/phase-<N>.md files the PR adds or changes are checked on the head. A finished
@@ -1034,7 +1080,8 @@ def build_parser():
     ap.add_argument("--deploy-max-min", type=float, default=40)
     ap.add_argument("--deploy-settle", type=float, default=300, help="seconds without a new run before a green deploy counts")
     ap.add_argument("--phase-file")
-    ap.add_argument("--evidence-script", default=os.path.join(os.path.dirname(os.path.abspath(__file__)), "check-evidence.py"))
+    ap.add_argument("--evidence-script", help="default: check-evidence.py beside this script; when that lies inside --repo "
+                    "(the helper runs from the checkout it merges for), the base branch's copy on origin")
     ap.add_argument("--no-pr-ci", action="store_true", help="repo whose PRs run no CI: zero check runs count as green if no workflow triggers on pull requests")
     ap.add_argument("--dry-run", action="store_true")
     ap.add_argument("--rl-backoff", type=float, default=60, help="first backoff (s) on a rate limit without reset header")
@@ -1048,13 +1095,22 @@ def main():
     if not os.path.isdir(a.repo):
         say(f"--repo must be the local checkout path (a directory), not owner/name: {a.repo}")
         return 2
-    a.evidence_script = os.path.abspath(os.path.expanduser(a.evidence_script))
+    explicit = a.evidence_script is not None
+    a.evidence_script = os.path.abspath(os.path.expanduser(a.evidence_script or os.path.join(
+        os.path.dirname(os.path.abspath(__file__)), "check-evidence.py")))
     if not os.path.isfile(a.evidence_script):
         say(f"--evidence-script is not a regular file: {a.evidence_script}")
         return 2
+    a.script_from_base = None  # repo-relative path of the default script, read from the base branch instead
     if inside(a.evidence_script, a.repo):
-        say("--evidence-script must not lie inside --repo (a PR could replace it)")
-        return 2
+        if explicit:
+            say("--evidence-script must not lie inside --repo (a PR could replace it)")
+            return 2
+        a.script_from_base = repo_relative(a.repo, a.evidence_script)
+        if not a.script_from_base:
+            say("--evidence-script (the default beside this script) lies inside --repo but not in its git tree -> "
+                "pass --evidence-script with a copy outside --repo")
+            return 2
     if a.phase_file and (os.path.isabs(a.phase_file) or ".." in a.phase_file.split("/")):
         say("--phase-file must be a path inside the PR head (relative, e.g. .dev/phase-1.md)")
         return 2
@@ -1070,11 +1126,17 @@ def main():
         say("cannot derive owner/repo from the origin URL -> no merge")
         return 7
     ORG = slug.split("/")[0]
+    a.script_dir, a.script_from_base_said = None, None
+    if a.script_from_base:
+        a.script_dir = tempfile.mkdtemp(prefix="mwg-script-")  # private; the base's checker lives here, removed below
     try:
         return run(a, slug)
     except RateLimited:
         say("rate limited (GitHub API) until --max-min ran out -> no merge")
         return 5
+    finally:
+        if a.script_dir:
+            shutil.rmtree(a.script_dir, ignore_errors=True)
 
 
 def run(a, slug):
@@ -1126,8 +1188,16 @@ def run(a, slug):
             time.sleep(a.poll)
             continue
 
+        script = a.evidence_script
+        if a.script_from_base:
+            if a.script_from_base_said != base:
+                say(f"evidence script: from origin/{base} (default lies inside --repo)")
+                a.script_from_base_said = base
+            script = base_script(a.repo, a.pr, base, a.script_from_base, a.script_dir)
+            if not script:
+                return 2
         base = None if a.phase_file else base
-        ev = evidence(a.repo, a.pr, sha, a.phase_file, a.evidence_script, base)
+        ev = evidence(a.repo, a.pr, sha, a.phase_file, script, base)
         if ev == "moved":
             if expired("head kept moving"):
                 return 5
