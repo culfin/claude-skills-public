@@ -1026,6 +1026,7 @@ class DevDocsTests(unittest.TestCase):
         # with a goal, a definition of done and about six phases; no rework milestones.
         skill = " ".join(text("SKILL.md").split())
         for needle in ("**P1 first:** `state-check.py check` reports `quality:`", "before `/dev next <N>`'s N too",
+                       "no such finding → N runs",
                        "`Cause:` is architectural", "Register entries `planned: phase <N>` → `set` each `fixed: <sha>`",
                        "`, P1 open: <n>`", "Register: P1 <n> open", "goals (`Goal:`, `Done when:`)"):
             self.assertIn(needle, skill)

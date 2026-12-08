@@ -145,7 +145,8 @@ Order: milestone start (1) → pre-phase (2–3) → clarify (4a) → plan (4b) 
 
 First phase of a new milestone → `defaults.skills.milestone-start` as parallel Agent subagents (missing → warn, skip).
 **P1 first:** `state-check.py check` reports `quality:` (open P1 entries no phase plans) or `cause:` → that
-phase runs before any feature phase, before `/dev next <N>`'s N too (`next.md`, "State findings").
+phase runs before any feature phase, before `/dev next <N>`'s N too (`next.md`, "State findings"); no such
+finding → N runs.
 
 ### 2–3. Pre-Phase and pre-skill handoff
 
