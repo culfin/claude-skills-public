@@ -1661,3 +1661,18 @@ def test_named_ci_job_of_a_finished_phase_counts_too(tmp_path):
                     extra_state={"branch": ONLY_LINT, "rules": []})
     assert r.returncode == 6 and not merged(log), r.stdout
     assert "full: CI test" in r.stdout
+
+
+def test_named_ci_job_not_reported_yet_is_waited_for_once(tmp_path):
+    # a job with `needs:` or a run queued on a concurrency group has no check run yet: one miss is no verdict
+    early = [_run("lint"), _run("Production build")]
+    later = [_run("lint"), _run("test"), _run("Production build")]
+    r, log, sha = run(tmp_path, checks=(early, early, later), pr_phase=CI_PHASE,
+                      extra_state={"branch": ONLY_LINT, "rules": []})
+    assert r.returncode == 0 and f"MERGED {sha}" in log, r.stdout
+
+
+def test_named_ci_job_of_a_reusable_workflow_matches_its_inner_runs(tmp_path):
+    runs = [_run("lint"), _run("test / unit"), _run("test / e2e"), _run("Production build")]
+    r, log, sha = run(tmp_path, checks=(runs,), pr_phase=CI_PHASE, extra_state={"branch": ONLY_LINT, "rules": []})
+    assert r.returncode == 0 and f"MERGED {sha}" in log, r.stdout

@@ -372,13 +372,23 @@ class EvidenceTests(unittest.TestCase):
         ok = ("on: [push, pull_request]\n", "on:\n  - push\n  - pull_request\n",
               "on:\n  push:\n    branches: ['**']\n", "on:\n  pull_request:\n    types: [opened, synchronize]\n",
               "on: {pull_request: {}}\n")
+        ok += ("on:\n  pull_request:\n    branches:\n      - main\n", "on:\n  push:\n    branches:\n      - '**'\n",
+               "on:\n  pull_request:\n    types:\n      - opened\n")
         bad = ("on:\n  pull_request_review:\n", "on:\n  pull_request_target:\n",
+               "on:\n  push:\n    branches: [main]\n    paths: ['src/**']\n", "on:\n  push:\n    branches: ['feature/**']\n",
+               "on:\n  pull_request:\n    types:\n      - closed\n",
                "on:\n  pull_request:\n    types: [closed]\n", "on: {push: {branches: [main]}}\n",
                "on:\n  workflow_dispatch:\n")
         for text in ok:
             self.assertTrue(ce.checks_branches(text), text)
         for text in bad:
             self.assertFalse(ce.checks_branches(text), text)
+
+    def test_a_matrix_name_without_parentheses_is_not_a_run_name(self):
+        # `name: Test ${{ matrix.os }}` reports runs as `Test ubuntu-latest`: `Test` alone matches none of them.
+        self.assertEqual(ce.ci_jobs("jobs:\n  t:\n    name: Test ${{ matrix.os }}\n    runs-on: x\n"), set())
+        self.assertEqual(ce.ci_jobs("jobs:\n  t:\n    name: Test (${{ matrix.os }})\n    runs-on: x\n"),
+                         {"Test (${{ matrix.os }})", "Test"})
 
     def test_no_ci_this_run_rules_out_a_ci_full_run(self):
         self.workflow()

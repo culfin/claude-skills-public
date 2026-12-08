@@ -528,13 +528,34 @@ def _pr_event_ok(value, sub):
     return any(t in PR_TYPES_OK for t in listed)
 
 
+def _branches(filters):
+    """Entries of the `branches:` filter (inline list or its own `- ` rows), or None without one."""
+    lines = filters.splitlines()
+    for n, line in enumerate(lines):
+        m = re.match(r"^\s*(?:\{\s*)?branches\s*:(.*)$", line) or re.search(r"[{,]\s*branches\s*:\s*(\[[^\]]*\])", line)
+        if not m:
+            continue
+        inline = m.group(1).strip()
+        if inline:
+            return [x.strip().strip("\"'") for x in inline.strip("[]{}").split(",") if x.strip()]
+        ind = len(line) - len(line.lstrip())
+        out = []
+        for rest in lines[n + 1:]:
+            if rest.strip().startswith("- ") and len(rest) - len(rest.lstrip()) >= ind:
+                out.append(rest.strip()[2:].strip().strip("\"'"))
+            elif rest.strip():
+                break
+        return out
+    return None
+
+
 def _push_ok(filters):
-    """A push trigger that runs on any branch: no `branches:`/`tags:` filter, `branches-ignore:`, or `'**'`."""
+    """A push trigger that runs on any branch: no `branches:`/`tags:` filter, `branches-ignore:`, or `'**'`/`'*'`."""
     if re.search(r"\bbranches-ignore\s*:", filters):
         return True
-    m = re.search(r"(?<![-\w])branches\s*:(.*)", filters, re.S)
-    if m:
-        return bool(re.search(r"""["']\*\*["']|(?<![\w*])\*\*(?![\w*])""", m.group(1)))
+    branches = _branches(filters)
+    if branches is not None:
+        return any(b in ("**", "*") for b in branches)
     return not re.search(r"(?<![-\w])tags\s*:", filters)
 
 
@@ -549,14 +570,15 @@ def checks_branches(text):
         if re.search(r"\bpull_request\b(?!_)", inline) and "types" not in inline:
             return True
         push = re.search(r"\bpush\b\s*:?\s*(\{[^{}]*\})?", inline)
-        return bool(push) and _push_ok(push.group(1) or "")
+        return bool(push) and _push_ok((push.group(1) or "").replace(",", "\n"))
     if inline:
         events = re.findall(r"[a-z_]+", inline)
         return "pull_request" in events or "push" in events
-    items = [l.strip()[1:].strip() for l in body if l.strip().startswith("- ")]
-    if items:
+    children = _children(body)
+    if not children:  # list form: `- push` rows
+        items = [l.strip()[1:].strip() for l in body if l.strip().startswith("- ")]
         return "pull_request" in items or "push" in items
-    for key, value, sub in _children(body):
+    for key, value, sub in children:
         if key == "pull_request" and _pr_event_ok(value, sub):
             return True
         if key == "push" and _push_ok(value + "\n" + "\n".join(sub)):
@@ -573,8 +595,11 @@ def ci_jobs(text):
         if not names:
             out.add(key)
             continue
-        out.add(names[0])
-        out.add(re.sub(r"\s*\$\{\{.*$|\s*\(.*\)\s*$", "", names[0]).strip())
+        name = names[0]
+        if re.search(r"\$\{\{", re.sub(r"\s*\(.*\)\s*$", "", name)):
+            continue  # `Test ${{ matrix.os }}`: its runs are `Test ubuntu-latest`, no fixed name to wait for
+        out.add(name)
+        out.add(re.sub(r"\s*\(.*\)\s*$", "", name).strip())
     return {j for j in out if j}
 
 

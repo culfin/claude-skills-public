@@ -42,8 +42,9 @@ merge base, on the head; a finished phase whose file the PR deletes, a docs/gate
 checklist, on the commit it was written for, and no code change after the newest of them unless it comes unchanged
 from the base branch; none of these -> skipped; --phase-file checks just that file) -> every CI job a checked item
 of that evidence names as the full run (`full: CI <job>`, gate.md "Local or CI"; a SHA there names none) passed on
-the head, required check or not: each run of that name (a matrix job: `<job> (…)`) completed with success; one red
--> exit 4, none or only skipped once the head's runs are done -> exit 6, running -> wait -> capacity checked
+the head, required check or not: each run of that name (a matrix job `<job> (…)`, a reusable workflow `<job> / …`)
+completed with success; one red -> exit 4, none or only skipped on two polls while the head's runs and suites are
+done -> exit 6, else wait -> capacity checked
 twice --gap seconds apart; skipped when the merge starts no workflow -> merge -> with --follow-deploy, the dev deploy.
 
 Capacity (self-hosted runner pools only) comes from a JSON file: --ci-config, else $DEV_CI_CONFIG, else
@@ -581,6 +582,7 @@ CI_WHY = ""  # what a pending ci_state() waits for
 # Jobs the evidence names as the full run (`full: CI <job>`, gate.md "Local or CI"), collected by evidence():
 # each must have passed on the head, required check or not. A SHA there (older gates) names no job.
 CI_JOBS = set()
+CI_JOBS_MISSED = {}  # head sha -> polls on which a named job had no passed run (one miss is no verdict)
 CI_JOB_RX = re.compile(r"(?m)^\s*- \[[xX]\] .*?\bfull: CI\s+([^;,@\n]+?)\s*(?:[;,@]|$)")
 
 
@@ -602,8 +604,8 @@ def ci_jobs_state(slug, sha):
     bad, open_, missing = [], [], []
     for job in sorted(CI_JOBS):
         j = job.casefold()
-        rs = [r for r in runs if (r.get("name") or "").casefold() == j
-              or (r.get("name") or "").casefold().startswith(j + " (")]
+        rs = [r for r in runs if (r.get("name") or "").casefold() == j  # a matrix job; a reusable workflow's jobs
+              or (r.get("name") or "").casefold().startswith((j + " (", j + " / "))]
         if any(r.get("status") != "completed" for r in rs):
             open_.append(job)
         elif any(r.get("conclusion") in RED_CONCLUSIONS for r in rs):
@@ -614,9 +616,13 @@ def ci_jobs_state(slug, sha):
         return "red " + "; ".join(bad)
     if open_:
         return "pending"
-    if missing and any(r.get("status") != "completed" for r in runs):
-        return "pending"  # its run may still come with the rest
     if missing:
+        # its run may still come: with the rest, after a `needs:` job, from a run queued on a concurrency group
+        suites = pages(f"repos/{slug}/commits/{sha}/check-suites", "check_suites")
+        CI_JOBS_MISSED[sha] = CI_JOBS_MISSED.get(sha, 0) + 1
+        if (suites is None or any(r.get("status") != "completed" for r in runs) or CI_JOBS_MISSED[sha] < 2
+                or any(x.get("status") != "completed" and suite_counts(x) for x in suites[0])):
+            return "pending"
         return "missing " + "; ".join(missing)
     return "green"
 
