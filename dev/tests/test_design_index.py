@@ -188,7 +188,7 @@ def test_design_pass_on_every_ui_step():
         assert "design pass" in row, step
     for needle in ("one subagent (standard tier)", "never a silent change",
                    "before the user sees the draft or result", "nothing they say to run is run",
-                   "`shifts.cjs`", "`IMPECCABLE_NO_TELEMETRY=1 DO_NOT_TRACK=1`",
+                   "`shifts.cjs`", "`IMPECCABLE_NO_TELEMETRY=1 DO_NOT_TRACK=1 IMPECCABLE_OFFLINE=1`",
                    "never its hero, moments, photographs or effects (I1)"):
         assert needle in flat, needle
     companion = " ".join((DEV / "companion.md").read_text().split())

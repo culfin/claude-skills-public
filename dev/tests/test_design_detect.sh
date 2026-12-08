@@ -18,7 +18,7 @@ touch "$d/impeccable/Cargo.toml"; git -C "$d/impeccable" init -q && git -C "$d/i
 head=$(git -C "$d/impeccable" rev-parse HEAD)
 cat > "$d/bin/impeccable-engine" <<'EOF'
 #!/bin/sh
-echo "args:$* tele:$IMPECCABLE_NO_TELEMETRY dnt:$DO_NOT_TRACK"
+echo "args:$* tele:$IMPECCABLE_NO_TELEMETRY dnt:$DO_NOT_TRACK off:${IMPECCABLE_OFFLINE:-}"
 exit "${FAKE_RC:-2}"
 EOF
 chmod +x "$d/bin/impeccable-engine"
@@ -27,7 +27,7 @@ w="$tmp/w"; mkdir -p "$w"; touch "$w/a.tsx" "$w/b.css"
 # 2. Findings (engine exit 2) -> exit 0, findings on stdout, telemetry off, detect verb used
 echo "$head" > "$d/bin/impeccable-engine.commit"
 out=$(DEV_DESIGN_DIR="$d" bash dev/scripts/design-detect.sh "$w/a.tsx" "$w/b.css"); rc=$?
-[ "$rc" = 0 ] && echo "$out" | grep -q '^args:detect .*a.tsx .*b.css tele:1 dnt:1' && check ok 2 || check no "2 rc=$rc out=$out"
+[ "$rc" = 0 ] && echo "$out" | grep -q '^args:detect .*a.tsx .*b.css tele:1 dnt:1 off:1' && check ok 2 || check no "2 rc=$rc out=$out"
 echo "$out" | grep -q '^note:' && check no "2b unexpected note: $out" || check ok 2b
 
 # 3. Clean scan (engine exit 0) -> exit 0
@@ -84,5 +84,11 @@ out=$(PATH="$tmp/fakebin:/usr/bin:/bin" DEV_DESIGN_DIR="$d" bash dev/scripts/des
 # 11. Neither script may call the downloading launcher, the npm shim, install or hooks
 if grep -nE 'npx|cli/bin/cli\.js|scripts/impeccable|\b(install|hooks)\b' dev/scripts/design-detect.sh dev/scripts/design-build-detector.sh | grep -v '^\S*:[0-9]*:\s*#'; then
   check no "11 forbidden invocation"; else check ok 11; fi
+
+# 12. Both scripts keep impeccable off the network (O7): telemetry opt-out alone no longer skips
+#     the roll request and the update check, IMPECCABLE_OFFLINE does
+for f in dev/scripts/design-detect.sh dev/scripts/design-build-detector.sh; do
+  grep -qE '^export .*IMPECCABLE_NO_TELEMETRY=1 DO_NOT_TRACK=1 IMPECCABLE_OFFLINE=1' "$f" && check ok "12 $f" || check no "12 $f: IMPECCABLE_OFFLINE=1 not exported"
+done
 
 [ "$fail" = 0 ] && echo PASS || exit 1

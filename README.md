@@ -95,7 +95,7 @@ The gate's design detector runs impeccable's rules from a binary you build from 
 return at once while the checkout is unchanged). Run it again after updating the checkout.
 
 impeccable can install hooks and phone home; neither is used here. If you run it yourself outside
-`/dev`, set `IMPECCABLE_NO_TELEMETRY=1` and `DO_NOT_TRACK=1` first.
+`/dev`, set `IMPECCABLE_NO_TELEMETRY=1`, `DO_NOT_TRACK=1` and `IMPECCABLE_OFFLINE=1` first.
 
 ### Stack sources (optional)
 
