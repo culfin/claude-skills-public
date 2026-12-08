@@ -247,7 +247,39 @@ class BaseRunTests(unittest.TestCase):
         p.terminate()
         p.wait(timeout=30)
         self.assertEqual(len(git(self.root, "worktree", "list").splitlines()), 1)
-        self.assertFalse(list(Path(tempfile.gettempdir()).resolve().glob(f"base-run-*/wt/{self.root.name}")))
+        self.assertFalse([d for d in Path(tempfile.gettempdir()).resolve().glob("base-run-*")
+                          if (d / "wt" / "src" / "feature.test.ts").exists()])
+
+    def test_rereview_cases(self):
+        # Re-review 2026-12-08: vitest helpers under __tests__, Rust unit-test modules in src/tests/, an
+        # unstaged rename, "unexpected keyword" is a missing API, data files named *_test.json.
+        spec = __import__("importlib.util").util.spec_from_file_location("br", SCRIPT)
+        br = __import__("importlib.util").util.module_from_spec(spec)
+        spec.loader.exec_module(br)
+        self.put("package.json", json.dumps({"devDependencies": {"vitest": "^4.0.0"}}))
+        self.put("src/__tests__/helpers.ts", "export const h = 1\n")
+        self.put("src/__tests__/a.test.ts", "it('a', () => {})\n")
+        self.put("src/tests/mod.rs", "#[cfg(test)]\nmod t { #[test] fn x() {} }\n")
+        self.put("crate/Cargo.toml", "[package]\nname='c'\n")
+        self.put("crate/tests/it.rs", "#[test]\nfn x() {}\n")
+        self.assertFalse(br.is_test_file(self.root, "src/__tests__/helpers.ts"))
+        self.assertTrue(br.is_test_file(self.root, "src/__tests__/a.test.ts"))
+        self.assertEqual(br.kind_of(self.root, "src/tests/mod.rs"),
+                         "not run: inline Rust tests are not separable from the code")
+        self.assertEqual(br.kind_of(self.root, "crate/tests/it.rs"), "cargo")
+        self.assertFalse(br.is_test_file(self.root, "data/fixture_test.json"))
+        self.assertEqual(br.classify("TypeError: f() got an unexpected keyword argument 'b'"), "missing")
+        self.put("package.json", json.dumps({"devDependencies": {"jest": "^30.0.0"}}))
+        self.assertTrue(br.is_test_file(self.root, "src/__tests__/helpers.ts"))  # jest runs every file there
+
+    def test_unstaged_rename_keeps_existing_tests(self):
+        base = self.python_phase()
+        os.rename(self.root / "tests" / "test_old.py", self.root / "tests" / "test_moved.py")
+        (self.root / "tests" / "test_weak.py").unlink()
+        status = git(self.root, "status", "--porcelain")
+        code, out, _ = self.run_script(base, env={"BASE_RUN_PYTHON": sys.executable})
+        self.assertEqual(out[0], "base-run: 2 new, 2 red (1 assertion, 1 missing, 0 error), 0 green-on-base", out)
+        self.assertEqual(git(self.root, "status", "--porcelain"), status)  # the real index is untouched
 
     def test_bad_base_is_usage_error(self):
         self.put("a.py", "x\n")

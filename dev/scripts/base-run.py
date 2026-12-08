@@ -56,15 +56,16 @@ import xml.etree.ElementTree as ET
 from pathlib import Path
 
 TEST_DIRS = {"test", "tests", "__tests__", "spec", "e2e"}
-TEST_NAME = re.compile(r"^test_.+\.py$|.+_test\.py$|.+\.(test|spec)\.[cm]?[jt]sx?$|.+_(test|spec)\.\w+$")
+TEST_NAME = re.compile(r"^test_.+\.py$|.+_test\.py$|.+\.(test|spec)\.[cm]?[jt]sx?$|"
+                       r".+_(test|spec)\.(?:go|rb|rs|java|kt|swift|cs|php|ex|exs)$")
 JS = re.compile(r"\.[cm]?[jt]sx?$")
 E2E = re.compile(r"@playwright/test|from ['\"]cypress|\bcy\.|playwright", re.I)
 MISSING = re.compile(r"^(?:E\s+)?(?:[\w.]+\.)?(?:ModuleNotFoundError|ImportError|AttributeError|NameError)\b|"
                      r"Cannot find module|Failed to (?:load|resolve)|does not provide an export named|is not a function|"
                      r"is not defined|is not a constructor|has no exported member|cannot import name|error\[E\d+\]|"
                      r"could not compile|unresolved import|cannot find (?:function|value|struct|type|trait|macro)|"
-                     r"no (?:method|function|field) named", re.I | re.M)
-ASSERTION = re.compile(r"AssertionError|^assert\b|assert(ion)?\b.*failed|expect(ed)?\b|toBe|toEqual|left == right|"
+                     r"no (?:method|function|field) named|unexpected keyword argument|takes \d+ positional", re.I | re.M)
+ASSERTION = re.compile(r"AssertionError|^assert\b|assert(ion)?\b.*failed|\bexpect(ed)?\b|toBe|toEqual|left == right|"
                        r"panicked at|DID NOT RAISE", re.I | re.M)
 RUST_TEST = re.compile(r"#\[(?:cfg\()?test\)?\]")
 SKIPPED = {"skipped", "pending", "todo", "disabled"}
@@ -99,7 +100,7 @@ def is_test_file(root, path):
     if TEST_NAME.match(name):
         return True
     if JS.search(name) and "__tests__" in parts[:-1]:
-        return True
+        return js_runner(root, path) == "jest"  # jest runs every file there, vitest only *.test.*/*.spec.*
     if path.endswith(".rs"):
         return bool(RUST_TEST.search(read(root, path)))
     return False
@@ -108,9 +109,18 @@ def is_test_file(root, path):
 def changed_tests(root, base):
     """({test path: "A" | "M"}, {new path: old path} for renames, [changed helper paths]), relative to root."""
     tests, renamed, helpers = {}, {}, []
-    lines = git(root, "diff", "--name-status", "-M", "--relative", base, "--").splitlines()
-    entries = [(l.split("\t")[0][:1], l.split("\t")[1:]) for l in lines if "\t" in l]
-    entries += [("A", [p]) for p in git(root, "ls-files", "--others", "--exclude-standard").splitlines()]
+    with tempfile.TemporaryDirectory() as tmp:  # a throwaway index: untracked files and unstaged renames count
+        env = dict(os.environ, GIT_INDEX_FILE=os.path.join(tmp, "index"))
+        top = git(root, "rev-parse", "--show-toplevel").strip()
+        for args in (("read-tree", "HEAD"), ("add", "-A")):
+            r = subprocess.run(["git", "-C", top, *args], env=env, capture_output=True, text=True)
+            if r.returncode:
+                raise Fail(f"git {args[0]}: {r.stderr.strip()}")
+        r = subprocess.run(["git", "-C", str(root), "-c", "core.quotepath=off", "diff", "--cached", "--name-status",
+                            "-M", "--relative", base, "--"], env=env, capture_output=True, text=True)
+        if r.returncode:
+            raise Fail(f"git diff: {r.stderr.strip()}")
+    entries = [(l.split("\t")[0][:1], l.split("\t")[1:]) for l in r.stdout.splitlines() if "\t" in l]
     for status, paths in entries:
         if status not in "AMR":
             continue
@@ -135,7 +145,7 @@ def kind_of(root, path):
         return "pytest"
     if path.endswith(".rs"):
         parts = path.split("/")
-        if len(parts) >= 2 and parts[-2] == "tests":
+        if len(parts) >= 2 and parts[-2] == "tests" and (Path(root) / path).parent.parent.joinpath("Cargo.toml").is_file():
             return "cargo"
         return "not run: inline Rust tests are not separable from the code"
     return "not run: no adapter for this stack"
