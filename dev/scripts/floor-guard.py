@@ -48,13 +48,18 @@ READS = re.compile(r"readFileSync|readFile\(|readdir|globSync|\bglob\(|fast-glob
 READS_WEAK = re.compile(r"\bopen\(|\bgrep\b|\brg\s")
 COMMENT = re.compile(r"^\s*(?://|#(?!\[)|\*|/\*)")
 SOURCE_DIRS = r"(?:src|app|lib|server|client|components|pages|crates|packages|internal|cmd|Sources)"
-# A quoted source path (`'src'` alone, any other source dir only with a path after it) or `grep … src/`.
-SOURCE_REF = re.compile(r"[\"'`](?:\.{1,2}/)*(?:(?:src|Sources)(?:/[^\"'`]*)?|" + SOURCE_DIRS + r"/[^\"'`]*)[\"'`]|"
-                        r"\s(?:\./)?" + SOURCE_DIRS + r"/(?:\s|$)")
+# A quoted source path (any `…/src…`; another source dir only at the start, with a path after it), or an unquoted
+# `src` / `<dir>/` word (`grep -rn x src/;`), not a data file (.json, .yaml, …: a locale or fixture).
+DATA = "".join(rf"(?<!\.{ext})" for ext in ("json", "yaml", "yml", "csv", "txt", "svg", "png", "jpg", "snap"))
+SOURCE_REF = re.compile(r"[\"'`](?:[^\"'`\s]*/)?(?:src|Sources)(?:/[^\"'`]*)?" + DATA + r"[\"'`]|"
+                        r"[\"'`](?:\.{1,2}/)*" + SOURCE_DIRS + r"/[^\"'`]*" + DATA + r"[\"'`]|"
+                        r"(?:^|\s)(?:\./)?(?:src|Sources|" + SOURCE_DIRS + r"/)/?(?=[\s;)&|]|$)")
 SOURCE_FILE = re.compile(r"[\"'`](?:\.{1,2}/)*" + SOURCE_DIRS + r"/[^\"'`*{]+\.\w+[\"'`]")
-# Enumerates its files, or writes the listed paths itself (a planted fixture tree, not a hand list).
-ENUMERATES = re.compile(r"glob|readdir|walk|WalkDir|ls-files|\bfind\b|\bgrep\s+-\w*r|\brg\s|git\W+grep|"
-                        r"mkdtemp|writeFile|write_text|tmp_path|tempfile|TempDir", re.I)
+# Enumerates its files (a call, not a word in a title).
+ENUMERATES = re.compile(r"glob\w*\(|readdir\w*\(|walk\w*\(|WalkDir|ls-files|\bfind\s|\bgrep\s+-\w*r|\brg\s|git\W+grep|"
+                        r"\.glob\(|\.rglob\(", re.I)
+# Builds its own file tree: its reads are of that tree, not of the project's source.
+TMP_TREE = re.compile(r"mkdtemp|tmp_path|tmpdir|tempfile|TempDir|os\.tmpdir|TemporaryDirectory")
 SELF_TEST = re.compile(r"self[-_ ]?test|planted", re.I)
 IMPORT = re.compile(r"^\s*(?:import|export)\b|\bfrom\s+[\"']|require\(|\.mock\(|^\s*(?:use|mod)\s")
 RUST_TEST = re.compile(r"#\[(?:cfg\()?test\)?\]")
@@ -177,15 +182,18 @@ def guard_findings(root, path):
             return []
         first = rust  # a Rust source file: only its test module
     body = [(n, t) for n, t in enumerate(lines, 1) if n > first and not COMMENT.match(t)]
+    if any(TMP_TREE.search(t) for _, t in body):
+        return []
     refs = {n for n, t in body if not IMPORT.search(t) and SOURCE_REF.search(t)}
     reads = [(n, t) for n, t in body if n in refs and (READS.search(t) or READS_WEAK.search(t))]
     if not reads and refs:
-        reads = [(n, t) for n, t in body if READS.search(t) and not IMPORT.search(t)]
+        weak = READS_WEAK if path.endswith(".py") else READS
+        reads = [(n, t) for n, t in body if (READS.search(t) or weak.search(t)) and not IMPORT.search(t)]
     if not reads:
         return []
     text = "\n".join(t for _, t in body)
     out = []
-    if not SELF_TEST.search("\n".join(lines)):
+    if not SELF_TEST.search(text):
         out.append((reads[0][0], "guard-without-self-test", reads[0][1]))
     listed = {m.group(0)[1:-1].lstrip("./") for _, t in body for m in SOURCE_FILE.finditer(t)}
     if len(listed) >= 3 and not ENUMERATES.search(text):

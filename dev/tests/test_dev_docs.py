@@ -739,7 +739,7 @@ class DevDocsTests(unittest.TestCase):
                        "`--prompt`: the Claude item's prompt", "plus untracked files the prompt names",
                        "Exit 0 → its findings count like any analyzer's",
                        "a critical one only Codex raised is critical only if it breaks a criterion's or a hard project rule's wording, "
-                       "crashes or loses data; else a note: no question, no round.",
+                       "crashes or loses data, or is a weak test (Step B); else a note: no question, no round.",
                        "`Result:` line, `codex`, `@…`",
                        "The Claude item runs regardless."):
             self.assertIn(needle, codex)
@@ -1152,7 +1152,7 @@ class DevDocsTests(unittest.TestCase):
         self.assertIn("`W-test` a test gap in a file the phase did not change", gate)
         self.assertIn("**So is a weak test in a file the phase diff changes** (cannot fail, green on the phase base, "
                       "too loose, a mock or copy instead of the real path, a guard that misses cases — a guard test globs its "
-                      "files and reports a planted `self-test` violation): this round fixes it; `add` refuses it.", gate)
+                      "files and reports a planted `self-test` violation): it joins this gate's fix dispatch; `add` refuses it.", gate)
         self.assertIn("on unchanged lines, and so is a weak test there (`gate.md` Step B): it goes into the next fix round", slim)
         # A guard test without its planted violation is fixed, never undone or allowed away.
         self.assertIn("undo it (`guard-…`: add the self-test or glob instead)", gate)

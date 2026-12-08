@@ -248,12 +248,12 @@ class FloorGuardTests(unittest.TestCase):
     def test_guard_test_with_hand_list_is_critical(self):
         self.commit_base(**{"src__app.ts": "x\n"})
         self.put("tests/no-console.test.ts",
-                 "// self-test below\nconst FILES = ['src/a.ts', 'src/b.ts', './src/c.tsx']\n"
+                 "it('self-test: planted', () => {})\nconst FILES = ['src/a.ts', 'src/b.ts', './src/c.tsx']\n"
                  "for (const f of FILES) readFileSync(f, 'utf8')\n")
         rc, out = self.run_guard()
         self.assertEqual((rc, self.kinds(out)), (1, ["guard-hand-list"]))
         self.put("tests/no-console.test.ts",
-                 "// self-test below\nconst FILES = globSync('src/**/*.{ts,tsx}')\n"
+                 "it('self-test: planted', () => {})\nconst FILES = globSync('src/**/*.{ts,tsx}')\n"
                  "for (const f of FILES) readFileSync(f, 'utf8')\n")
         self.assertEqual(self.run_guard(), (0, []))
 
@@ -281,7 +281,7 @@ class FloorGuardTests(unittest.TestCase):
         self.assertEqual(self.run_guard(), (0, []))
         self.put("tests/split.test.ts", "const dir = join(__dirname, '../src')\nconst text = readFileSync(join(dir, 'a.ts'))\n")
         self.assertEqual(self.kinds(self.run_guard()[1]), ["guard-without-self-test"])
-        self.put("tests/split.test.ts", "// self-test: planted tree\nconst dir = mkdtempSync('g')\n"
+        self.put("tests/split.test.ts", "const dir = mkdtempSync('g')\n"
                  "for (const f of ['src/a.ts', 'src/b.ts', 'src/c.ts']) writeFileSync(join(dir, f), 'x')\n"
                  "readFileSync(join(dir, 'src/a.ts'))\n")
         self.put("tests/app.test.ts", "it('opens', () => open('server'))\n")
@@ -291,6 +291,39 @@ class FloorGuardTests(unittest.TestCase):
         self.commit_base(**{"src__app.ts": "x\n"})
         self.put("tests/no-console.test.ts", self.GUARD_TS)
         self.put(".floor-guard-allow", "tests/no-console.test.ts guard-without-self-test # owner approved 2026-12-08\n")
+        self.assertEqual(self.run_guard(), (0, []))
+
+    def test_guard_review_cases(self):
+        # Review 2026-12-08: a comment is no self-test; data files and self-built trees are no guards;
+        # shell, monorepo and variable spellings are; a word in a title does not enumerate.
+        guard = "tests/g.test.ts"
+        cases = [
+            ("// TODO add self-test\nfor (const f of readdirSync('src')) readFileSync(f)\n", ["guard-without-self-test"]),
+            ("const de = readFileSync('src/locales/de.json')\n", []),
+            ("import json\ndef test_x(tmp_path):\n    p = tmp_path / 'src' / 'a.py'\n    p.write_text('x')\n"
+             "    assert p.read_text() == 'x'\n", []),
+            ("const t = readFileSync(`${ROOT}/apps/web/src/a.ts`)\n", ["guard-without-self-test"]),
+            ("const t = readFileSync('apps/web/src/a.ts')\n", ["guard-without-self-test"]),
+            ("it('uses glob', () => {})\nit('self-test', () => {})\n"
+             "const F = ['src/a.ts', 'src/b.ts', 'src/c.ts']\nF.map((f) => readFileSync(f))\n", ["guard-hand-list"]),
+        ]
+        shell = [("tests/g.sh", "if grep -rn 'x' src/; then exit 1; fi\n"),
+                 ("tests/g.sh", "git grep -n x -- src && exit 1\n"),
+                 ("tests/g.sh", "grep -rn x \"$ROOT/src\" && exit 1\n"),
+                 ("tests/test_g.py", "FILES = ['src/a.py', 'src/b.py', 'src/c.py']\n\ndef test_x():\n"
+                                     "    for f in FILES:\n        assert 'print(' not in open(f).read()\n")]
+        for path, text, kinds in [(guard, t, k) for t, k in cases] + [(p, t, ["guard-without-self-test"]) for p, t in shell]:
+            with self.subTest(path=path, text=text[:40]):
+                self.fresh()
+                self.commit_base(**{"README.txt": "x\n"})
+                self.put(path, text)
+                self.assertEqual(sorted(self.kinds(self.run_guard()[1])), sorted(kinds + (
+                    ["guard-hand-list"] if path.endswith(".py") else [])))
+
+    def test_rust_inline_tests_checked_only_inside_the_test_module(self):
+        self.commit_base(**{"README.txt": "x\n"})
+        self.put("src/lib.rs", 'pub fn load() -> String { std::fs::read_to_string("src/data.rs").unwrap() }\n'
+                               "#[cfg(test)]\nmod t {\n    #[test]\n    fn x() {}\n}\n")
         self.assertEqual(self.run_guard(), (0, []))
 
 

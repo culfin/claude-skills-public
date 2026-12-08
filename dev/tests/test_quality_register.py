@@ -537,11 +537,12 @@ class WeakTestInPhaseDiffTests(unittest.TestCase):
         return code, out.getvalue(), err.getvalue()
 
     def test_weak_test_in_phase_diff_is_refused(self):
-        for cls, key, at in (("W-test", "test-cannot-fail", "tests/price.test.ts:1"),   # untracked, new
-                             ("W", "pricing-test-fidelity", "tests/price.test.ts:1"),
-                             ("W-test", "price-coverage", "src/price.ts:1")):          # committed in the phase
+        (self.root / "tests" / "old.test.ts").write_text("expect(a).toBe(1)\nexpect(b).toBe(2)\n")
+        for cls, key, at, by in (("W-test", "test-cannot-fail", "tests/price.test.ts:1", "phase 7"),   # untracked, new
+                                 ("W", "pricing-test-fidelity", "tests/price.test.ts:1", "Phase 7"),
+                                 ("W-test", "loose-assertion", "tests/old.test.ts:2", "phase 7 round 2")):  # changed
             with self.subTest(key=key, at=at):
-                code, out, err = self.add(cls, key, at)
+                code, out, err = self.add(cls, key, at, by=by)
                 self.assertEqual(code, 1, out)
                 self.assertIn("critical", err)
                 self.assertIn("gate.md", err)
@@ -551,6 +552,40 @@ class WeakTestInPhaseDiffTests(unittest.TestCase):
         self.assertEqual(self.add("W-test", "test-cannot-fail", "tests/old.test.ts:1")[0], 0)
         self.assertEqual(self.add("W-test", "test-cannot-fail", "tests/price.test.ts:1", by="check 2026-12-08")[0], 0)
         self.assertEqual(self.add("W", "price-naming", "src/price.ts:1")[0], 0)
+        # A missing test for changed code is the Spec checker's (d) or a register entry, not "a weak test";
+        # a non-W class with "test" in its key is no test weakness.
+        self.assertEqual(self.add("W-test", "price-coverage", "src/price.ts:1")[0], 0)
+        self.assertEqual(self.add("R-latent", "test-database-credentials", "tests/price.test.ts:1")[0], 0)
+
+    def test_monorepo_paths_and_unknown_base(self):
+        app = self.root / "apps" / "web"
+        (app / ".dev").mkdir(parents=True)
+        (app / "tests").mkdir()
+        base = subprocess.run(["git", "-C", str(self.root), "rev-parse", "HEAD"], capture_output=True, text=True).stdout.strip()
+        (app / ".dev" / "phase-3.md").write_text(f"Phase base: {base}\n")
+        (app / "tests" / "a.test.ts").write_text("x\n")
+        out, err = io.StringIO(), io.StringIO()
+        with redirect_stdout(out), redirect_stderr(err):
+            code = qr.main(["--root", str(app), "add", "--class", "W-test", "--key", "test-cannot-fail", "--at",
+                            "tests/a.test.ts:1", "--by", "phase 3", "--text", "x", "--date", "2026-12-08"])
+        self.assertEqual(code, 1, out.getvalue())
+        # tests/price.test.ts at the top level is changed, apps/web/tests/price.test.ts is not.
+        (app / "tests" / "price.test.ts").write_text("x\n")
+        subprocess.run(["git", "-C", str(self.root), "add", "apps/web/tests/price.test.ts"], check=True)
+        subprocess.run(["git", "-C", str(self.root), "commit", "-qm", "app test"], check=True)
+        (app / ".dev" / "phase-3.md").write_text(
+            "Phase base: " + subprocess.run(["git", "-C", str(self.root), "rev-parse", "HEAD"], capture_output=True,
+                                            text=True).stdout.strip() + "\n")
+        with redirect_stdout(io.StringIO()), redirect_stderr(io.StringIO()):
+            code = qr.main(["--root", str(app), "add", "--class", "W-test", "--key", "test-cannot-fail", "--at",
+                            "tests/price.test.ts:1", "--by", "phase 3", "--text", "y", "--date", "2026-12-08"])
+        self.assertEqual(code, 0)
+        (app / ".dev" / "phase-3.md").write_text("Phase base: 0123456789abcdef0123\n")
+        err = io.StringIO()
+        with redirect_stdout(io.StringIO()), redirect_stderr(err):
+            qr.main(["--root", str(app), "add", "--class", "W-test", "--key", "test-cannot-fail", "--at",
+                     "tests/a.test.ts:1", "--by", "phase 3", "--text", "z", "--date", "2026-12-08"])
+        self.assertIn("weak-test check skipped", err.getvalue())
 
 
 if __name__ == "__main__":

@@ -40,9 +40,10 @@ Entry fields:
                           real path
               R-latent    the same only as a second line of defence or in theory
               W           maintainability (dead code, docs, duplicates, structure); W-test: a test gap.
-                          A W-test or a test key (`test-cannot-fail`) at a file the reporting phase
-                          changed (`--by "phase N"`, diff against its phase file's `Phase base:`) is
-                          refused: a weak test of the phase is critical, fixed in this round (gate.md)
+                          A W or W-test entry for a weak test (class W-test or a test key such as
+                          `test-cannot-fail`) at a test file the reporting phase changed (`--by "phase N"`,
+                          diff against its phase file's `Phase base:`) is refused: a weak test of the
+                          phase is critical, fixed in this gate's fix dispatch (gate.md Step B)
               S           style or convention; --guard names the lint, test or check that would
                           enforce it, without one it is fixed when the file is next touched
               (FP and Q are no entries: a false positive is dismissed with its reason in the gate
@@ -310,40 +311,73 @@ def file_of(loc):
 
 
 TEST_KEY = re.compile(r"(^|-)tests?(-|$)")
-PHASE_BY = re.compile(r"^phase (\S+)$")
+PHASE_BY = re.compile(r"^phase[ -]?(\d[0-9A-Za-z.]*)\b", re.I)
+TEST_DIRS = {"test", "tests", "__tests__", "spec", "e2e"}
+TEST_FILE = re.compile(r"^test_.+|.+_(test|spec)\.[^.]+$|.+\.(test|spec)\.[^.]+$")
+
+
+def is_test_path(path):
+    parts = path.split("/")
+    return bool(TEST_DIRS & set(parts[:-1])) or bool(TEST_FILE.match(parts[-1]))
 
 
 def phase_files(root, by):
-    """Paths the reporting phase changed (relative to root and to the git top level), from its phase file's
-    `Phase base:` (and `Phase head:`); empty when BY is no phase or the base is unknown."""
+    """Paths (relative to the git top level) the reporting phase changed, from its phase file's `Phase base:`
+    (and `Phase head:`); None when BY names a phase whose files cannot be read, an empty set for other reporters."""
     m = PHASE_BY.match(by.strip())
-    f = Path(root) / ".dev" / f"phase-{m.group(1)}.md" if m else None
-    if not f or not f.is_file():
+    if not m:
         return set()
-    text = f.read_text(encoding="utf-8")
+    f = Path(root) / ".dev" / f"phase-{m.group(1)}.md"
+    text = f.read_text(encoding="utf-8") if f.is_file() else ""
     base = re.search(r"^Phase base:\s*([0-9a-f]{7,40})\b", text, re.M)
     head = re.search(r"^Phase head:\s*([0-9a-f]{7,40})\b", text, re.M)
     if not base:
-        return set()
-    out = set()
-    for rel in (["--relative"], []):
-        r = git(root, "diff", "--name-only", *rel, base.group(1), *([head.group(1)] if head else []), "--")
-        if r is None or r.returncode:
-            return set()
-        out.update(r.stdout.split("\n"))
+        return None
+    r = git(root, "diff", "--name-only", base.group(1), *([head.group(1)] if head else []), "--")
+    if r is None or r.returncode:
+        return None
+    out = set(r.stdout.split("\n"))
     if not head:
-        r = git(root, "ls-files", "--others", "--exclude-standard")
+        r = git(root, "ls-files", "--others", "--exclude-standard", "--full-name")
         out.update(r.stdout.split("\n") if r is not None and not r.returncode else [])
     return {p for p in out if p}
 
 
+def top_path(root, path):
+    """PATH (relative to root, else to the git top level) relative to the git top level."""
+    top = git_top(root)
+    if top is None:
+        return path
+    for base in (Path(root), top):
+        if (base / path).exists():
+            return str((base / path).resolve().relative_to(top.resolve()))
+    return str((Path(root) / path).resolve().relative_to(top.resolve())) if Path(root).resolve().is_relative_to(
+        top.resolve()) else path
+
+
+def weak_test_refusal(root, cls, key, at, by):
+    """A weak test (W/W-test with a test key or class W-test) at a test file the reporting phase changed is
+    critical for this gate (gate.md Step B): the message, or None."""
+    if cls not in ("W", "W-test") or not (cls == "W-test" or TEST_KEY.search(key or "")):
+        return None
+    tests = sorted({file_of(a) for a in at or []} - {""})
+    tests = [t for t in tests if is_test_path(t)]
+    if not tests:
+        return None
+    changed = phase_files(root, by)
+    if changed is None:
+        print(f"note: weak-test check skipped — no readable `Phase base:` for {by!r} in .dev/", file=sys.stderr)
+        return None
+    mine = [t for t in tests if top_path(root, t) in changed]
+    return (f"a weak test in a test file {by} changes ({', '.join(mine)}) is critical: it goes into this gate's fix "
+            "dispatch (gate.md Step B), not into the register") if mine else None
+
+
 def add(root, cls, key, at, by, text, source=None, guard=None, date=None, priority=None, branch=None):
     """Returns the output line; raises ValueError for an entry the register refuses."""
-    if cls != "Q" and (cls == "W-test" or TEST_KEY.search(key or "")):
-        mine = sorted({file_of(a) for a in at or []} & phase_files(root, by))
-        if mine:
-            raise ValueError(f"a weak or missing test in a file {by} changes ({', '.join(mine)}) is critical: "
-                             "fix it in this round (gate.md Step B), not in the register")
+    refusal = weak_test_refusal(root, cls, key, at, by)
+    if refusal:
+        raise ValueError(refusal)
     if cls == "Q":
         return ask(root, key, at, by, text, source, date, priority)
     if cls in NOT_ENTRIES:
