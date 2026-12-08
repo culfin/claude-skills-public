@@ -96,7 +96,10 @@ class DevDocsTests(unittest.TestCase):
         self.assertIn("end its prompt with `dispatch-footer.md`, verbatim", text("models.md"))
         self.assertEqual(text("dispatch-footer.md").strip(),
                          "Never stop or signal a process you did not start in this session; "
-                         "to clean up, stop only PIDs you recorded at start.")
+                         "to clean up, stop only PIDs you recorded at start.\n"
+                         "Delete only files and directories you created in this session and recorded "
+                         "(e.g. the path `mktemp` returned); never use globs or wildcards on shared locations "
+                         "such as /tmp, /var/folders, $TMPDIR, or a worktree you did not create.")
 
     def test_slim_gate_dispatches_its_items_and_keeps_guards_green(self):
         # Owner 27.11.2026 ("Schlank plus Sicherheitsprüfer"): replays showed slim items ticked from the main
