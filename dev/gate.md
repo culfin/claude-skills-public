@@ -76,6 +76,7 @@ Appended to the phase file (`state.md`) at `[~]` → `[!]`.
 - [ ] Second opinion: codex fix
 <!-- Step D and closing, always; Build and E2E: not for `@type: docs` with a `*.md`-only diff (Phase Types) -->
 - [ ] Typecheck + lint + tests
+- [ ] Base run
 - [ ] Production Build
 - [ ] E2E Tests
 - [ ] Gate summary (docs/gates/phase-N.md)
@@ -99,7 +100,7 @@ Appended to the phase file (`state.md`) at `[~]` → `[!]`.
   counts as "no findings", and is listed under "Skipped checks" in the gate summary.
 - **Evidence belongs to one state of the code.** After a fix, the review items (Step A) stay valid
   as long as a checked `Fix review` carries the current state.
-  Typecheck + lint + tests, Production Build, E2E Tests, Similar-bugs scan, Fix
+  Typecheck + lint + tests, Base run, Production Build, E2E Tests, Similar-bugs scan, Fix
   review and their Second opinion items are always rerun on the final state. If the scope or the acceptance criteria
   change, rerun the affected reviews.
 - **A command whose output was not read has not run.** A pipe (`| tail`, `2>/dev/null`) can
@@ -218,6 +219,9 @@ input, whole codebase. A confirmed twin goes back through Step B; complex ones: 
    (`floor-guard: 0 critical` or the list) joins that evidence. Full runs that rules send to CI: affected suites locally, evidence `<n> passed; full: CI <sha>`; `[x]` waits for that SHA `green`, then names that run's counts and id (`ci.md`). A critical finding blocks: undo it (`guard-…`: add the self-test or glob instead),
    or record it in `.floor-guard-allow` with the reason after the user's explicit approval. Notes
    (type or lint suppressions) never block; list them in the gate summary.
+   **Base run:** `python3 "$DEV_DIR/scripts/base-run.py" --base <phase base>` runs the phase's new tests on
+   the base's code (E2E: `ci-only`); its first line is the evidence. A test green there cannot fail: critical, a fix
+   round — unless it pins behaviour the change must keep: `; guard <file::name>: <why>`. `error:` → rerun.
 2. **E2E Tests** after the build — small tier only if UI files or a user flow changed, large tier
    wherever the phase touches flows (`e2e-testing.md`).
 3. **A code change forced by a red test, build or E2E run is a fix round** and goes through Step B:
