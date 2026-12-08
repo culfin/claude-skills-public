@@ -66,6 +66,11 @@ It also names every critical with its state, `criticals: <C1 fixed, C2 open: <re
 the same way. A slim gate summary without a `Criticals:` line is reported, and so is a large or security phase whose
 `Path:` line shows a task built inline for a reason other than docs-only, generated, revert or no-agent.
 
+`Base run` (base-run.py, gate.md Step D): a phase whose diff against its phase file's `Phase base:` changes more
+than *.md and the gate's bookkeeping needs the item; its evidence is base-run.py's first line, without `error:`.
+Every test named there as green-on-base is reported — it cannot fail for this change — unless the evidence marks it
+`guard <file::name>: <why>` (it pins behaviour the change must keep).
+
 `mark` ticks one item of that section in place (no hand edit of the line): ITEM is the start of its
 name (case-insensitive, must match one item), EVIDENCE the decisive output; it appends the current
 id, except for `skipped: <reason>`. A ticked item is overwritten (rerun on a newer state).
@@ -227,7 +232,8 @@ def is_slim(text, repair=False):
 
 # Rules added after a gate was written must not fail it later (a merge helper checks old gate commits with today's
 # checker). `check --as-of <YYYY-MM-DD>` (the evidence commit's date) skips every rule released after that date.
-RULE_SINCE = {"round criticals": "2026-11-28", "slim summary criticals line": "2026-11-28", "path line": "2026-11-30"}
+RULE_SINCE = {"round criticals": "2026-11-28", "slim summary criticals line": "2026-11-28", "path line": "2026-11-30",
+              "base run": "2026-12-08"}
 AS_OF = None
 
 
@@ -349,6 +355,54 @@ def summary_problems(state_file):
     return problems
 
 
+BASE_RUN = re.compile(r"^base-run: (\d+) new, (\d+) red\b[^,]*(?:,[^,]*?)*?, (\d+) green-on-base(?: \[([^\]]*)\])?")
+
+
+def base_run_problems(root, state_file, items, repair=False):
+    """`Base run` (gate.md Step D): required when the phase changes more than *.md; a test green on the phase base
+    blocks unless the evidence marks it `guard <file::name>: <why>`."""
+    if repair or not rule_applies("base run"):
+        return []
+    entry = next(((done, _split(b)[1]) for done, b in items if _split(b)[0].lower().startswith("base run")), None)
+    if entry is None:
+        return ["missing: Base run — the phase changes code: run base-run.py --base <phase base> and tick 'Base run' "
+                "with its first line (gate.md Step D)"] if changes_code(root, state_file) else []
+    done, evidence = entry
+    if not done or SKIP.match(evidence):
+        return []
+    m = BASE_RUN.match(evidence)
+    if not m:
+        return ["Base run: the evidence must be base-run.py's first line ('base-run: <N> new, <R> red (…), "
+                "<G> green-on-base […]')"]
+    if re.search(r"(^|;\s*)error:", evidence):
+        return ["Base run: base-run.py reported an error — rerun it (--timeout, or --install for workspace packages); "
+                "an error is never red"]
+    names = [n.strip() for n in re.split(r", (?=[^,]*::)", m.group(4) or "") if n.strip()]
+    return [f"Base run: {n} passes on the phase base — it cannot fail for this change: strengthen it in a fix round "
+            f"(gate.md Step B), or if it pins behaviour the change must keep, add '; guard {n}: <why>'"
+            for n in names if not re.search(r"\bguard " + re.escape(n) + r":\s*\S", evidence)]
+
+
+def changes_code(root, state_file):
+    """True if the phase (its file's `Phase base:`) changes anything but *.md and the gate's bookkeeping."""
+    try:
+        text = Path(state_file).read_text(encoding="utf-8")
+    except OSError:
+        return False
+    base = re.search(r"^Phase base:\s*([0-9a-f]{7,40})\b", text, re.M)
+    if not base:
+        return False
+    head = re.search(r"^Phase head:\s*([0-9a-f]{7,40})\b", text, re.M)
+    git = lambda *a: subprocess.run(["git", "-C", str(root), "-c", "core.quotepath=off", *a], capture_output=True, text=True)
+    r = git("diff", "--name-only", base.group(1), *([head.group(1)] if head else []), "--")
+    if r.returncode:
+        return False
+    paths = r.stdout.splitlines() + ([] if head else git("ls-files", "--others", "--exclude-standard").stdout.splitlines())
+    book = lambda p: (p.endswith(".md") or Path(p).name == ".gitkeep" or "/docs/gates/" in f"/{p}"
+                      or "/docs/quality/" in f"/{p}")
+    return any(not book(p) for p in paths if p)
+
+
 def check(root, state_file, before_commit=False, repair=False):
     text = Path(state_file).read_text(encoding="utf-8")
     items = gate_items(text, repair)
@@ -409,7 +463,8 @@ def check(root, state_file, before_commit=False, repair=False):
     if covered:
         problems.append(f"covered: {', '.join(covered)} — stale, but a current Fix review keeps them valid: "
                         f"rerun only the Fix review on the fix diff to @{current}, not these analyses")
-    return problems + summary_problems(state_file) + register_problems(state_file)
+    return (problems + base_run_problems(root, state_file, items, repair) + summary_problems(state_file)
+            + register_problems(state_file))
 
 
 def register_problems(state_file):

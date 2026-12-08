@@ -760,5 +760,75 @@ class EvidenceTests(unittest.TestCase):
         self.assertEqual(self.run_check(), [])
         self.assertIn("round 3", ce.mark(self.root, self.root / "STATE.md", "Diff review", "round 3: x"))
 
+class BaseRunEvidenceTests(unittest.TestCase):
+    """The gate's `Base run` item (base-run.py): a phase that changes code must show its new tests red on the
+    phase base; a test green there blocks unless marked `guard <name>: <why>` (owner 2026-12-08)."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.root = Path(self.tmp.name)
+        git(self.root, "init", "-q")
+        git(self.root, "config", "user.email", "t@example.invalid")
+        git(self.root, "config", "user.name", "t")
+        (self.root / "README.md").write_text("x\n")
+        (self.root / "src.py").write_text("x = 1\n")
+        git(self.root, "add", "-A")
+        git(self.root, "commit", "-qm", "init")
+        self.base = git(self.root, "rev-parse", "HEAD").strip()
+        (self.root / ".dev").mkdir()
+        self.phase = self.root / ".dev" / "phase-4.md"
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def gate(self, *items, code=True):
+        if code:
+            (self.root / "src.py").write_text("x = 2\n")
+        else:
+            (self.root / "src.py").write_text("x = 1\n")
+            (self.root / "README.md").write_text("y\n")
+        sid = ce.state_id(self.root)
+        lines = [f"- [x] Typecheck + lint + tests — unit 3 passed @{sid}"]
+        lines += [f"- [x] Base run — {ev} @{sid}" for ev in items]
+        self.phase.write_text(f"Branch: b\n\n## Position\n\nPhase base: {self.base}\n\n"
+                              "## Quality Gate — Phase 4: x\n" + "\n".join(lines) + "\n")
+        return [p for p in ce.check(self.root, self.phase) if "base run" in p.lower() or "base-run" in p.lower()]
+
+    def test_code_phase_needs_the_base_run_item(self):
+        self.assertTrue(any("missing: Base run" in p for p in self.gate()), self.gate())
+        self.assertEqual(self.gate(code=False), [])  # *.md only: no behaviour change
+
+    def test_all_red_passes(self):
+        self.assertEqual(self.gate("base-run: 3 new, 3 red (2 assertion, 1 missing, 0 error), 0 green-on-base"), [])
+        self.assertEqual(self.gate("base-run: 0 new, 0 red (0 assertion, 0 missing, 0 error), 0 green-on-base; "
+                                   "ci-only: e2e/a.spec.ts"), [])
+
+    def test_green_on_base_blocks_without_guard(self):
+        line = ("base-run: 3 new, 1 red (1 assertion, 0 missing, 0 error), 2 green-on-base "
+                "[tests/a.test.ts::keeps total, tests/b.test.ts::adds, with tax]")
+        problems = self.gate(line)
+        self.assertEqual(len(problems), 2, problems)
+        self.assertTrue(all("cannot fail" in p and "guard" in p for p in problems), problems)
+        one = self.gate(line + "; guard tests/a.test.ts::keeps total: pins the old total the change must keep")
+        self.assertEqual(len(one), 1, one)
+        self.assertIn("tests/b.test.ts::adds, with tax", one[0])
+        both = self.gate(line + "; guard tests/a.test.ts::keeps total: pins the old total; "
+                         "guard tests/b.test.ts::adds, with tax: tax path unchanged by design")
+        self.assertEqual(both, [])
+        self.assertTrue(self.gate(line + "; guard tests/a.test.ts::keeps total:"), "a guard needs its reason")
+
+    def test_evidence_must_be_the_script_line(self):
+        self.assertTrue(any("base-run.py" in p for p in self.gate("all tests red on the base")))
+        self.assertTrue(any("error" in p for p in self.gate(
+            "base-run: 1 new, 0 red (0 assertion, 0 missing, 0 error), 0 green-on-base; error: vitest timed out")))
+
+    def test_old_gates_are_not_held_to_the_new_rule(self):
+        ce.AS_OF = "2026-12-01"
+        try:
+            self.assertEqual(self.gate(), [])
+        finally:
+            ce.AS_OF = None
+
+
 if __name__ == "__main__":
     unittest.main()

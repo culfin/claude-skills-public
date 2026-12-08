@@ -262,7 +262,7 @@ class DevDocsTests(unittest.TestCase):
         # Implementers skipped the RED run; fixers must verify findings, not just agree.
         e = (text("execution.md") + text("execution-waves.md"))
         self.assertIn("No RED evidence", e)
-        self.assertIn("run them on its BASE in a temporary worktree", e)
+        self.assertIn("→ `base-run.py --base <its BASE>`; a test green there starts one too", e)
         self.assertIn("Fixers follow\n`receiving-code-review`", e)
         self.assertIn("it follows `receiving-code-review`", text("gate.md"))
 
@@ -1144,6 +1144,16 @@ class DevDocsTests(unittest.TestCase):
             self.assertIn(s, rc)
         self.assertIn("`defaults.archive` applies, `roadmap-creation.md` Align step 2); run the `guards:` it names, "
                       "green → commit `roadmap: archive <milestone>`", cm)
+
+    def test_base_run_is_a_gate_item(self):
+        # Owner 2026-12-08: new tests run against the old code; green there blocks the gate (14 register
+        # entries "passes on the old code"; gates claimed red→green as free text no script checked).
+        gate, waves = " ".join(text("gate.md").split()), " ".join(text("execution-waves.md").split())
+        self.assertIn("- [ ] Base run", text("gate.md"))
+        self.assertIn("**Base run:** `python3 \"$DEV_DIR/scripts/base-run.py\" --base <phase base>`", gate)
+        self.assertIn("A test green there cannot fail: critical, a fix round — unless it pins behaviour the change "
+                      "must keep: `; guard <file::name>: <why>`", gate)
+        self.assertIn("`base-run.py --base <its BASE>`", waves)
 
     def test_word_budget(self):
         # Keep /dev lean: hot path read on every phase (models.md included since v4), whole skill not above v2.

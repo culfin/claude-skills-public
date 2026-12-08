@@ -1,0 +1,190 @@
+"""base-run.py runs the phase's new tests on the phase base's code; a test green there cannot fail."""
+import json
+import os
+import stat
+import subprocess
+import sys
+import tempfile
+import textwrap
+import unittest
+from pathlib import Path
+
+SCRIPT = Path(__file__).resolve().parents[1] / "scripts" / "base-run.py"
+
+
+def git(root, *args):
+    return subprocess.run(["git", "-C", str(root), *args], check=True, capture_output=True, text=True).stdout
+
+
+# Stands in for vitest: a test file that names `feature` fails to load while src/feature.ts is missing
+# (the base); every `it('…')` otherwise passes, except one whose title says "fails".
+FAKE_VITEST = textwrap.dedent("""\
+    #!{python}
+    import json, os, re, sys, time
+    args = sys.argv[1:]
+    if os.environ.get("FAKE_SLEEP"):
+        time.sleep(int(os.environ["FAKE_SLEEP"]))
+    out = next(a.split("=", 1)[1] for a in args if a.startswith("--outputFile="))
+    files = [a for a in args[1:] if not a.startswith("--")]
+    results = []
+    for f in files:
+        path = os.path.abspath(f)
+        text = open(path).read()
+        if "feature" in text and not os.path.exists("src/feature.ts"):
+            results.append({{"name": path, "status": "failed", "assertionResults": [],
+                            "message": "Failed to load url ../src/feature (resolved id: ../src/feature)"}})
+            continue
+        cases = []
+        for title in re.findall(r"it\\('([^']+)'", text):
+            bad = "fails" in title
+            cases.append({{"ancestorTitles": [], "title": title, "status": "failed" if bad else "passed",
+                          "failureMessages": ["AssertionError: expected 1 to be 2"] if bad else []}})
+        results.append({{"name": path, "status": "failed" if any(c["status"] == "failed" for c in cases) else "passed",
+                        "assertionResults": cases, "message": ""}})
+    json.dump({{"testResults": results}}, open(out, "w"))
+    sys.exit(1 if any(r["status"] == "failed" for r in results) else 0)
+    """)
+
+FAKE_CARGO = textwrap.dedent("""\
+    #!/bin/sh
+    if [ -f src/mul.rs ]; then echo "test adds ... ok"; echo "test muls ... ok"; exit 0; fi
+    echo "test adds ... ok"
+    echo "test muls ... FAILED"
+    echo ""
+    echo "failures:"
+    echo ""
+    echo "---- muls stdout ----"
+    echo "thread 'muls' panicked at tests/m.rs:3:5:"
+    echo "assertion \\`left == right\\` failed"
+    echo ""
+    exit 101
+    """)
+
+
+class BaseRunTests(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.root = Path(tmp.name) / "repo"
+        self.root.mkdir()
+        git(self.root, "init", "-q")
+        git(self.root, "config", "user.email", "t@example.com")
+        git(self.root, "config", "user.name", "t")
+        self.bin = Path(tmp.name) / "bin"
+        self.bin.mkdir()
+
+    def put(self, rel, text, mode=None):
+        p = self.root / rel
+        p.parent.mkdir(parents=True, exist_ok=True)
+        p.write_text(text)
+        if mode:
+            p.chmod(p.stat().st_mode | stat.S_IEXEC)
+
+    def commit(self, msg="base"):
+        git(self.root, "add", "-A")
+        git(self.root, "commit", "-qm", msg)
+        return git(self.root, "rev-parse", "HEAD").strip()
+
+    def run_script(self, base, *extra, env=None):
+        e = dict(os.environ, PATH=f"{self.bin}{os.pathsep}{os.environ['PATH']}", **(env or {}))
+        r = subprocess.run([sys.executable, str(SCRIPT), "--base", base, "--root", str(self.root), *extra],
+                           capture_output=True, text=True, env=e, timeout=300)
+        return r.returncode, r.stdout.splitlines(), r.stderr
+
+    def python_phase(self):
+        self.put("src/calc.py", "def add(a, b):\n    return a + b\n")
+        self.put("tests/test_old.py", "from calc import add\n\ndef test_add():\n    assert add(1, 2) == 3\n")
+        base = self.commit()
+        # The phase: add rounds to 2 places, a new mul, and their tests.
+        self.put("src/calc.py", "def add(a, b):\n    return round(a + b, 2)\n\ndef mul(a, b):\n    return a * b\n")
+        self.put("tests/test_old.py", "from calc import add\n\ndef test_add():\n    assert add(1, 2) == 3\n\n"
+                                      "def test_add_rounds():\n    assert add(0.1, 0.2) == 0.3\n")
+        self.put("tests/test_mul.py", "from calc import mul\n\ndef test_mul():\n    assert mul(2, 3) == 6\n")
+        self.commit("phase")
+        self.put("tests/test_weak.py", "from calc import add\n\ndef test_add_still_adds():\n    assert add(2, 2) == 4\n")
+        return base
+
+    def test_pytest_red_and_green_on_base(self):
+        base = self.python_phase()
+        status = git(self.root, "status", "--porcelain")
+        code, out, err = self.run_script(base, env={"BASE_RUN_PYTHON": sys.executable})
+        self.assertEqual(code, 1, (out, err))
+        self.assertEqual(out[0], "base-run: 3 new, 2 red (1 assertion, 1 missing, 0 error), 1 green-on-base "
+                                 "[tests/test_weak.py::test_add_still_adds]", out)
+        self.assertIn("red (assertion): tests/test_old.py::test_add_rounds", out)
+        self.assertIn("red (missing): tests/test_mul.py::(file)", out)
+        # The existing test_add in the changed file is not judged; the tree and worktrees are untouched.
+        self.assertFalse(any("::test_add" == l.rsplit("::", 1)[-1] and "test_old" in l for l in out[1:]
+                             if l.endswith("::test_add")), out)
+        self.assertEqual(git(self.root, "status", "--porcelain"), status)
+        self.assertEqual(len(git(self.root, "worktree", "list").splitlines()), 1)
+
+    def test_no_green_on_base_exits_zero(self):
+        base = self.python_phase()
+        (self.root / "tests" / "test_weak.py").unlink()
+        code, out, _ = self.run_script(base, env={"BASE_RUN_PYTHON": sys.executable})
+        self.assertEqual(code, 0, out)
+        self.assertEqual(out[0], "base-run: 2 new, 2 red (1 assertion, 1 missing, 0 error), 0 green-on-base")
+
+    def test_nothing_new(self):
+        self.put("src/a.py", "x = 1\n")
+        base = self.commit()
+        self.put("src/a.py", "x = 2\n")
+        self.assertEqual(self.run_script(base)[:2], (0, ["base-run: 0 new, 0 red (0 assertion, 0 missing, 0 error), "
+                                                         "0 green-on-base"]))
+
+    def vitest_project(self):
+        self.put("package.json", json.dumps({"devDependencies": {"vitest": "^4.0.0"}}))
+        self.put("node_modules/.bin/vitest", FAKE_VITEST.format(python=sys.executable), mode=True)
+        self.put(".gitignore", "node_modules\n")
+        self.put("src/a.ts", "export const a = 1\n")
+        base = self.commit()
+        self.put("src/feature.ts", "export const feature = () => 2\n")
+        self.put("src/feature.test.ts", "import { feature } from './feature'\nit('returns 2', () => {})\n")
+        self.put("src/a.test.ts", "it('keeps a', () => {})\nit('fails on purpose', () => {})\n")
+        self.put("e2e/checkout.spec.ts", "import { test } from '@playwright/test'\ntest('buys', async () => {})\n")
+        return base
+
+    def test_vitest_adapter_and_e2e_is_ci_only(self):
+        base = self.vitest_project()
+        code, out, err = self.run_script(base)
+        self.assertEqual(code, 1, (out, err))
+        self.assertEqual(out[0], "base-run: 3 new, 2 red (1 assertion, 1 missing, 0 error), 1 green-on-base "
+                                 "[src/a.test.ts::keeps a]", out)
+        self.assertIn("red (missing): src/feature.test.ts::(file)", out)
+        self.assertIn("ci-only: e2e/checkout.spec.ts", out)
+        self.assertFalse((self.root / "node_modules").is_symlink())
+
+    def test_runner_timeout_is_an_error_not_red(self):
+        base = self.vitest_project()
+        code, out, _ = self.run_script(base, "--timeout", "2", env={"FAKE_SLEEP": "30"})
+        self.assertEqual(code, 1)
+        self.assertTrue(any(l.startswith("error: vitest timed out") for l in out), out)
+        self.assertEqual(len(git(self.root, "worktree", "list").splitlines()), 1)
+
+    def test_cargo_adapter_and_inline_rust_tests(self):
+        self.put("Cargo.toml", "[package]\nname = \"m\"\n")
+        self.put("src/lib.rs", "pub fn add(a: i32, b: i32) -> i32 { a + b }\n")
+        base = self.commit()
+        self.put("src/mul.rs", "pub fn mul() {}\n")
+        self.put("tests/m.rs", "#[test]\nfn adds() {}\n#[test]\nfn muls() {}\n")
+        self.put("src/lib.rs", "pub fn add(a: i32, b: i32) -> i32 { a + b }\n#[cfg(test)]\nmod t {\n#[test]\nfn x() {}\n}\n")
+        cargo = self.bin / "cargo"
+        cargo.write_text(FAKE_CARGO)
+        cargo.chmod(0o755)
+        code, out, err = self.run_script(base, env={"CARGO_TARGET_DIR": str(self.root.parent / "target")})
+        self.assertEqual(code, 1, (out, err))
+        self.assertEqual(out[0], "base-run: 2 new, 1 red (1 assertion, 0 missing, 0 error), 1 green-on-base "
+                                 "[tests/m.rs::adds]", out)
+        self.assertIn("not run: inline Rust tests are not separable from the code: src/lib.rs", out)
+
+    def test_bad_base_is_usage_error(self):
+        self.put("a.py", "x\n")
+        self.commit()
+        code, out, err = self.run_script("nope")
+        self.assertEqual((code, out), (2, []))
+        self.assertIn("base-run:", err)
+
+
+if __name__ == "__main__":
+    unittest.main()

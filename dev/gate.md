@@ -76,6 +76,7 @@ Appended to the phase file (`state.md`) at `[~]` → `[!]`.
 - [ ] Second opinion: codex fix
 <!-- Step D and closing, always; Build and E2E: not for `@type: docs` with a `*.md`-only diff (Phase Types) -->
 - [ ] Typecheck + lint + tests
+- [ ] Base run
 - [ ] Production Build
 - [ ] E2E Tests
 - [ ] Gate summary (docs/gates/phase-N.md)
@@ -215,6 +216,9 @@ input, whole codebase. A confirmed twin goes back through Step B; complex ones: 
    (`floor-guard: 0 critical` or the list) joins that evidence. Full runs that rules send to CI: affected suites locally, evidence `<n> passed; full: CI <sha>`; `[x]` waits for that SHA `green`, then names that run's counts and id (`ci.md`). A critical finding blocks: undo it,
    or record it in `.floor-guard-allow` with the reason after the user's explicit approval. Notes
    (type or lint suppressions) never block; list them in the gate summary.
+   **Base run:** `python3 "$DEV_DIR/scripts/base-run.py" --base <phase base>` runs the phase's new tests on
+   the base's code (E2E: `ci-only`); its first line is the evidence. A test green there cannot fail: critical, a fix
+   round — unless it pins behaviour the change must keep: `; guard <file::name>: <why>`. `error:` → rerun.
 2. **E2E Tests** after the build — small tier only if UI files or a user flow changed, large tier
    wherever the phase touches flows (`e2e-testing.md`).
 3. **A code change forced by a red test, build or E2E run is a fix round** and goes through Step B:

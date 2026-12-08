@@ -72,8 +72,7 @@ wrong>`; the task then merges as `complete`. A ruling a later task builds on goe
 it halts only when every way forward would be a guess, or for "Halt on Irreversible Actions". An implementer or
 reviewer naming a weakness of the task's own tests (one that cannot fail, tests a parameter instead
 of the default) starts a fix round — never `minor`. No RED evidence (new tests failing first) in a
-behavior-changing task's report → run them on its BASE in a temporary worktree; green there
-starts one too. Minor findings go to the ledger as `Task <N>: minor (deferred): …`; gate Step B triages them. Never fix findings in the main session: that skips review.
+behavior-changing task's report → `base-run.py --base <its BASE>`; a test green there starts one too. Minor findings go to the ledger as `Task <N>: minor (deferred): …`; gate Step B triages them. Never fix findings in the main session: that skips review.
 
 **Merge after the wave,** once every task in it is reviewed clean or parked: bring the task branches into the
 phase branch one by one in plan order (`git merge --no-ff <task branch>`, or cherry-pick its commits)
