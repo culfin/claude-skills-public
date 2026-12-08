@@ -10,7 +10,8 @@ SCRIPT = Path(__file__).resolve().parents[1] / "scripts" / "machine.py"
 
 
 def m(tmp_path, *args, **env):
-    e = {**os.environ, "DEV_MACHINE_HOME": str(tmp_path), **env}
+    # DEV_LOAD fixes the measured load: the real one of a busy test machine must not decide a test.
+    e = {**os.environ, "DEV_MACHINE_HOME": str(tmp_path), "DEV_LOAD": "0", **env}
     return subprocess.run([sys.executable, str(SCRIPT), *args], capture_output=True, text=True, env=e, timeout=30)
 
 
@@ -131,3 +132,203 @@ def test_heavy_status_shows_the_heavy_locks_only(tmp_path):
     assert m(tmp_path, "heavy", "lock", "p1", "--holder", "a").returncode == 0
     out = m(tmp_path, "heavy", "status").stdout
     assert "heavy p1: a" in out and "port" not in out
+
+
+# --- The brake (owner 2026-12-08, shared machine overloaded): heavy local runs wait while the machine is loaded,
+# `heavy run` wraps a command so its slot is released at its end, and a crashed holder blocks nobody.
+
+def _dead_pid():
+    p = subprocess.Popen([sys.executable, "-c", "pass"])
+    p.wait()
+    return p.pid
+
+
+def test_heavy_lock_waits_while_the_load_is_high(tmp_path):
+    r = m(tmp_path, "heavy", "lock", "p1", "--holder", "a", DEV_LOAD="31.4", DEV_HEAVY_LOAD="25")
+    assert r.returncode == 5 and "load 31.4 > 25" in r.stderr, r.stderr
+    assert "no heavy run" in m(tmp_path, "heavy", "status").stdout
+    assert m(tmp_path, "heavy", "lock", "p1", "--holder", "a", DEV_LOAD="24", DEV_HEAVY_LOAD="25").returncode == 0
+
+
+def test_default_load_limit_is_two_and_a_half_times_the_cores(tmp_path):
+    limit = 2.5 * os.cpu_count()
+    assert m(tmp_path, "heavy", "lock", "p1", "--holder", "a", DEV_LOAD=str(limit + 1)).returncode == 5
+    assert m(tmp_path, "heavy", "lock", "p1", "--holder", "a", DEV_LOAD=str(limit - 1)).returncode == 0
+
+
+def test_limits_from_config_file_env_wins(tmp_path):
+    (tmp_path / "config.json").write_text(json.dumps({"heavy_load": 5, "heavy_max": 1}))
+    assert m(tmp_path, "heavy", "lock", "p1", "--holder", "a", DEV_LOAD="6").returncode == 5
+    assert m(tmp_path, "heavy", "lock", "p1", "--holder", "a", DEV_LOAD="6", DEV_HEAVY_LOAD="7").returncode == 0
+    r = m(tmp_path, "heavy", "lock", "p2", "--holder", "b", DEV_LOAD="1")
+    assert r.returncode == 5 and "runs 1 of 1" in r.stderr
+    assert m(tmp_path, "heavy", "lock", "p2", "--holder", "b", DEV_LOAD="1", DEV_HEAVY_MAX="2").returncode == 0
+
+
+def test_broken_config_is_an_error(tmp_path):
+    (tmp_path / "config.json").write_text("{broken")
+    r = m(tmp_path, "heavy", "lock", "p1", "--holder", "a", DEV_LOAD="1")
+    assert r.returncode == 6 and "config.json" in r.stderr
+
+
+def test_the_holder_never_locks_itself_out_by_its_own_load(tmp_path):
+    assert m(tmp_path, "heavy", "lock", "p1", "--holder", "a", DEV_LOAD="1").returncode == 0
+    assert m(tmp_path, "heavy", "lock", "p1", "--holder", "a", DEV_LOAD="99").returncode == 0  # renew under its own load
+    r = m(tmp_path, "heavy", "run", "p1", "--holder", "a", "--", sys.executable, "-c", "pass", DEV_LOAD="99")
+    assert r.returncode == 0, r.stderr
+
+
+def test_heavy_lock_wait_names_the_reason_once_and_gives_up_at_the_limit(tmp_path):
+    t = time.monotonic()
+    r = m(tmp_path, "heavy", "lock", "p1", "--holder", "a", "--wait-min", "0.05", DEV_LOAD="40", DEV_HEAVY_LOAD="25",
+          DEV_HEAVY_POLL="1")
+    assert r.returncode == 5 and time.monotonic() - t >= 2
+    assert r.stderr.count("waiting: load 40 > 25") == 1, r.stderr
+    assert "after 0.05 min" in r.stderr
+
+
+def test_heavy_run_runs_the_command_and_frees_the_slot(tmp_path):
+    marker = tmp_path / "ran"
+    code = f"import pathlib,sys; pathlib.Path({str(marker)!r}).write_text('x'); print('out'); sys.exit(3)"
+    r = m(tmp_path, "heavy", "run", "p1", "--holder", "a", "--", sys.executable, "-c", code, DEV_LOAD="1")
+    assert r.returncode == 3 and marker.exists() and "out" in r.stdout  # the command's exit code, unchanged
+    assert "no heavy run" in m(tmp_path, "heavy", "status").stdout
+
+
+def test_heavy_run_does_not_start_while_loaded(tmp_path):
+    marker = tmp_path / "ran"
+    code = f"import pathlib; pathlib.Path({str(marker)!r}).write_text('x')"
+    r = m(tmp_path, "heavy", "run", "p1", "--holder", "a", "--", sys.executable, "-c", code,
+          DEV_LOAD="30", DEV_HEAVY_LOAD="25")
+    assert r.returncode == 5 and not marker.exists()
+    assert "not started" in r.stderr and "load 30 > 25" in r.stderr
+
+
+def test_heavy_run_waits_for_a_slot_then_starts(tmp_path):
+    assert m(tmp_path, "heavy", "lock", "other", "--holder", "x", DEV_LOAD="1").returncode == 0
+    e = {**os.environ, "DEV_MACHINE_HOME": str(tmp_path), "DEV_LOAD": "1", "DEV_HEAVY_MAX": "1", "DEV_HEAVY_POLL": "1"}
+    p = subprocess.Popen([sys.executable, str(SCRIPT), "heavy", "run", "p1", "--holder", "a", "--wait-min", "1", "--",
+                          sys.executable, "-c", "pass"], env=e, stderr=subprocess.PIPE, text=True)
+    time.sleep(1.5)
+    assert p.poll() is None
+    assert m(tmp_path, "heavy", "unlock", "other", "--holder", "x").returncode == 0
+    assert p.wait(timeout=20) == 0
+    assert "waiting: the machine runs 1 of 1" in p.stderr.read()
+
+
+def test_heavy_run_without_command_is_a_usage_error(tmp_path):
+    assert m(tmp_path, "heavy", "run", "p1", "--holder", "a", DEV_LOAD="1").returncode == 2
+
+
+def test_heavy_run_missing_command_exits_127_and_frees_the_slot(tmp_path):
+    r = m(tmp_path, "heavy", "run", "p1", "--holder", "a", "--", str(tmp_path / "no-such-tool"), DEV_LOAD="1")
+    assert r.returncode == 127 and "no-such-tool" in r.stderr
+    assert "no heavy run" in m(tmp_path, "heavy", "status").stdout
+
+
+def test_parallel_runs_of_one_holder_share_the_slot(tmp_path):
+    # Step D runs suite and build at once: the second joins (also under its own load) and the slot stays
+    # until both have ended.
+    e = {**os.environ, "DEV_MACHINE_HOME": str(tmp_path), "DEV_LOAD": "1"}
+    flag = tmp_path / "go"
+    long = subprocess.Popen([sys.executable, str(SCRIPT), "heavy", "run", "p1", "--holder", "a", "--", sys.executable,
+                             "-c", f"import os,time\nwhile not os.path.exists({str(flag)!r}): time.sleep(0.1)"], env=e)
+    deadline = time.monotonic() + 10
+    while "heavy p1" not in m(tmp_path, "heavy", "status").stdout and time.monotonic() < deadline:
+        time.sleep(0.1)
+    assert m(tmp_path, "heavy", "run", "p1", "--holder", "a", "--", sys.executable, "-c", "pass",
+             DEV_LOAD="99").returncode == 0
+    assert "heavy p1: a" in m(tmp_path, "heavy", "status").stdout
+    flag.write_text("x")
+    assert long.wait(timeout=20) == 0
+    assert "no heavy run" in m(tmp_path, "heavy", "status").stdout
+
+
+def test_heavy_run_inside_a_held_lock_keeps_the_lock(tmp_path):
+    assert m(tmp_path, "heavy", "lock", "p1", "--holder", "a", DEV_LOAD="1").returncode == 0
+    assert m(tmp_path, "heavy", "run", "p1", "--holder", "a", "--", sys.executable, "-c", "pass").returncode == 0
+    assert "heavy p1: a" in m(tmp_path, "heavy", "status").stdout
+
+
+def test_a_crashed_run_frees_its_slot(tmp_path):
+    (tmp_path / "state.json").write_text(json.dumps(
+        {"heavy": {"p1": {"holder": "gone", "at": time.time(), "pids": [_dead_pid()]}}, "ports": {}}))
+    assert "no heavy run" in m(tmp_path, "heavy", "status").stdout
+    assert m(tmp_path, "heavy", "lock", "p2", "--holder", "b", DEV_LOAD="1", DEV_HEAVY_MAX="1").returncode == 0
+
+
+def test_a_live_run_outlasts_the_lock_ttl(tmp_path):
+    (tmp_path / "state.json").write_text(json.dumps(
+        {"heavy": {"p1": {"holder": "long", "at": time.time() - 4 * 3600, "pids": [os.getpid()]}}, "ports": {}}))
+    assert "heavy p1: long" in m(tmp_path, "heavy", "status").stdout
+
+
+def test_heavy_run_frees_its_slot_when_terminated(tmp_path):
+    import signal
+    e = {**os.environ, "DEV_MACHINE_HOME": str(tmp_path), "DEV_LOAD": "1"}
+    p = subprocess.Popen([sys.executable, str(SCRIPT), "heavy", "run", "p1", "--holder", "a", "--", sys.executable,
+                          "-c", "import time; time.sleep(30)"], env=e)
+    deadline = time.monotonic() + 10
+    while "heavy p1" not in m(tmp_path, "heavy", "status").stdout and time.monotonic() < deadline:
+        time.sleep(0.1)
+    time.sleep(0.3)
+    p.send_signal(signal.SIGTERM)
+    assert p.wait(timeout=20) == 128 + signal.SIGTERM
+    assert "no heavy run" in m(tmp_path, "heavy", "status").stdout
+
+
+def test_heavy_run_is_a_listed_command(tmp_path):
+    r = m(tmp_path, "heavy", "check", "p")
+    assert "heavy run" in r.stderr
+
+
+def test_heavy_run_keeps_a_lock_taken_by_an_older_machine_py(tmp_path):
+    # Entries written before `heavy run` existed carry neither `lock` nor `pids`: they are locks.
+    (tmp_path / "state.json").write_text(json.dumps({"heavy": {"p1": {"holder": "a", "at": time.time()}}, "ports": {}}))
+    assert m(tmp_path, "heavy", "run", "p1", "--holder", "a", "--", sys.executable, "-c", "pass").returncode == 0
+    assert "heavy p1: a" in m(tmp_path, "heavy", "status").stdout
+
+
+def test_a_run_entry_expires_after_twelve_hours_even_if_its_pid_lives(tmp_path):
+    # a hung command or a reused pid must not hold a slot for ever
+    (tmp_path / "state.json").write_text(json.dumps(
+        {"heavy": {"p1": {"holder": "long", "at": time.time() - 13 * 3600, "pids": [os.getpid()]}}, "ports": {}}))
+    assert "no heavy run" in m(tmp_path, "heavy", "status").stdout
+
+
+def test_a_signal_while_the_command_starts_reaches_the_command(tmp_path, monkeypatch):
+    # SIGTERM between fork and Popen's return: the command must get it, not run on without a slot.
+    import importlib.util
+    import signal
+    spec = importlib.util.spec_from_file_location("machine_mod", SCRIPT)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    monkeypatch.setenv("DEV_MACHINE_HOME", str(tmp_path))
+    monkeypatch.setenv("DEV_LOAD", "0")
+
+    class Child:
+        signals = []
+
+        def poll(self):
+            return None if not self.signals else -signal.SIGTERM
+
+        def send_signal(self, sig):
+            self.signals.append(sig)
+
+        def wait(self):
+            return -signal.SIGTERM if self.signals else 0
+
+    def popen(cmd):
+        os.kill(os.getpid(), signal.SIGTERM)  # arrives while Popen still runs
+        return Child()
+
+    monkeypatch.setattr(mod.subprocess, "Popen", popen)
+    old = {s: signal.getsignal(s) for s in (signal.SIGTERM, signal.SIGHUP, signal.SIGINT)}
+    try:
+        rc = mod.main(["heavy", "run", "p1", "--holder", "a", "--", "x"])
+    finally:
+        for s, h in old.items():
+            signal.signal(s, h)
+        monkeypatch.undo()  # the real Popen again for m()
+    assert Child.signals == [signal.SIGTERM] and rc == 128 + signal.SIGTERM
+    assert "no heavy run" in m(tmp_path, "heavy", "status").stdout

@@ -18,6 +18,9 @@ The main session dispatches every implementer and reviewer itself.
   `design/INDEX.md` and `stack/INDEX.md` rows marked `4c` whose trigger the task meets (`--triggers --step 4c`,
   `SKILL.md` router). `ux-ui-design` among the available skills → whoever writes the UI code invokes
   `ux-ui-design` first; the dispatch says so.
+- **Tests while building:** every implementer dispatch says: run only the tests your change reaches (new and
+  changed test files, tests of changed modules) — not the full suite before committing; the gate runs it
+  (`gate.md`, "Local or CI").
 - **Before the first dispatch,** scan the plan for tasks that contradict each other or the spec. Rule
   on each (the spec is binding, the plan argues from it) and write `Ruling: <what> — <why>` to the
   ledger; ask the user only if the answer changes what gets built and no reading of the spec decides it.

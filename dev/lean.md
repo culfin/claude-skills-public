@@ -63,7 +63,7 @@ When Codex builds (table above), it replaces the Claude implementer in 4c; this 
 planning and the gate.
 
 1. Write the brief as for the implementer (`execution.md`: the small phase's
-   `.superpowers/sdd/phase-…` file, or the plan) and add the test command. The worktree must be clean
+   `.superpowers/sdd/phase-…` file, or the plan) and add the command for the tests the change reaches (`gate.md`, "Local or CI"). The worktree must be clean
    at the phase HEAD.
 2. Run in the background (its end wakes you), `--out` under `$TMPDIR`:
    `bash "$DEV_DIR/scripts/codex-build.sh" --brief <file> --head <HEAD sha> --out <file> --roadmap <path>`

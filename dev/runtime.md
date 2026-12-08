@@ -44,19 +44,21 @@ its first 30 characters). `Phase 7: Export für Prüfberichte und Lieferscheine`
 - **Waiting in a task:** each turn end is a task report to the starter; a background run's end starts
   the next turn. So end a turn only with `DONE` or `QUESTION` and wait inside it: subagents in the
   foreground (parallel ones in one message), commands in the foreground with Bash `timeout` up to 600000
-  (two at once: `a & b & wait`). A longer wait with nothing else to do (heavy lock, long build): in the
+  (two at once: `a & b & wait`). A longer wait with nothing else to do (heavy run, long build): in the
   background, `timeout` above its limit, the turn ends with `WAIT <what>, ~<min> min`. Never a `sleep` or
   polling loop or `openbot.await_event` in a task.
-- **CI after the push** is the merger's wait: `DONE` right after the push, with `CI <sha> pending`; only a
-  gate item awaiting CI (`gate.md` Step D) waits for it (`WAIT`).
+- **CI after the push** is the merger's wait: `DONE` right after the push, with `CI <sha> pending`; a
+  `full: CI <job>` item (`gate.md`, "Local or CI") does not wait for it.
 - **Subagent worktrees:** `isolation: "worktree"` fails in a task (its directory is not the repo): `git -C
   <phase worktree> worktree add <path beside it> -b <task branch> <base>` (Spec checker: `--detach <sha>`),
   dispatch without `isolation`, naming that absolute path; remove it afterwards.
 - **Dev servers and heavy runs** (shared machine): `--host 0.0.0.0` on a port from `python3
-  "$DEV_DIR/scripts/machine.py" port take <repo> --holder <branch>`; `heavy lock <repo> --holder <branch>
-  --wait-min 60` (in the background) before full suites and release or container builds, `heavy unlock` after
-  (one lock covers Step D's suite and build pair). `machine.py` commands: `port take`, `port free`, `heavy lock`,
-  `heavy unlock`, `heavy status`, `status` — no others. Stop your dev servers and free their ports before you finish — not one behind a `Prototype:`/`URL:` link.
+  "$DEV_DIR/scripts/machine.py" port take <repo> --holder <branch>`. A heavy run (a full suite, lint or E2E
+  run, a release or container build, a base run) only as `heavy run <repo> --holder <branch> --wait-min 60 --
+  <command>` in the background: it waits while the machine runs 2 (one per project) or its 1-minute load is
+  above 2.5 × cores, frees the slot at the command's end and exits with its code. Exit 5 = not started: never
+  run it unbraked; start it again later (`WAIT`). `heavy lock`/`heavy unlock` hold a slot across commands.
+  `machine.py` commands: `port take`, `port free`, `heavy run`, `heavy lock`, `heavy unlock`, `heavy status`, `status` — no others. Stop your dev servers and free their ports before you finish — not one behind a `Prototype:`/`URL:` link.
 - **Screens:** `openbot.html_render` with the page's content; files with `openbot.attach_files_to_response` (`companion.md`).
 
 **The agent's own chat** (the lead: starts, relays, merges, closes): `openbot-lead.md`. Outside OpenBot

@@ -40,7 +40,11 @@ come (a workflow its path filter or trigger skips, a check bound to another app,
 Order: CI checks green -> evidence check (the [<dir>/].dev/phase-<N>.md files the PR itself adds or changes vs. its
 merge base, on the head; a finished phase whose file the PR deletes, a docs/gates/check-*.md record or a '(CI repair)'
 checklist, on the commit it was written for, and no code change after the newest of them unless it comes unchanged
-from the base branch; none of these -> skipped; --phase-file checks just that file) -> capacity checked
+from the base branch; none of these -> skipped; --phase-file checks just that file) -> every CI job a checked item
+of that evidence names as the full run (`full: CI <job>`, gate.md "Local or CI"; a SHA there names none) passed on
+the head, required check or not: each run of that name (a matrix job `<job> (…)`, a reusable workflow `<job> / …`)
+completed with success; one red -> exit 4, none or only skipped on two polls while the head's runs and suites are
+done -> exit 6, else wait -> capacity checked
 twice --gap seconds apart; skipped when the merge starts no workflow -> merge -> with --follow-deploy, the dev deploy.
 
 Capacity (self-hosted runner pools only) comes from a JSON file: --ci-config, else $DEV_CI_CONFIG, else
@@ -63,8 +67,8 @@ without the flag (red stays red, pending pending). The branch is kept (no --dele
 
 Exit codes: 0 merged (or dry-run ok; with --follow-deploy: deploy green or none), 1 the REST merge itself failed, 2 usage
 (also an explicit --evidence-script inside --repo, or a base branch without a readable check-evidence.py when the default lies in --repo),
-3 merge conflict with the base branch (mergeable_state dirty, checked first and after a refused merge), 4 CI red, 5 CI or capacity not ready within
---max-min or GitHub rate limited until then ("rate limited"), 6 evidence check failed or PR head/base not fetchable, 7 variable, runner list, PR head or (--no-pr-ci) a workflow file unreadable (never merges blind), 8 a deploy run of
+3 merge conflict with the base branch (mergeable_state dirty, checked first and after a refused merge), 4 CI red (also a job the evidence names), 5 CI or capacity not ready within
+--max-min or GitHub rate limited until then ("rate limited"), 6 evidence check failed (also a named CI job with no passed run) or PR head/base not fetchable, 7 variable, runner list, PR head or (--no-pr-ci) a workflow file unreadable (never merges blind), 8 a deploy run of
 the merge commit red, 9 deploy runs not finished within --deploy-max-min, 10 GitHub refused the merge for a status check
 again although every check it names and every reported check passed (above; a person fixes the rule or the workflow;
 the helper never forces a merge, no admin override).
@@ -575,6 +579,52 @@ NAMED = {}  # base ref -> check names GitHub gave when it refused a merge for a 
 STALE_REFUSAL = {}  # base ref -> (head sha, names) of a refusal that gave nothing new to wait for
 SAID = set()  # messages said once per run (tell)
 CI_WHY = ""  # what a pending ci_state() waits for
+# Jobs the evidence names as the full run (`full: CI <job>`, gate.md "Local or CI"), collected by evidence():
+# each must have passed on the head, required check or not. A SHA there (older gates) names no job.
+CI_JOBS = set()
+CI_JOBS_MISSED = {}  # head sha -> polls on which a named job had no passed run (one miss is no verdict)
+CI_JOB_RX = re.compile(r"(?m)^\s*- \[[xX]\] .*?\bfull: CI\s+([^;,@\n]+?)\s*(?:[;,@]|$)")
+
+
+def collect_ci_jobs(path):
+    try:
+        text = open(path, encoding="utf-8").read()
+    except OSError:
+        return
+    CI_JOBS.update(j for j in CI_JOB_RX.findall(text) if not re.fullmatch(r"[0-9a-f]{7,40}", j))
+
+
+def ci_jobs_state(slug, sha):
+    """green / pending / red <why> / missing <why> for the jobs in CI_JOBS on the head: every run of the job's
+    name (a matrix job: `<job> (…)`) completed with success; red, or none or only skipped once all are done -> no."""
+    got = pages(f"repos/{slug}/commits/{sha}/check-runs?filter=latest", "check_runs")
+    if got is None:
+        return "pending"
+    runs = got[0]
+    bad, open_, missing = [], [], []
+    for job in sorted(CI_JOBS):
+        j = job.casefold()
+        rs = [r for r in runs if (r.get("name") or "").casefold() == j  # a matrix job; a reusable workflow's jobs
+              or (r.get("name") or "").casefold().startswith((j + " (", j + " / "))]
+        if any(r.get("status") != "completed" for r in rs):
+            open_.append(job)
+        elif any(r.get("conclusion") in RED_CONCLUSIONS for r in rs):
+            bad.append(f"full: CI {job} ({', '.join(sorted({r.get('conclusion') for r in rs} - {'success'}))})")
+        elif not rs or any(r.get("conclusion") != "success" for r in rs):
+            missing.append(f"full: CI {job} ({'no run' if not rs else 'skipped' if all(r.get('conclusion') == 'skipped' for r in rs) else 'not passed'})")
+    if bad:
+        return "red " + "; ".join(bad)
+    if open_:
+        return "pending"
+    if missing:
+        # its run may still come: with the rest, after a `needs:` job, from a run queued on a concurrency group
+        suites = pages(f"repos/{slug}/commits/{sha}/check-suites", "check_suites")
+        CI_JOBS_MISSED[sha] = CI_JOBS_MISSED.get(sha, 0) + 1
+        if (suites is None or any(r.get("status") != "completed" for r in runs) or CI_JOBS_MISSED[sha] < 2
+                or any(x.get("status") != "completed" and suite_counts(x) for x in suites[0])):
+            return "pending"
+        return "missing " + "; ".join(missing)
+    return "green"
 
 
 def tell(msg):
@@ -899,6 +949,7 @@ def point_ok(git, repo, tmp, script, point):
         return False
     try:
         p = os.path.join(wt, f)
+        collect_ci_jobs(p)
         if kind == "check":
             r = run_checker(script, wt, prefix, "id")
             ok = not r.returncode and r.stdout.strip() and f"@{r.stdout.strip()}" in open(p).read()
@@ -1052,6 +1103,7 @@ def evidence(repo, pr, sha, phase_file, script, base_ref):
                     say(f"evidence: {f} does not exist in the PR head")
                     return False
                 m = PHASE_RX.fullmatch(f)
+                collect_ci_jobs(p)
                 r = run_checker(script, wt, (m.group(1) or "") if m else "", "check", p)
                 if r.returncode:
                     say(f"evidence check failed for {f}:\n{r.stdout}{r.stderr}")
@@ -1208,6 +1260,7 @@ def run(a, slug):
             if not script:
                 return 2
         base = None if a.phase_file else base
+        CI_JOBS.clear()
         ev = evidence(a.repo, a.pr, sha, a.phase_file, script, base)
         if ev == "moved":
             if expired("head kept moving"):
@@ -1216,6 +1269,22 @@ def run(a, slug):
             continue
         if not ev:
             return 6
+        if CI_JOBS:  # the full run the gate left to CI must have passed, required check or not
+            jobs = ci_jobs_state(slug, sha)
+            if jobs.startswith("red"):
+                say(f"CI red: {jobs[4:]} — the full run the evidence names")
+                return 4
+            if jobs.startswith("missing"):
+                say(f"evidence: {jobs[8:]} — the evidence names it as the full run, but it did not pass on {sha[:7]} "
+                    "-> no merge (run it, or run the full run locally under machine.py heavy run)")
+                return 6
+            if jobs != "green":
+                waiting(f"CI job named by the evidence still running on {sha[:7]}")
+                if expired("CI not green"):
+                    return 5
+                time.sleep(a.poll)
+                continue
+            say(f"full runs named by the evidence passed: {', '.join(sorted(CI_JOBS))}")
 
         mark = RL_COUNT
         # the tree after the merge: the PR head may add or change a workflow, so both refs must be clean

@@ -4,21 +4,32 @@
   python3 machine.py port take <project> --holder <name> [--from 3000] [--to 3199]   prints the port
   python3 machine.py port take <project> --holder <name> --keep <port>   that port again (your server on it)
   python3 machine.py port free <port> --holder <name>
+  python3 machine.py heavy run <project> --holder <name> [--wait-min 0] -- <command> [args...]
   python3 machine.py heavy lock <project> --holder <name> [--wait-min 0]
   python3 machine.py heavy unlock <project> --holder <name>
   python3 machine.py heavy status          the heavy locks only
   python3 machine.py status                ports and heavy locks
 
-A heavy run is a full test suite, a release build, a container build. At most one per project and
-$DEV_HEAVY_MAX per machine (default 2). `heavy lock` exits 5 while that limit is reached; with --wait-min
-it waits up to that many minutes (run it in the background, its end wakes you). A port is free when no
-entry holds it and nothing listens on it. Entries expire (ports after 12 h, heavy locks after 3 h), so a
-crashed session blocks nobody for long; renew by taking again with the same holder. A server that outlives
-its entry (a prototype the owner still opens) keeps its port with --keep <port>: taken even though it
-listens, exit 4 when another holder has it.
+A heavy run is a full test suite, a release build, a container build, a base run. The brake: at most one per
+project and heavy_max per machine (default 2), and none starts while the 1-minute load average is above
+heavy_load (default 2.5 x cores). Both come from $DEV_HEAVY_MAX / $DEV_HEAVY_LOAD, else from
+$DEV_MACHINE_HOME/config.json ({"heavy_max": 2, "heavy_load": 25}), else the defaults.
+`heavy run` takes the slot, runs the command, frees the slot when it ends (also on SIGTERM/SIGHUP/SIGINT, passed
+on to the command) and exits with the command's code (killed by signal N: 128+N; not found: 127).
+`heavy lock` takes the slot until `heavy unlock`. Both exit 5 when they did not get the slot ("not started" for
+run); with --wait-min they wait up to that many minutes and name the reason once ("waiting: ..."; run them in
+the background, their end wakes you). The holder that already has its project's slot never waits, not for the
+load it makes itself either: a second `heavy run` of the same holder joins (Step D's suite and build at once),
+and the slot stays until the last of them has ended.
+A port is free when no entry holds it and nothing listens on it. Entries expire (ports after 12 h, heavy locks
+after 3 h), so a crashed session blocks nobody for long; a `heavy run` entry goes as soon as its process is gone
+and stays while it lives, at most 12 h. Renew by taking again with the same holder. A server that outlives its entry (a
+prototype the owner still opens) keeps its port with --keep <port>: taken even though it listens, exit 4 when
+another holder has it.
 State: $DEV_MACHINE_HOME/state.json (default ~/.claude/dev-machine), guarded by a file lock.
-Exit codes: 0 ok, 2 usage (an unknown command lists the valid ones), 3 no free port, 4 not the holder, 5 heavy limit reached, 6 state.json unreadable
-(kept as it is).
+Exit codes: 0 ok, 2 usage (an unknown command lists the valid ones), 3 no free port, 4 not the holder, 5 heavy
+limit reached or load too high (not started), 6 state.json or config.json unreadable (kept as it is);
+`heavy run` otherwise exits with the command's code.
 """
 import argparse
 import contextlib
@@ -26,20 +37,47 @@ import errno
 import fcntl
 import json
 import os
+import signal
 import socket
+import subprocess
 import sys
 import time
 from pathlib import Path
 
-PORT_TTL, HEAVY_TTL = 12 * 3600, 3 * 3600
+PORT_TTL, HEAVY_TTL, RUN_TTL = 12 * 3600, 3 * 3600, 12 * 3600
 
 
 class Broken(Exception):
-    """state.json exists but cannot be read."""
+    """state.json or config.json exists but cannot be read."""
 
 
 def home() -> Path:
     return Path(os.environ.get("DEV_MACHINE_HOME") or Path.home() / ".claude" / "dev-machine")
+
+
+def alive(pid) -> bool:
+    try:
+        os.kill(int(pid), 0)
+    except ProcessLookupError:
+        return False
+    except PermissionError:  # another user's process: it lives
+        return True
+    except (ValueError, TypeError, OverflowError):
+        return False
+    return True
+
+
+def heavy_alive(e, now) -> bool:
+    """Keep a heavy entry while a `heavy run` of it lives; else a `heavy lock` until its TTL, a run-only entry not."""
+    if not isinstance(e, dict):
+        return False
+    if "pids" in e:
+        e["pids"] = [p for p in e["pids"] if alive(p)]
+        if e["pids"]:  # a hung command or a reused pid holds no slot past RUN_TTL
+            return now - e.get("at", 0) < RUN_TTL
+        if not e.get("lock"):
+            return False
+    return now - e.get("at", 0) < HEAVY_TTL
 
 
 @contextlib.contextmanager
@@ -57,11 +95,40 @@ def state():
             raise Broken(f"{path} unreadable ({exc}); fix or remove it by hand")
         now = time.time()
         st = {"ports": {p: e for p, e in st.get("ports", {}).items() if now - e.get("at", 0) < PORT_TTL},
-              "heavy": {k: e for k, e in st.get("heavy", {}).items() if now - e.get("at", 0) < HEAVY_TTL}}
+              "heavy": {k: e for k, e in st.get("heavy", {}).items() if heavy_alive(e, now)}}
         yield st
         tmp = path.with_suffix(".tmp")
         tmp.write_text(json.dumps(st, indent=1, sort_keys=True))
         tmp.replace(path)
+
+
+def config() -> dict:
+    path = home() / "config.json"
+    if not path.exists():
+        return {}
+    try:
+        c = json.loads(path.read_text())
+        if not isinstance(c, dict):
+            raise ValueError("not an object")
+        return c
+    except (OSError, ValueError) as exc:
+        raise Broken(f"{path} unreadable ({exc}); fix or remove it by hand")
+
+
+def limits():
+    """(heavy_max, heavy_load): environment, else config.json, else 2 and 2.5 x cores."""
+    c = config()
+    try:
+        hmax = int(os.environ.get("DEV_HEAVY_MAX") or c.get("heavy_max", 2))
+        hload = float(os.environ.get("DEV_HEAVY_LOAD") or c.get("heavy_load", 2.5 * (os.cpu_count() or 1)))
+    except (TypeError, ValueError) as exc:
+        raise Broken(f"heavy_max/heavy_load invalid ({exc}); fix DEV_HEAVY_MAX, DEV_HEAVY_LOAD or config.json")
+    return hmax, hload
+
+
+def load1() -> float:
+    """1-minute load average; DEV_LOAD replaces the measurement (tests)."""
+    return float(os.environ.get("DEV_LOAD") or os.getloadavg()[0])
 
 
 def listening(port: int) -> bool:
@@ -118,24 +185,107 @@ def port_free(a) -> int:
     return 0
 
 
-def heavy_lock(a) -> int:
-    limit = int(os.environ.get("DEV_HEAVY_MAX", "2"))
-    deadline = time.monotonic() + a.wait_min * 60
+def acquire(project, holder, wait_min, pid=None):
+    """Take or join the project's heavy slot: (0, None), or (5, why it was not taken). pid None = `heavy lock`."""
+    limit, max_load = limits()
+    deadline = time.monotonic() + wait_min * 60
+    poll = float(os.environ.get("DEV_HEAVY_POLL") or 30)
+    told = None
     while True:
         with state() as st:
-            mine = st["heavy"].get(a.project)
-            if mine and mine["holder"] == a.holder:
+            mine = st["heavy"].get(project)
+            if mine and mine["holder"] == holder:  # its own slot: never waits, not for its own load either
                 mine["at"] = time.time()
-                return 0
-            if not mine and len(st["heavy"]) < limit:
-                st["heavy"][a.project] = {"holder": a.holder, "at": time.time()}
-                return 0
-            why = (f"{a.project} already runs one ({mine['holder']})" if mine
-                   else f"the machine runs {len(st['heavy'])} of {limit}")
+                if pid is None or "pids" not in mine:  # an entry without runs is a lock (also an older one)
+                    mine["lock"] = True
+                if pid is not None:
+                    mine.setdefault("pids", []).append(pid)
+                return 0, None
+            load = load1()
+            if mine:
+                why = f"{project} already runs one ({mine['holder']})"
+            elif len(st["heavy"]) >= limit:
+                why = f"the machine runs {len(st['heavy'])} of {limit}"
+            elif load > max_load:
+                why = f"load {load:g} > {max_load:g} (1-minute load average; DEV_HEAVY_LOAD or config.json heavy_load)"
+            else:
+                st["heavy"][project] = ({"holder": holder, "at": time.time(), "lock": True} if pid is None
+                                        else {"holder": holder, "at": time.time(), "pids": [pid]})
+                return 0, None
         if time.monotonic() >= deadline:
-            print(f"heavy limit reached: {why}", file=sys.stderr)
-            return 5
-        time.sleep(min(30, max(1, deadline - time.monotonic())))
+            return 5, why + (f", gave up after {wait_min:g} min" if wait_min else "")
+        reason = "load" if why.startswith("load ") else why  # a changing load value is the same reason
+        if reason != told:
+            told = reason
+            print(f"waiting: {why}", file=sys.stderr, flush=True)
+        time.sleep(min(poll, max(0.1, deadline - time.monotonic())))
+
+
+def heavy_lock(a) -> int:
+    rc, why = acquire(a.project, a.holder, a.wait_min)
+    if rc:
+        print(f"{'load too high' if why.startswith('load ') else 'heavy limit reached'}: {why}", file=sys.stderr)
+    return rc
+
+
+class Interrupted(Exception):
+    pass
+
+
+def release(project, holder, pid):
+    """Drop this run's pid; the slot goes with the last run unless `heavy lock` holds it."""
+    with state() as st:
+        e = st["heavy"].get(project)
+        if not e or e["holder"] != holder:
+            return
+        e["pids"] = [p for p in e.get("pids", []) if p != pid]
+        if not e["pids"] and not e.get("lock"):
+            st["heavy"].pop(project, None)
+
+
+def heavy_run(a) -> int:
+    cmd = a.cmd
+    if not cmd:
+        print("heavy run needs a command: heavy run <project> --holder <name> -- <command> [args...]", file=sys.stderr)
+        return 2
+    run = {"phase": "waiting", "child": None, "pending": []}
+
+    def on_signal(signum, _frame):
+        child = run["child"]
+        if run["phase"] == "running" and child is not None:
+            if child.poll() is None:
+                child.send_signal(signum)  # the command ends, then the slot is freed below
+        elif run["phase"] == "starting":
+            run["pending"].append(signum)  # Popen may already have forked: passed on once it returns
+        else:
+            raise Interrupted(signum)
+
+    sigs = (signal.SIGTERM, signal.SIGHUP, signal.SIGINT)
+    for sig in sigs:
+        signal.signal(sig, on_signal)
+    pid = os.getpid()
+    try:
+        rc, why = acquire(a.project, a.holder, a.wait_min, pid)
+        if rc:
+            print(f"heavy run not started: {why}", file=sys.stderr)
+            return rc
+        run["phase"] = "starting"
+        try:
+            run["child"] = subprocess.Popen(cmd)
+        except OSError as exc:
+            print(f"heavy run: {cmd[0]}: {exc.strerror or exc}", file=sys.stderr)
+            return 127
+        run["phase"] = "running"
+        for signum in run["pending"]:
+            on_signal(signum, None)
+        code = run["child"].wait()
+        return 128 - code if code < 0 else code
+    except Interrupted as exc:
+        return 128 + exc.args[0]
+    finally:
+        for sig in sigs:
+            signal.signal(sig, signal.SIG_IGN)
+        release(a.project, a.holder, pid)
 
 
 def heavy_unlock(a) -> int:
@@ -144,15 +294,24 @@ def heavy_unlock(a) -> int:
         if e and e["holder"] != a.holder:
             print(f"heavy lock of {a.project} is held by {e['holder']}", file=sys.stderr)
             return 4
-        st["heavy"].pop(a.project, None)
+        if e and e.get("pids"):  # a `heavy run` of this holder still runs: it frees the slot at its end
+            e.pop("lock", None)
+        else:
+            st["heavy"].pop(a.project, None)
     return 0
+
+
+def _heavy_lines(st, now):
+    for k, e in sorted(st["heavy"].items()):
+        runs = f", {len(e['pids'])} run" if e.get("pids") else ""
+        yield f"heavy {k}: {e['holder']} ({int((now - e['at']) / 60)} min{runs})"
 
 
 def heavy_status(_a) -> int:
     with state() as st:
         now = time.time()
-        for k, e in sorted(st["heavy"].items()):
-            print(f"heavy {k}: {e['holder']} ({int((now - e['at']) / 60)} min)")
+        for line in _heavy_lines(st, now):
+            print(line)
         if not st["heavy"]:
             print("no heavy run")
     return 0
@@ -163,14 +322,14 @@ def status(_a) -> int:
         now = time.time()
         for p, e in sorted(st["ports"].items()):
             print(f"port {p}: {e['project']} {e['holder']} ({int((now - e['at']) / 60)} min)")
-        for k, e in sorted(st["heavy"].items()):
-            print(f"heavy {k}: {e['holder']} ({int((now - e['at']) / 60)} min)")
+        for line in _heavy_lines(st, now):
+            print(line)
         if not st["ports"] and not st["heavy"]:
             print("nothing held")
     return 0
 
 
-COMMANDS = "port take, port free, heavy lock, heavy unlock, heavy status, status"
+COMMANDS = "port take, port free, heavy run, heavy lock, heavy unlock, heavy status, status"
 
 
 class Parser(argparse.ArgumentParser):
@@ -196,6 +355,11 @@ def main(argv=None) -> int:
     free.add_argument("--holder", required=True)
     free.set_defaults(fn=port_free)
     heavy = sub.add_parser("heavy").add_subparsers(dest="op", required=True)
+    run = heavy.add_parser("run")
+    run.add_argument("project")
+    run.add_argument("--holder", required=True)
+    run.add_argument("--wait-min", type=float, default=0)
+    run.set_defaults(fn=heavy_run)
     lock = heavy.add_parser("lock")
     lock.add_argument("project")
     lock.add_argument("--holder", required=True)
@@ -207,7 +371,10 @@ def main(argv=None) -> int:
     unlock.set_defaults(fn=heavy_unlock)
     heavy.add_parser("status").set_defaults(fn=heavy_status)
     sub.add_parser("status").set_defaults(fn=status)
-    a = ap.parse_args(argv)
+    argv = list(sys.argv[1:] if argv is None else argv)
+    cmd = argv[argv.index("--") + 1:] if "--" in argv else []  # heavy run's command, kept apart from its options
+    a = ap.parse_args(argv[:argv.index("--")] if "--" in argv else argv)
+    a.cmd = cmd
     try:
         return a.fn(a)
     except Broken as exc:

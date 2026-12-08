@@ -11,7 +11,7 @@ If `.github/workflows/` exists, CI checks the gate commit while `/dev` goes on:
    CI runs only on `pull_request` (the workflows' `on:`) and the project takes PRs → the route is a
    PR from the phase branch to `<main>` (`gh pr create`), opened once, never merged here; the push of
    each later commit updates it. Name its URL in your answer at once. Never push to a protected or production branch for this. **One push, one CI run per phase:** a
-   phase's gate commit goes out together with its completion commit (`SKILL.md` 7.5; an item awaiting CI: gate commit first), which carries
+   phase's gate commit goes out together with its completion commit (`SKILL.md` 7.5), which carries
    the gate SHA's `## CI` line into `docs/gates/`. A CI repair or a `/dev check` round (review findings) goes
    out once, when its checks are green — never commit by commit: every push to an open PR cancels the run of
    the push before it. `<main>` comes into the branch only on a conflict (`gh pr view <pr> --json mergeable`
@@ -43,9 +43,7 @@ If `.github/workflows/` exists, CI checks the gate commit while `/dev` goes on:
    session repairs own SHAs, only reports others;
    Milestone End and Pre-Release Review (one session; Milestone End also starts on its own after the
    last phase) repair every `red`/`timeout` SHA of the milestone or release.
-   - `green <ids>`, or the line says `→ repaired in` → done. An item awaiting it (`gate.md` Step D) gets that run's
-     counts and id, `unit 412 passed, e2e 18 passed; CI run <id>`, in a commit of its own before the completion
-     commit: the merge's evidence check reads the phase file in the commit before the one deleting it.
+   - `green <ids>`, or the line says `→ repaired in` → done.
    - `red …` or `timeout` → the repairer halts after the current step: show the failing run(s)
      (`gh run view <id> --log-failed`) and repair (below). A `timeout` from missing `jq` or failing
      `gh` (`gh auth status`) is a tooling problem: report it, never repair.
