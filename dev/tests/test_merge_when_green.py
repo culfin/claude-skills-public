@@ -1746,34 +1746,37 @@ def test_sigterm_during_the_evidence_check_removes_worktree_ref_and_temp(tmp_pat
 SELF_SIGNAL = """import importlib.util, json, os, signal, subprocess, sys
 spec = importlib.util.spec_from_file_location("mwg", os.environ["MWG_REAL"])
 m = importlib.util.module_from_spec(spec)
-# trigger: "<words>" signals at the first command holding them; "<words> >> json" at the next json.loads after it;
-# "<words> !lock" runs that command, locks the worktree it added (an interrupted `git worktree add`), then signals;
-# "<words> !slow" starts that command (0.5 s late), signals while it runs, then waits for it: a process the helper
-# does not wait for (git's checkout child) goes on writing; "<words> >> block" signals at the next signal block after it
+# Every command starts through subprocess.Popen (subprocess.run uses it too). Trigger: "<words>" signals as the first
+# command holding them starts; "<words> >> json" at the next json.loads after it, "<words> >> block" at the next
+# signal block after it; "<words> !lock" runs that command, locks the worktree it added (an interrupted
+# `git worktree add`), then signals; "<words> !slow" starts it in a background subshell 0.5 s late and signals: a
+# helper that stops only its direct child leaves that subshell running the command after the helper is gone
 spec_ = sys.argv[1]
 words, after = (spec_.split(" >> ") + [None])[:2]
 lock, slow = words.endswith(" !lock"), words.endswith(" !slow")
 words = words.removesuffix(" !lock").removesuffix(" !slow").split()
-real, real_loads, real_mask, armed = subprocess.run, json.loads, signal.pthread_sigmask, [False]
-def run(cmd, *a, **k):
-    if isinstance(cmd, list) and all(w in " ".join(map(str, cmd)) for w in words) and not armed[0]:
-        if after:
+RealPopen, real_loads, real_mask, armed = subprocess.Popen, json.loads, signal.pthread_sigmask, [False]
+quiet = dict(stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+class Popen(RealPopen):
+    def __init__(self, cmd, *a, **k):
+        hit = isinstance(cmd, list) and all(w in " ".join(map(str, cmd)) for w in words) and not armed[0]
+        if hit and after:
             armed[0] = True
-        elif slow:
-            # no pipe: a process left running must not die of SIGPIPE once the helper is gone
-            p = subprocess.Popen(["sh", "-c", 'sleep 0.5; exec "$@"', "sh", *map(str, cmd)],
-                                 stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        elif hit and lock:
+            RealPopen(cmd, **quiet).wait()
+            RealPopen(["git", "-C", cmd[2], "worktree", "lock", "--reason", "initializing", cmd[-2]], **quiet).wait()
+            super().__init__(["true"], *a, **k)
             os.kill(os.getpid(), signal.SIGTERM)
-            empty = "" if k.get("text") else b""
-            return subprocess.CompletedProcess(cmd, p.wait(), empty, empty)
-        elif lock:
-            r = real(cmd, *a, **k)
-            real(["git", "-C", cmd[2], "worktree", "lock", "--reason", "initializing", cmd[-2]])
+            return
+        elif hit and slow:
+            cmd = ["sh", "-c", '( sleep 0.5; "$@" >/dev/null 2>&1 ) & wait', "sh", *map(str, cmd)]
+            super().__init__(cmd, *a, **k)
             os.kill(os.getpid(), signal.SIGTERM)
-            return r
-        else:
+            return
+        elif hit:
+            self._child_created = False  # the signal raises before the child exists
             os.kill(os.getpid(), signal.SIGTERM)
-    return real(cmd, *a, **k)
+        super().__init__(cmd, *a, **k)
 def loads(*a, **k):
     if armed[0] and after == "json":
         armed[0] = None
@@ -1784,7 +1787,7 @@ def mask(how, sigs):
         armed[0] = None
         os.kill(os.getpid(), signal.SIGTERM)
     return real_mask(how, sigs)
-subprocess.run, json.loads, signal.pthread_sigmask = run, loads, mask
+subprocess.Popen, json.loads, signal.pthread_sigmask = Popen, loads, mask
 spec.loader.exec_module(m)
 sys.argv = [os.environ["MWG_REAL"]] + sys.argv[2:]
 sys.exit(m.main())
@@ -1943,3 +1946,43 @@ def test_sigterm_as_a_cleanup_starts_still_removes_everything(tmp_path, at):
                     wrapper=self_signal(tmp_path, at))
     assert r.returncode == 143, r.stdout + r.stderr
     no_leftovers(tmp_path, tmp)
+
+
+def test_sigterm_during_the_checker_stops_its_children_and_removes_its_temp(tmp_path):
+    # the real checker makes a temp dir and runs git: neither may outlive a stopped helper
+    import signal
+    import time
+    tmp = tmp_path / "tmpdir"
+    tmp.mkdir()
+    started, late = tmp_path / "checker-started", tmp_path / "late-write"
+    ev = tmp_path / "temp-ev.py"
+    ev.write_text("import subprocess, tempfile, time\n"
+                  "tempfile.mkdtemp()\n"
+                  f"subprocess.Popen(['sh', '-c', 'sleep 1.5; touch {late}'])\n"
+                  f"open({str(started)!r}, 'w').close()\n"
+                  "time.sleep(60)\n")
+    p, log, _ = run(tmp_path, "--max-min", "5", ev_arg=str(ev), pr_phase="good", extra_env={"TMPDIR": str(tmp)},
+                    spawn=True)
+    try:
+        assert wait_for(started.exists), "the checker did not start"
+        p.send_signal(signal.SIGTERM)
+        out, err = p.communicate(timeout=20)
+    finally:
+        p.kill()
+    time.sleep(2.5)  # the checker's child would have written by now
+    assert p.returncode == 143, out + err
+    assert not late.exists()
+    no_leftovers(tmp_path, tmp)
+
+
+def test_the_worktree_checkout_does_not_inherit_blocked_stop_signals(tmp_path):
+    # a hook or filter of a long checkout must stay stoppable: a stopper may escalate to SIGKILL
+    repo = make_repo(tmp_path, pr_phase="good")
+    seen = tmp_path / "hook-mask"
+    hook = repo / ".git" / "hooks" / "post-checkout"
+    hook.write_text(f"#!{sys.executable}\nimport signal\n"
+                    f"open({str(seen)!r}, 'a').write(str(signal.SIGTERM in signal.pthread_sigmask(signal.SIG_BLOCK, [])))\n")
+    hook.chmod(0o755)
+    r, log, _ = run(tmp_path, ev_script=True, pr_phase="good")
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert seen.read_text() == "False", seen.read_text()

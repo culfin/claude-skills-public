@@ -907,9 +907,41 @@ def diff_names(git, a, b, flt):
     return None if d.returncode else [f for f in d.stdout.split("\0") if f]
 
 
+def run_own(cmd, sig, **kw):
+    """subprocess.run in a process group of its own. On a stop signal the whole group gets `sig` (SIGKILL after
+    10 s) and is waited for before any cleanup runs, so no child of it (git's checkout, a hook, the checker's own
+    git) goes on writing into the folders being removed. The child runs with the stop signals unblocked."""
+    p = None
+    try:
+        with held():  # p is known before a stop signal can arrive
+            p = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
+                                 start_new_session=True, preexec_fn=unblock, **kw)
+        out, err = p.communicate()
+    except BaseException:
+        if p:
+            for s, wait in ((sig, 10), (signal.SIGKILL, None)):  # the second sweeps what outlived the leader
+                try:
+                    os.killpg(p.pid, s)
+                except OSError:
+                    pass
+                try:
+                    p.wait(timeout=wait)
+                except subprocess.TimeoutExpired:
+                    pass
+        raise
+    return subprocess.CompletedProcess(cmd, p.returncode, out, err)
+
+
 def run_checker(script, wt, prefix, *args):
     cwd = os.path.join(wt, prefix) if prefix else wt
-    return subprocess.run([sys.executable, script, *args], capture_output=True, text=True, cwd=cwd)
+    tdir = os.path.join(os.path.dirname(wt), "tmp")  # inside the evidence folder: removed with it
+    os.makedirs(tdir, exist_ok=True)
+    return run_own([sys.executable, script, *args], signal.SIGKILL, cwd=cwd, env={**os.environ, "TMPDIR": tdir})
+
+
+def add_worktree(repo, wt, rev):
+    """`git worktree add`, stopped by SIGTERM on a stop signal: git then removes its half-made worktree itself."""
+    return not run_own(["git", "-C", repo, "worktree", "add", "--detach", wt, rev], signal.SIGTERM).returncode
 
 
 CHECKLIST_RX = re.compile(r"(?m)^\s*- \[[ x!]\]")
@@ -947,9 +979,7 @@ def point_ok(git, repo, tmp, script, point):
     prefix = m.group(1) or ""
     at = git("rev-parse", f"{c}^").stdout.strip() if kind == "gate" else c
     wt = os.path.join(tmp, f"at-{at[:12]}")
-    with held():  # git checks out in a child of its own, which a signal here would leave writing into tmp
-        added = not git("worktree", "add", "--detach", wt, at).returncode
-    if not added:
+    if not add_worktree(repo, wt, at):
         say(f"evidence: cannot check out {at[:12]}")
         return False
     try:
@@ -972,7 +1002,8 @@ def point_ok(git, repo, tmp, script, point):
             say(f"evidence check failed for {f} at {at[:12]}:\n{r.stdout}{r.stderr}")
         return not r.returncode
     finally:
-        git("worktree", "remove", "--force", wt)
+        with held():
+            git("worktree", "remove", "--force", wt)
 
 
 def unchecked_changes(git, since, sha, bref):
@@ -1118,9 +1149,7 @@ def evidence(repo, pr, sha, phase_file, script, base_ref):
                     f"/dev check covers it: {', '.join(late[:8])} -> no merge")
                 return False
         if files:
-            with held():  # git checks out in a child of its own, which a signal here would leave writing into tmp
-                added = not git("worktree", "add", "--detach", wt, sha).returncode
-            if not added:
+            if not add_worktree(repo, wt, sha):
                 git("worktree", "prune")
                 say("evidence: cannot check out the PR head")
                 return False
@@ -1211,6 +1240,11 @@ def on_stop(fn):
                 CLEANUPS.remove(fn)
                 fn()
     return drop
+
+
+def unblock():
+    """In a child before exec: it must not inherit the stop signals blocked."""
+    signal.pthread_sigmask(signal.SIG_UNBLOCK, STOP_SIGNALS)
 
 
 def stop(signum, frame):
