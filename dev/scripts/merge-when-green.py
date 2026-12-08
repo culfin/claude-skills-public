@@ -908,8 +908,8 @@ def diff_names(git, a, b, flt):
 
 
 def run_own(cmd, sig, **kw):
-    """subprocess.run in a process group of its own. On a stop signal the whole group gets `sig` (SIGKILL after
-    10 s) and is waited for before any cleanup runs, so no child of it (git's checkout, a hook, the checker's own
+    """subprocess.run in a process group of its own. On a stop signal the whole group gets `sig`, its leader is
+    waited for (10 s, then SIGKILL) and what outlived it is killed before any cleanup runs, so no child of it (git's checkout, a hook, the checker's own
     git) goes on writing into the folders being removed. The child runs with the stop signals unblocked."""
     p = None
     try:
