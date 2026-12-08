@@ -1592,7 +1592,7 @@ def test_base_copy_is_removed_afterwards(tmp_path):
     tmp.mkdir()
     r, log, _ = run(tmp_path, self_in_repo=True, base_files=BASE_CHECK, pr_phase="good", extra_env={"TMPDIR": str(tmp)})
     assert r.returncode == 0, r.stdout + r.stderr
-    assert list(tmp.iterdir()) == []
+    assert FROM_BASE in r.stdout and list(tmp.iterdir()) == []
 
 
 def test_default_script_outside_repo_needs_no_base_copy(tmp_path):

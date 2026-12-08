@@ -73,7 +73,8 @@ of the PR and writes check-evidence.py (plus the quality-register.py it loads, w
 private temporary directory (removed at the end), prints `evidence script: from origin/<base> (default lies inside
 --repo)`, and runs that copy: never the PR head's or the working folder's. An explicit path inside --repo exits 2, and
 so does a base that cannot be fetched or has no readable script there. No other file is loaded from the script's folder
-by this helper.
+by this helper. The trust is the base branch's: for a PR stacked on another feature branch that is the stacked
+branch's copy, as for the rest of the base-branch evidence rules.
 The merge is pinned: the head SHA seen green is the one evidence-checked and the one passed
 as `sha=` to the REST merge (like --match-head-commit); if the head moves, or the merge answers 409
 "Head branch was modified", everything starts over.
@@ -941,7 +942,7 @@ def repo_relative(repo, path):
     if top.returncode or not top.stdout.strip():
         return None
     rel = os.path.relpath(os.path.realpath(path), os.path.realpath(top.stdout.strip()))
-    return None if rel.startswith("..") else rel.replace(os.sep, "/")
+    return None if rel == ".." or rel.startswith("../") else rel.replace(os.sep, "/")
 
 
 # check-evidence.py loads these from its own folder (quality-register.py: the project's quality register)
@@ -958,6 +959,8 @@ def base_script(repo, pr, base, rel, dest):
         return None
     folder = os.path.dirname(rel)
     path = None
+    for old in os.listdir(dest):  # a retargeted PR: nothing of an earlier base stays beside the new copy
+        os.unlink(os.path.join(dest, old))
     for name in ("check-evidence.py", *EVIDENCE_SIBLINGS):
         got = subprocess.run(["git", "-C", repo, "show", f"{ref}:{(folder + '/' if folder else '') + name}"],
                              capture_output=True)
