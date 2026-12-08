@@ -19,7 +19,7 @@ Adapters, chosen per test file:
                     needed when a test imports a workspace package by name, which a link resolves to the
                     working tree's code. vitest: files the default config does not run are run again with
                     each further config in the package directory (`vitest<x>.config.*`, `vitest.config.<x>.*`;
-                    `--config` files first, taken from the working tree); only a file no config runs is an error
+                    with --config only those); a file no config or more than one runs is an error
     pytest          <root>/.venv's python if present, else this python ($BASE_RUN_PYTHON overrides);
                     PYTHONPATH puts the base's src/ and root first. An editable install of the working tree
                     elsewhere (a .pth naming it) is reported as a note: the base may not be what runs
@@ -237,35 +237,34 @@ def tail(out, code):
     return " ".join(out.strip().splitlines()[-2:])[:200] if out and out.strip() else f"exit {code}"
 
 
-def vitest_configs(pkg, extra=()):
-    """The configs tried after vitest's default one: EXTRA (inside PKG) first, then the package directory's
-    further vitest configs (vitest<x>.config.*, vitest.config.<x>.*), by name."""
-    found = sorted(p for p in pkg.iterdir() if p.is_file() and VITEST_EXTRA.match(p.name)
-                   and not VITEST_DEFAULT.match(p.name)) if pkg.is_dir() else []
-    out = []
-    for c in [*extra, *found]:
-        if c not in out and c.is_file() and c.resolve().is_relative_to(pkg.resolve()):
-            out.append(c)
-    return out
+def vitest_configs(pkg):
+    """The package directory's further vitest configs (vitest<x>.config.*, vitest.config.<x>.*), by name."""
+    return sorted(p for p in pkg.iterdir() if p.is_file() and VITEST_EXTRA.match(p.name)
+                  and not VITEST_DEFAULT.match(p.name)) if pkg.is_dir() else []
 
 
-def js_results(tree, pkg, files, runner, env, timeout, extra_configs=()):
-    """[(file, name, status, verdict)] from vitest/jest JSON, for FILES only. vitest: files the default config
-    does not run are run again with each further config of the package (vitest_configs)."""
+def js_results(tree, pkg, files, runner, env, timeout, hand=None, track=None):
+    """[(file, name, status, verdict)] from vitest/jest JSON, for FILES only. Files the default config does not
+    run are run with each further config: HAND (the --config files inside PKG) if given, else for vitest the
+    package's further configs (vitest_configs). A file more than one of them runs is an error, as is a file none
+    runs. TRACK collects the HAND configs inside PKG ("used") and the packages ("pkgs")."""
     binary = next((b for b in (pkg / "node_modules" / ".bin" / runner, tree / "node_modules" / ".bin" / runner)
                    if b.exists()), None)
     if binary is None:
         raise Fail(f"{runner} not installed (no node_modules/.bin/{runner}); run with --install or install first")
-    configs = [None, *vitest_configs(pkg, extra_configs)] if runner == "vitest" else [None, *[
-        c for c in extra_configs if c.is_file()]]
-    rows, missed, tried, ran, last = [], list(files), [], False, ""
-    for config in configs:
-        if not missed:
-            break
-        rel = [str((tree / f).relative_to(pkg)) for f in missed]
-        name = config.name if config else next((p.name for p in sorted(pkg.glob("vitest.config.*"))
-                                                if VITEST_DEFAULT.match(p.name)), "default config")
-        tried.append(name)
+    inside = [c for c in hand or [] if c.resolve().is_relative_to(pkg.resolve())]
+    if track is not None:
+        track["used"].update(inside)
+        track["pkgs"].add(str(pkg.relative_to(tree)) if pkg != tree else ".")
+    further = [c for c in inside if c.is_file()] if hand else vitest_configs(pkg) if runner == "vitest" else []
+    default = next((p.name for p in sorted(pkg.glob(f"{runner}.config.*"))
+                    if runner != "vitest" or VITEST_DEFAULT.match(p.name)), "default config")
+    tried, ran, last = [default], False, ""
+
+    def once(config, subset):
+        """{file: rows} for the SUBSET files the runner reported with CONFIG (None: the default)."""
+        nonlocal ran, last
+        rel = [str((tree / f).relative_to(pkg)) for f in subset]
         report = scratch(".json")
         try:
             if runner == "vitest":
@@ -277,7 +276,7 @@ def js_results(tree, pkg, files, runner, env, timeout, extra_configs=()):
                 cmd.append(f"--config={config}")
             code, out = run(cmd, pkg, env, timeout)
             if code is None:
-                raise Fail(f"{runner} timed out after {timeout}s on {', '.join(missed)}"
+                raise Fail(f"{runner} timed out after {timeout}s on {', '.join(subset)}"
                            + (f" (config {config.name})" if config else ""))
             try:
                 data = json.loads(report.read_text(encoding="utf-8") or "{}")
@@ -287,17 +286,16 @@ def js_results(tree, pkg, files, runner, env, timeout, extra_configs=()):
             report.unlink(missing_ok=True)
         if not data.get("testResults"):
             last = tail(out, code)
-            continue
-        ran = True
-        seen = set()
+            return {}
+        ran, got = True, {}
         for tr in data["testResults"]:
             try:
                 f = str(Path(tr.get("name", "")).resolve().relative_to(tree.resolve()))
             except ValueError:
                 continue
-            if f not in missed:  # a runner filter also matched another file
+            if f not in subset:  # a runner filter also matched another file
                 continue
-            seen.add(f)
+            rows = got.setdefault(f, [])
             cases = tr.get("assertionResults", [])
             if not cases:
                 msg = tr.get("message") or tr.get("failureMessage") or ""
@@ -307,10 +305,26 @@ def js_results(tree, pkg, files, runner, env, timeout, extra_configs=()):
                 title = " > ".join([*c.get("ancestorTitles", []), c.get("title", "")]).strip(" >")
                 st = c.get("status", "")
                 rows.append((f, title, st, verdict("\n".join(c.get("failureMessages", []))) if st == "failed" else ""))
-        missed = [f for f in missed if f not in seen]
+        return got
+
+    got = once(None, files)
+    rows = [r for f in files for r in got.get(f, [])]
+    rest = [f for f in files if f not in got]
+    claims = {}  # file -> [(config name, rows)], every further config runs the whole rest
+    for config in further if rest else []:
+        tried.append(config.name)
+        for f, r in once(config, rest).items():
+            claims.setdefault(f, []).append((config.name, r))
     if not ran:
         raise Fail(f"{runner} ran no test file (runner or config broken, not red)"
                    + (f"; configs tried: {', '.join(tried)}" if len(tried) > 1 else "") + f": {last}")
+    twice = [f for f in rest if len(claims.get(f, [])) > 1]
+    if twice:
+        names = [n for n in tried if any(n == c for f in twice for c, _ in claims[f])]
+        raise Fail(f"{runner}: more than one config runs {', '.join(twice)} ({', '.join(names)}); name the right "
+                   "one with --config — not red, not green")
+    rows += [r for f in rest if f in claims for r in claims[f][0][1]]
+    missed = [f for f in rest if f not in claims]
     if missed:
         raise Fail(f"{runner} did not run {', '.join(missed)} (configs tried: {', '.join(tried)}; config include or "
                    "project filter? a config by another name: --config <file>) — not red, not green")
@@ -446,8 +460,9 @@ def main(argv=None):
     ap.add_argument("--timeout", type=int, default=300, help="seconds per runner call")
     ap.add_argument("--install", action="store_true", help="install node packages offline in the worktree")
     ap.add_argument("--config", action="append", default=[], metavar="FILE",
-                    help="a further vitest/jest config (relative to --root), tried after the default one for files "
-                         "it did not run; taken from the working tree; repeatable")
+                    help="a further vitest/jest config (relative to --root, inside the tests' package), tried "
+                         "instead of the found ones for files the default one did not run; taken from the working "
+                         "tree; repeatable")
     try:
         a = ap.parse_args(argv)
     except SystemExit:
@@ -455,6 +470,16 @@ def main(argv=None):
     for sig in (signal.SIGTERM, signal.SIGHUP):
         signal.signal(sig, on_signal)
     root = Path(a.root).resolve()
+    notes, hand = [], []
+    for c in a.config:  # relative to --root (an absolute path inside it is fine), from the working tree
+        path = (root / c).resolve()
+        if not path.is_relative_to(root):
+            print(f"base-run: --config {c} lies outside --root {root}", file=sys.stderr)
+            return 2
+        if path.is_file():
+            hand.append(str(path.relative_to(root)))
+        else:
+            notes.append(f"note: --config {c} does not exist in the working tree; ignored")
     try:
         git(root, "rev-parse", "--verify", "--quiet", f"{a.base}^{{commit}}")
         tests, renamed, helpers = changed_tests(root, a.base)
@@ -463,7 +488,7 @@ def main(argv=None):
         return 2
     kinds = {f: kind_of(root, f) for f in tests}
     runnable = {f: k for f, k in kinds.items() if k in ("vitest", "jest", "pytest", "cargo")}
-    notes, errors, rows, before = [], [], [], set()
+    errors, rows, before, track = [], [], set(), {"used": set(), "pkgs": set()}
     if runnable:
         top = Path(git(root, "rev-parse", "--show-toplevel").strip()).resolve()
         prefix = root.relative_to(top) if root != top else Path(".")
@@ -493,7 +518,7 @@ def main(argv=None):
                     try:
                         if k in ("vitest", "jest"):
                             out += js_results(tree, pkg or tree, group, k, env, a.timeout,
-                                              [tree / c for c in a.config])
+                                              [tree / c for c in hand], track)
                         elif k == "pytest":
                             out += pytest_results(tree, root, group, env, a.timeout)
                         else:
@@ -511,19 +536,19 @@ def main(argv=None):
                     notes.append("note: the base run of the changed test files failed — their existing tests count "
                                  "as new: " + "; ".join(e[7:] for e in errors[failed_before:]))
                     del errors[failed_before:]
-            configs = [c for c in a.config if (root / c).is_file()]
-            for c in a.config:
-                if c not in configs:
-                    notes.append(f"note: --config {c} does not exist in the working tree; ignored")
             copied = [h for h in helpers if VITEST_FILE.match(h.rsplit("/", 1)[-1])]
             if copied and "vitest" in runnable.values():
                 notes.append("note: vitest config from the working tree (added or changed by the phase): "
                              + ", ".join(copied))
-            for f in list(runnable) + helpers + configs:  # the phase's tests, helpers and fixtures, from the working tree
+            for f in list(runnable) + helpers + hand:  # the phase's tests, helpers and fixtures, from the working tree
                 if (root / f).is_file():
                     (tree / f).parent.mkdir(parents=True, exist_ok=True)
                     shutil.copy2(root / f, tree / f)
             rows = run_all(list(runnable))
+            for c in hand:
+                if track["pkgs"] and tree / c not in track["used"]:
+                    notes.append(f"note: --config {c} lies outside the package of the tests it was for "
+                                 f"({', '.join(sorted(track['pkgs']))}); not used")
         except Fail as e:
             print(f"base-run: {e}", file=sys.stderr)
             return 2

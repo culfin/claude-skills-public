@@ -255,37 +255,40 @@ class BaseRunTests(unittest.TestCase):
         self.assertIn("; error: vitest did not run src/a.test.ts", out[0])
         self.assertNotIn("a.test.ts::keeps a", out[0])
 
-    def two_config_project(self, native_config_on_base=True, native_name="vitest.native.config.ts"):
+    def two_config_project(self, native_config_on_base=True, native_name="vitest.native.config.ts", pre="",
+                           broad=False):
         """A package with two vitest configs: vitest.config.ts runs everything but the files tests/native-scope.ts
         lists, vitest.native.config.ts runs only those (with the native module loaded)."""
-        self.put("package.json", json.dumps({"devDependencies": {"vitest": "^4.0.0"}}))
-        self.put("node_modules/.bin/vitest", FAKE_VITEST.format(python=sys.executable), mode=True)
-        self.put(".gitignore", "node_modules\n")
-        self.put("src/a.ts", "export const a = 1\n")
-        self.put("tests/old.test.ts", "it('old', () => {})\n")
+        self.put(pre + "package.json", json.dumps({"devDependencies": {"vitest": "^4.0.0"}}))
+        self.put(pre + "node_modules/.bin/vitest", FAKE_VITEST.format(python=sys.executable), mode=True)
+        self.put(pre + ".gitignore", "node_modules\n")
+        self.put(pre + "src/a.ts", "export const a = 1\n")
+        self.put(pre + "tests/old.test.ts", "it('old', () => {})\n")
         default = ("import { nativeTests } from './tests/native-scope'\n"
                    "export default { test: { exclude: nativeTests } }\n")
         native = ("import { nativeTests } from './tests/native-scope'\n"
                   "export default { test: { include: nativeTests, native: true } }\n")
         if native_config_on_base:
-            self.put("tests/native-scope.ts", "export const nativeTests = ['tests/native/old.test.ts']\n")
-            self.put("tests/native/old.test.ts", "// needsNative\nit('old native', () => {})\n")
-            self.put("vitest.config.ts", default)
-            self.put(native_name, native)
+            self.put(pre + "tests/native-scope.ts", "export const nativeTests = ['tests/native/old.test.ts']\n")
+            self.put(pre + "tests/native/old.test.ts", "// needsNative\nit('old native', () => {})\n")
+            self.put(pre + "vitest.config.ts", default)
+            self.put(pre + native_name, native)
         else:
-            self.put("vitest.config.ts", "export default { test: {} }\n")
+            self.put(pre + "vitest.config.ts", "export default { test: {} }\n")
+        if broad:  # a config whose include takes every file, named before the native one
+            self.put(pre + "vitest.base.config.ts", "export default { test: {} }\n")
         base = self.commit()
         # The phase: a feature, native tests for it (one cannot fail), a plain test; the scope lists the new ones.
-        self.put("src/feature.ts", "export const feature = () => 2\n")
-        self.put("tests/native/feature.test.ts", "// needsNative\nimport { feature } from '../../src/feature'\n"
+        self.put(pre + "src/feature.ts", "export const feature = () => 2\n")
+        self.put(pre + "tests/native/feature.test.ts", "// needsNative\nimport { feature } from '../../src/feature'\n"
                                                  "it('returns 2', () => {})\n")
-        self.put("tests/native/weak.test.ts", "// needsNative\nit('still adds', () => {})\n")
-        self.put("tests/plain.test.ts", "it('fails on purpose', () => {})\n")
-        self.put("tests/native-scope.ts", "export const nativeTests = ['tests/native/old.test.ts', "
+        self.put(pre + "tests/native/weak.test.ts", "// needsNative\nit('still adds', () => {})\n")
+        self.put(pre + "tests/plain.test.ts", "it('fails on purpose', () => {})\n")
+        self.put(pre + "tests/native-scope.ts", "export const nativeTests = ['tests/native/old.test.ts', "
                                           "'tests/native/feature.test.ts', 'tests/native/weak.test.ts']\n")
         if not native_config_on_base:
-            self.put("vitest.config.ts", default)
-            self.put("vitest.native.config.ts", native)
+            self.put(pre + "vitest.config.ts", default)
+            self.put(pre + "vitest.native.config.ts", native)
         return base
 
     def test_second_vitest_config_runs_what_the_default_skips(self):
@@ -327,6 +330,48 @@ class BaseRunTests(unittest.TestCase):
         self.assertEqual(code, 1, (out, err))
         self.assertEqual(out[0], "base-run: 3 new, 2 red (1 assertion, 1 missing, 0 error), 1 green-on-base "
                                  "[tests/native/weak.test.ts::still adds]", out)
+
+    def test_two_further_configs_claiming_a_file_is_an_error(self):
+        # Review: the first further config by name must not decide; a broad vitest.base.config.ts also takes the
+        # native files (without the native module) and would make a test that cannot fail red.
+        base = self.two_config_project(broad=True)
+        code, out, _ = self.run_script(base)
+        self.assertEqual(code, 1)
+        self.assertIn("; error: vitest: more than one config runs tests/native/feature.test.ts, "
+                      "tests/native/weak.test.ts (vitest.base.config.ts, vitest.native.config.ts); name the right one "
+                      "with --config", out[0])
+        self.assertFalse([l for l in out if l.startswith("red (")], out)
+        # --config: only the configs named are tried, no search.
+        code, out, err = self.run_script(base, "--config", "vitest.native.config.ts")
+        self.assertEqual(code, 1, (out, err))
+        self.assertEqual(out[0], "base-run: 3 new, 2 red (1 assertion, 1 missing, 0 error), 1 green-on-base "
+                                 "[tests/native/weak.test.ts::still adds]", out)
+
+    def test_hand_config_paths(self):
+        base = self.two_config_project(native_name="native-tests.vitest.ts")
+        # An absolute path inside --root works like the relative one.
+        code, out, err = self.run_script(base, "--config", str(self.root / "native-tests.vitest.ts"))
+        self.assertEqual(code, 1, (out, err))
+        self.assertEqual(out[0], "base-run: 3 new, 2 red (1 assertion, 1 missing, 0 error), 1 green-on-base "
+                                 "[tests/native/weak.test.ts::still adds]", out)
+        # Outside --root: a usage error.
+        outside = self.root.parent / "elsewhere.vitest.ts"
+        outside.write_text("export default {}\n")
+        code, out, err = self.run_script(base, "--config", str(outside))
+        self.assertEqual((code, out), (2, []))
+        self.assertIn("base-run: --config", err)
+        # Missing in the working tree: named in a note and not used (also not the base's copy).
+        (self.root / "native-tests.vitest.ts").unlink()
+        code, out, _ = self.run_script(base, "--config", "native-tests.vitest.ts")
+        self.assertIn("note: --config native-tests.vitest.ts does not exist in the working tree; ignored", out)
+        self.assertIn("; error: vitest did not run tests/native/feature.test.ts", out[0])
+
+    def test_hand_config_outside_the_package_is_named(self):
+        base = self.two_config_project(native_name="native-tests.vitest.ts", pre="web/")
+        self.put("tools/native.vitest.ts", "export default {}\n")
+        code, out, _ = self.run_script(base, "--config", "tools/native.vitest.ts")
+        self.assertIn("note: --config tools/native.vitest.ts lies outside the package of the tests it was for (web); "
+                      "not used", out)
 
     def test_sigterm_cleans_up(self):
         base = self.vitest_project()
