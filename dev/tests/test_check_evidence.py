@@ -822,6 +822,34 @@ class BaseRunEvidenceTests(unittest.TestCase):
         self.assertTrue(any("error" in p for p in self.gate(
             "base-run: 1 new, 0 red (0 assertion, 0 missing, 0 error), 0 green-on-base; error: vitest timed out")))
 
+    def test_green_names_with_brackets_and_count_must_match(self):
+        line = ("base-run: 3 new, 1 red (1 assertion, 0 missing, 0 error), 2 green-on-base "
+                "[tests/test_b.py::test_p[1], tests/test_b.py::test_x]")
+        problems = self.gate(line)
+        self.assertEqual(len(problems), 2, problems)
+        self.assertEqual(self.gate(line + "; guard tests/test_b.py::test_p[1]: pins the old rounding; "
+                                          "guard tests/test_b.py::test_x: pins the old total"), [])
+        self.assertTrue(self.gate("base-run: 3 new, 1 red (1 assertion, 0 missing, 0 error), 2 green-on-base"))
+        self.assertTrue(self.gate("base-run: 3 new, 1 red (1 assertion, 0 missing, 0 error), 2 green-on-base "
+                                  "[tests/a.py::x]; guard tests/a.py::x: why"))
+
+    def test_rule_starts_the_day_after_release(self):
+        ce.AS_OF = "2026-12-08"
+        try:
+            self.assertEqual(self.gate(), [])
+        finally:
+            ce.AS_OF = None
+
+    def test_monorepo_counts_only_changes_under_the_app(self):
+        app = self.root / "apps" / "web"
+        (app / ".dev").mkdir(parents=True)
+        (self.root / "src.py").write_text("x = 3\n")  # a sibling change, outside the app
+        phase = app / ".dev" / "phase-2.md"
+        phase.write_text(f"Phase base: {self.base}\n\n## Quality Gate — Phase 2: x\n- [ ] Gate commit\n")
+        self.assertFalse(ce.changes_code(app, phase))
+        (app / "page.ts").write_text("x\n")
+        self.assertTrue(ce.changes_code(app, phase))
+
     def test_old_gates_are_not_held_to_the_new_rule(self):
         ce.AS_OF = "2026-12-01"
         try:

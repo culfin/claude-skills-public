@@ -100,7 +100,7 @@ Appended to the phase file (`state.md`) at `[~]` → `[!]`.
   counts as "no findings", and is listed under "Skipped checks" in the gate summary.
 - **Evidence belongs to one state of the code.** After a fix, the review items (Step A) stay valid
   as long as a checked `Fix review` carries the current state.
-  Typecheck + lint + tests, Production Build, E2E Tests, Similar-bugs scan, Fix
+  Typecheck + lint + tests, Base run, Production Build, E2E Tests, Similar-bugs scan, Fix
   review and their Second opinion items are always rerun on the final state. If the scope or the acceptance criteria
   change, rerun the affected reviews.
 - **A command whose output was not read has not run.** A pipe (`| tail`, `2>/dev/null`) can

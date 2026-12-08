@@ -233,7 +233,7 @@ def is_slim(text, repair=False):
 # Rules added after a gate was written must not fail it later (a merge helper checks old gate commits with today's
 # checker). `check --as-of <YYYY-MM-DD>` (the evidence commit's date) skips every rule released after that date.
 RULE_SINCE = {"round criticals": "2026-11-28", "slim summary criticals line": "2026-11-28", "path line": "2026-11-30",
-              "base run": "2026-12-08"}
+              "base run": "2026-12-09"}
 AS_OF = None
 
 
@@ -355,7 +355,7 @@ def summary_problems(state_file):
     return problems
 
 
-BASE_RUN = re.compile(r"^base-run: (\d+) new, (\d+) red\b[^,]*(?:,[^,]*?)*?, (\d+) green-on-base(?: \[([^\]]*)\])?")
+BASE_RUN = re.compile(r"^base-run: (\d+) new, (\d+) red \([^)]*\), (\d+) green-on-base(?: \[(.*?)\](?=$|;))?")
 
 
 def base_run_problems(root, state_file, items, repair=False):
@@ -378,6 +378,8 @@ def base_run_problems(root, state_file, items, repair=False):
         return ["Base run: base-run.py reported an error — rerun it (--timeout, or --install for workspace packages); "
                 "an error is never red"]
     names = [n.strip() for n in re.split(r", (?=[^,]*::)", m.group(4) or "") if n.strip()]
+    if len(names) != int(m.group(3)):
+        return [f"Base run: {m.group(3)} green-on-base but {len(names)} named — copy base-run.py's first line whole"]
     return [f"Base run: {n} passes on the phase base — it cannot fail for this change: strengthen it in a fix round "
             f"(gate.md Step B), or if it pins behaviour the change must keep, add '; guard {n}: <why>'"
             for n in names if not re.search(r"\bguard " + re.escape(n) + r":\s*\S", evidence)]
@@ -393,8 +395,9 @@ def changes_code(root, state_file):
     if not base:
         return False
     head = re.search(r"^Phase head:\s*([0-9a-f]{7,40})\b", text, re.M)
-    git = lambda *a: subprocess.run(["git", "-C", str(root), "-c", "core.quotepath=off", *a], capture_output=True, text=True)
-    r = git("diff", "--name-only", base.group(1), *([head.group(1)] if head else []), "--")
+    here = Path(state_file).resolve().parent.parent if Path(state_file).parent.name == ".dev" else Path(root)
+    git = lambda *a: subprocess.run(["git", "-C", str(here), "-c", "core.quotepath=off", *a], capture_output=True, text=True)
+    r = git("diff", "--name-only", "--relative", base.group(1), *([head.group(1)] if head else []), "--")
     if r.returncode:
         return False
     paths = r.stdout.splitlines() + ([] if head else git("ls-files", "--others", "--exclude-standard").stdout.splitlines())

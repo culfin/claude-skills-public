@@ -139,6 +139,7 @@ class BaseRunTests(unittest.TestCase):
         self.put("node_modules/.bin/vitest", FAKE_VITEST.format(python=sys.executable), mode=True)
         self.put(".gitignore", "node_modules\n")
         self.put("src/a.ts", "export const a = 1\n")
+        self.put("src/old.test.ts", "it('old', () => {})\n")
         base = self.commit()
         self.put("src/feature.ts", "export const feature = () => 2\n")
         self.put("src/feature.test.ts", "import { feature } from './feature'\nit('returns 2', () => {})\n")
@@ -160,7 +161,8 @@ class BaseRunTests(unittest.TestCase):
         base = self.vitest_project()
         code, out, _ = self.run_script(base, "--timeout", "2", env={"FAKE_SLEEP": "30"})
         self.assertEqual(code, 1)
-        self.assertTrue(any(l.startswith("error: vitest timed out") for l in out), out)
+        self.assertTrue(out[0].endswith("0 green-on-base; error: vitest timed out after 2s on src/a.test.ts, "
+                                        "src/feature.test.ts"), out[0])
         self.assertEqual(len(git(self.root, "worktree", "list").splitlines()), 1)
 
     def test_cargo_adapter_and_inline_rust_tests(self):
@@ -184,8 +186,68 @@ class BaseRunTests(unittest.TestCase):
         self.put("node_modules/.bin/vitest", "#!/bin/sh\necho 'Error: Cannot find module vitest.mjs' >&2\nexit 1\n", mode=True)
         code, out, _ = self.run_script(base)
         self.assertEqual(code, 1)
-        self.assertEqual(out[0], "base-run: 0 new, 0 red (0 assertion, 0 missing, 0 error), 0 green-on-base")
-        self.assertTrue(any(l.startswith("error: vitest ran no test file (runner or config broken, not red)") for l in out), out)
+        self.assertTrue(out[0].startswith("base-run: 0 new, 0 red (0 assertion, 0 missing, 0 error), 0 green-on-base; "
+                                          "error: vitest ran no test file (runner or config broken, not red)"), out)
+
+    def test_renamed_test_file_keeps_its_existing_tests(self):
+        base = self.python_phase()
+        git(self.root, "mv", "tests/test_old.py", "tests/test_renamed.py")
+        (self.root / "tests" / "test_weak.py").unlink()
+        code, out, _ = self.run_script(base, env={"BASE_RUN_PYTHON": sys.executable})
+        self.assertEqual(out[0], "base-run: 2 new, 2 red (1 assertion, 1 missing, 0 error), 0 green-on-base", out)
+
+    def test_helpers_are_copied_not_run(self):
+        self.put("src/calc.py", "def add(a, b):\n    return a + b\n")
+        self.put("tests/conftest.py", "")
+        base = self.commit()
+        self.put("tests/conftest.py", "import pytest\n")
+        self.put("tests/helpers.py", "def two():\n    return 2\n")
+        self.put("tests/test_two.py", "from helpers import two\n\ndef test_two():\n    assert two() == 3\n")
+        code, out, _ = self.run_script(base, env={"BASE_RUN_PYTHON": sys.executable,
+                                                  "PYTHONPATH": str(self.root / "tests")})
+        self.assertEqual(out[0], "base-run: 1 new, 1 red (1 assertion, 0 missing, 0 error), 0 green-on-base", out)
+
+    def test_same_name_in_two_classes_is_two_tests(self):
+        self.put("src/calc.py", "def add(a, b):\n    return a + b\n")
+        self.put("tests/test_c.py", "class TestA:\n    def test_x(self):\n        assert True\n")
+        base = self.commit()
+        self.put("tests/test_c.py", "class TestA:\n    def test_x(self):\n        assert True\n\n"
+                                   "class TestB:\n    def test_x(self):\n        assert True\n")
+        code, out, _ = self.run_script(base, env={"BASE_RUN_PYTHON": sys.executable})
+        self.assertEqual(out[0], "base-run: 1 new, 0 red (0 assertion, 0 missing, 0 error), 1 green-on-base "
+                                 "[tests/test_c.py::TestB::test_x]", out)
+
+    def test_runner_reports_another_file_or_skips_one(self):
+        base = self.vitest_project()
+        # A runner filter that also matches an unchanged file: that file is not the phase's and not counted.
+        fake = self.root / "node_modules" / ".bin" / "vitest"
+        fake.write_text(fake.read_text().replace('files = [a for a in args[1:] if not a.startswith("--")]',
+                                                 'files = [a for a in args[1:] if not a.startswith("--")] + '
+                                                 '(["src/old.test.ts"] if os.path.exists("src/old.test.ts") else [])'))
+        code, out, _ = self.run_script(base)
+        self.assertNotIn("old", out[0])
+        # A requested file the runner never reports is an error, never green.
+        fake.write_text(fake.read_text().replace('for f in files:', 'for f in [x for x in files if "a.test" not in x]:'))
+        code, out, _ = self.run_script(base)
+        self.assertIn("; error: vitest did not run src/a.test.ts", out[0])
+        self.assertNotIn("a.test.ts::keeps a", out[0])
+
+    def test_sigterm_cleans_up(self):
+        base = self.vitest_project()
+        e = dict(os.environ, PATH=f"{self.bin}{os.pathsep}{os.environ['PATH']}", FAKE_SLEEP="60")
+        p = subprocess.Popen([sys.executable, str(SCRIPT), "--base", base, "--root", str(self.root)], env=e,
+                             stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+        for _ in range(100):
+            if len(git(self.root, "worktree", "list").splitlines()) > 1:
+                break
+            p.wait(timeout=0.1) if p.poll() is not None else subprocess.run(["true"])
+            import time
+            time.sleep(0.1)
+        time.sleep(1)
+        p.terminate()
+        p.wait(timeout=30)
+        self.assertEqual(len(git(self.root, "worktree", "list").splitlines()), 1)
+        self.assertFalse(list(Path(tempfile.gettempdir()).resolve().glob(f"base-run-*/wt/{self.root.name}")))
 
     def test_bad_base_is_usage_error(self):
         self.put("a.py", "x\n")

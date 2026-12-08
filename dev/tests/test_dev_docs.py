@@ -1154,6 +1154,7 @@ class DevDocsTests(unittest.TestCase):
         self.assertIn("A test green there cannot fail: critical, a fix round — unless it pins behaviour the change "
                       "must keep: `; guard <file::name>: <why>`", gate)
         self.assertIn("`base-run.py --base <its BASE>`", waves)
+        self.assertIn("Typecheck + lint + tests, Base run, Production Build, E2E Tests", gate)  # rerun after a fix
 
     def test_word_budget(self):
         # Keep /dev lean: hot path read on every phase (models.md included since v4), whole skill not above v2.
