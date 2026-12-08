@@ -1736,6 +1736,60 @@ class RegisterFindingTests(unittest.TestCase):
         self.assertEqual(len(found), 1, found)
         self.assertNotIn("matches no milestone", found[0])
 
+    # Second review of v4.52.1.
+    def test_milestone_inserted_here_does_not_take_mains_match(self):
+        self.register(("F", "invoice-rounding", "open", 1))
+        self.roadmap(extra_top="- [~] Phase 4: Quality: invoice-rounding @type:refactor @claim:main@2026-10-06\n")
+        self.commit("phase 4 running on main")
+        git(self.root, "checkout", "-qb", "hotfix")
+        (self.root / "ROADMAP.md").write_text((self.root / "ROADMAP.md").read_text().replace(
+            "## Milestone 2: Export", "## Milestone 2: Hotfix\n- [ ] Phase 9 — Login fix @type:backend\n\n"
+            "## Milestone 3: Export"))
+        self.commit("insert hotfix milestone")
+        self.assertEqual(len(self.found("quality:", branch="hotfix", main="main")), 1)
+
+    def test_bare_number_headings_follow_the_phases(self):
+        self.register(("F", "invoice-rounding", "open", 1))
+        (self.root / "ROADMAP.md").write_text((self.root / "ROADMAP.md").read_text().replace(
+            "## Milestone 2: Export", "## Milestone 2"))
+        self.commit("bare headings")
+        git(self.root, "checkout", "-qb", "renumber")
+        (self.root / "ROADMAP.md").write_text((self.root / "ROADMAP.md").read_text().replace(
+            "## Milestone 2\n", "## Milestone 2\n- [x] Phase 7 — Login fix @type:backend\n"
+            "- [x] Phase 8: Quality: login @type:refactor\n\n## Milestone 3\n"))
+        self.commit("insert a milestone 2")
+        git(self.root, "checkout", "-q", "main")
+        self.assertEqual(len(self.found("quality:", main="main")), 1)
+
+    def test_a_stale_running_view_does_not_beat_a_done_one(self):
+        self.register(("F", "invoice-rounding", "open", 1))
+        self.commit("register")
+        git(self.root, "checkout", "-qb", "phase-4-quality")
+        self.roadmap(extra_top="- [~] Phase 4: Quality: invoice-rounding @type:refactor @claim:phase-4-quality@2026-10-06\n")
+        self.commit("roadmap: claim Phase 4")
+        git(self.root, "checkout", "-q", "main")
+        self.roadmap(extra_top=self.QDONE)
+        self.commit("Phase 4 (#12)")
+        self.register(("F", "invoice-rounding", "open", 1), ("F", "csv-quoting", "open", 1))
+        found = self.found("quality:", main="main")
+        self.assertEqual(len(found), 1, found)
+        self.assertIn("(1-2)", found[0])
+
+    def test_true_merge_after_a_parallel_landing_with_the_branch_gone(self):
+        self.register(("F", "invoice-rounding", "open", 1))
+        self.commit("register")
+        git(self.root, "checkout", "-qb", "phase-4-quality")
+        self.roadmap(extra_top=self.QDONE)
+        self.commit("phase 4: close")
+        git(self.root, "checkout", "-q", "main")
+        self.register(("F", "invoice-rounding", "open", 1), ("F", "csv-quoting", "open", 1))
+        self.commit("phase 3 lands: a P1")
+        git(self.root, "merge", "-q", "--no-ff", "--no-edit", "phase-4-quality")
+        git(self.root, "branch", "-qD", "phase-4-quality")
+        found = self.found("quality:", main="main")
+        self.assertEqual(len(found), 1, found)
+        self.assertIn("(1-2)", found[0])
+
     def test_milestone_numbers(self):
         k = {("2", "pdf export")}
         same = sc.same_milestone
@@ -1749,6 +1803,8 @@ class RegisterFindingTests(unittest.TestCase):
         self.assertFalse(same(("2026 Q1 goals", set()), ("2026 Q2 goals", set())))
         self.assertIsNone(sc.milestone_no("2-factor auth"))
         self.assertEqual(sc.milestone_no("2 — Export"), "2")
+        for heading in ("2.5 Export", "2.1 Hotfix", "1.1 Polish"):
+            self.assertIsNone(sc.milestone_no(heading), heading)
         self.assertTrue(same(("2026 Q1 goals", k), ("Q1 goals", k)))
 
     def test_complete_roadmap_is_silent(self):

@@ -1743,15 +1743,34 @@ def test_sigterm_during_the_evidence_check_removes_worktree_ref_and_temp(tmp_pat
     assert not merged(log.read_text())
 
 
-SELF_SIGNAL = """import importlib.util, os, signal, subprocess, sys
+SELF_SIGNAL = """import importlib.util, json, os, signal, subprocess, sys
 spec = importlib.util.spec_from_file_location("mwg", os.environ["MWG_REAL"])
 m = importlib.util.module_from_spec(spec)
-real, trigger = subprocess.run, sys.argv[1].split()
+# trigger: "<words>" signals at the first command holding them; "<words> >> json" at the next json.loads after it;
+# "<words> !lock" runs that command, locks the worktree it added (an interrupted `git worktree add`), then signals
+spec_ = sys.argv[1]
+words, after = (spec_.split(" >> ") + [None])[:2]
+lock = words.endswith(" !lock")
+words = words.removesuffix(" !lock").split()
+real, real_loads, armed = subprocess.run, json.loads, [False]
 def run(cmd, *a, **k):
-    if isinstance(cmd, list) and all(w in " ".join(map(str, cmd)) for w in trigger):
-        os.kill(os.getpid(), signal.SIGTERM)
+    if isinstance(cmd, list) and all(w in " ".join(map(str, cmd)) for w in words) and not armed[0]:
+        if after:
+            armed[0] = True
+        elif lock:
+            r = real(cmd, *a, **k)
+            real(["git", "-C", cmd[2], "worktree", "lock", "--reason", "initializing", cmd[-2]])
+            os.kill(os.getpid(), signal.SIGTERM)
+            return r
+        else:
+            os.kill(os.getpid(), signal.SIGTERM)
     return real(cmd, *a, **k)
-subprocess.run = run
+def loads(*a, **k):
+    if armed[0] and after == "json":
+        armed[0] = None
+        os.kill(os.getpid(), signal.SIGTERM)
+    return real_loads(*a, **k)
+subprocess.run, json.loads = run, loads
 spec.loader.exec_module(m)
 sys.argv = [os.environ["MWG_REAL"]] + sys.argv[2:]
 sys.exit(m.main())
@@ -1816,3 +1835,54 @@ def test_sigterm_while_following_the_deploy_says_the_pr_is_merged(tmp_path):
                     wrapper=self_signal(tmp_path, "actions/runs?head_sha="))
     assert r.returncode == 143 and merged(log), r.stdout + r.stderr
     assert "the PR is merged (above), only following the deploy stopped" in r.stdout, r.stdout
+
+
+# --- second review of v4.52.1 ---
+
+def test_sigterm_right_after_the_merge_answer_does_not_say_nothing_merged(tmp_path):
+    r, log, _ = run(tmp_path, pr_phase="good", wrapper=self_signal(tmp_path, "PUT pulls/7/merge >> json"))
+    assert r.returncode == 143, r.stdout + r.stderr
+    assert "nothing merged" not in r.stdout and "check the PR" in r.stdout, r.stdout
+
+
+def test_sigterm_after_an_interrupted_worktree_add_removes_the_locked_worktree(tmp_path):
+    tmp = tmp_path / "tmpdir"
+    tmp.mkdir()
+    r, log, _ = run(tmp_path, ev_script=True, pr_phase="good", extra_env={"TMPDIR": str(tmp)},
+                    wrapper=self_signal(tmp_path, "worktree add !lock"))
+    assert r.returncode == 143, r.stdout + r.stderr
+    no_leftovers(tmp_path, tmp)
+
+
+def test_sigterm_while_reading_the_base_script_removes_its_ref(tmp_path):
+    tmp = tmp_path / "tmpdir"
+    tmp.mkdir()
+    r, log, _ = run(tmp_path, self_in_repo=True, base_files=BASE_CHECK, pr_phase="good", extra_env={"TMPDIR": str(tmp)},
+                    wrapper=self_signal(tmp_path, "show mwg/base"))
+    assert r.returncode == 143, r.stdout + r.stderr
+    no_leftovers(tmp_path, tmp)
+
+
+def test_base_script_missing_leaves_no_ref(tmp_path):
+    r, log, _ = run(tmp_path, self_in_repo=True, pr_phase="good")
+    assert r.returncode == 2
+    refs = subprocess.run(["git", "-C", str(tmp_path / "repo"), "for-each-ref", "refs/mwg"], capture_output=True,
+                          text=True).stdout
+    assert refs == "", refs
+
+
+def test_closed_stdout_still_exits_with_the_signal_code(tmp_path):
+    import signal
+    tmp = tmp_path / "tmpdir"
+    tmp.mkdir()
+    p, log, _ = run(tmp_path, "--max-min", "5", self_in_repo=True, base_files=BASE_CHECK, pr_phase="good",
+                    checks=("PENDING",), extra_env={"TMPDIR": str(tmp)}, spawn=True)
+    try:
+        assert wait_for(lambda: any(tmp.iterdir()) and "pulls/7" in log.read_text())
+        p.stdout.close()
+        p.send_signal(signal.SIGHUP)
+        p.wait(timeout=20)
+    finally:
+        p.kill()
+    assert p.returncode == 129, (p.returncode, p.stderr.read())
+    assert list(tmp.iterdir()) == []

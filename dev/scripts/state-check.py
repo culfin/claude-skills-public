@@ -660,7 +660,7 @@ def rites(text, spans=None):
 
 
 MILESTONE_NO = re.compile(r"^[*_\s]*(?:(?:milestone|meilenstein|ms|m)\s*(\d+(?:\.\d+)*)(?![\w.])|v(\d+(?:\.\d+)*)"
-                          r"(?![\w.])|(\d{1,3}(?:\.\d+)*)(?:[.:)]|\s+[—–-]\s))", re.I)
+                          r"(?![\w.])|(\d{1,3}(?:\.\d+)*)(?!\d|\.\d)(?:[.:)]|\s+[—–-]\s))", re.I)
 
 
 def milestone_no(heading):
@@ -690,65 +690,74 @@ def same_milestone(a, b):
 
 
 def counterpart(text, here):
-    """[(start, end)] of the milestone in ROADMAP `text` that is `here` (heading, phase keys): the same heading,
-    else the most shared phases, else the one with the same number. [] when none is."""
+    """[(start, end)] of the milestone in ROADMAP `text` that is `here` (heading, phase keys, the phase keys of our
+    other milestones): the most shared phases; none shared — among those that share no phase with another milestone
+    of ours, the same heading, else the one with the same number. [] when none is."""
     lines = (text or "").splitlines()
     ms = [(h, s, e, phase_keys(lines, s, e)) for h, s, e, _ in milestones(text or "")]
-    for pick in (lambda h, k: h == here[0], lambda h, k: len(k & here[1])):
-        best = max((pick(h, k) for h, _, _, k in ms), default=0)
-        if best:
-            return [(s, e) for h, s, e, k in ms if pick(h, k) == best]
+    best = max((len(k & here[1]) for *_, k in ms), default=0)
+    if best:
+        return [(s, e) for h, s, e, k in ms if len(k & here[1]) == best]
+    free = [(h, s, e) for h, s, e, k in ms if not any(k & o for o in here[2])]
+    same = [(s, e) for h, s, e in free if h == here[0]]
+    if same:
+        return same
     no = milestone_no(here[0])
-    same = [(s, e) for h, s, e, _ in ms if no and milestone_no(h) == no]
+    same = [(s, e) for h, s, e in free if no and milestone_no(h) == no]
     return same if len(same) == 1 else []
 
 
-def closed_with(root, rev, prefix, pid, here, cache):
+def closed_with(root, rev, prefix, pid, here, cache, tip_done=False):
     """The register ids a done Quality Phase `pid` of milestone `here` could plan: those open (or planned for it) in
     the register at the commit that made it `[x]` on `rev`'s first-parent line — through a merge to the line it came
-    from. None: `[x]` in no commit there (closed in the working tree now, or no git): it covers every entry. A
-    register snapshot, not a date: entries carry only a day, and one added later that day is no entry it saw."""
+    from. None: not `[x]` in `rev` (closed in the working tree now, or no git): it covers every entry. A register
+    snapshot, not a date: entries carry only a day, and one added later that day is no entry it saw. The commit is
+    found by galloping back along the first-parent line (a phase stays done once done), a few `git show` per branch."""
     path = f"{prefix}ROADMAP.md"
 
     def done_at(c):
-        text = git(root, "show", f"{c}:{path}")
-        return any(p == pid and st in "xX" and kind == "Quality"
-                   for p, st, kind, _ in rites(text, counterpart(text, here)))
+        if (pid, "done", c) not in cache:
+            text = git(root, "show", f"{c}:{path}")
+            cache[(pid, "done", c)] = any(p == pid and st in "xX" and kind == "Quality"
+                                          for p, st, kind, _ in rites(text, counterpart(text, here)))
+        return cache[(pid, "done", c)]
 
-    rx = r"Phase[^0-9A-Za-z]{0,4}" + re.escape(pid).replace("\\.", "[.]") + r"([^0-9A-Za-z.]|$)"
-    closing, skip, first = None, 0, None
-    while True:  # newest first, a page at a time: the oldest commit of the newest stretch it is done in
-        page = (git(root, "log", "--first-parent", "-m", "--format=%H", "-G", rx, "-n", "20", "--skip", str(skip),
-                    rev, "--", f":(top){path}") or "").split()
-        if first is None:
-            first = page[0] if page else ""
-            if (pid, first) in cache:
-                return cache[(pid, first)]
-        stop = not page
-        for c in page:
-            if not done_at(c):
-                stop = True
-                break
-            closing = c
-        if stop or len(page) < 20:
-            break
-        skip += 20
-    ids = None
-    if closing:
-        parents = (git(root, "rev-list", "--parents", "-n", "1", closing) or "").split()[2:]
-        came = next((p for p in parents if done_at(p)), None)
-        if came:
-            ids = closed_with(root, came, prefix, pid, here, cache)
-        else:
-            ids = set()
-            for line in (git(root, "show", f"{closing}:{prefix}docs/quality/register.jsonl") or "").splitlines():
-                try:
-                    x = json.loads(line)
-                    if x.get("status") in ("open", f"planned: phase {pid}"):
-                        ids.add(str(x.get("id")))
-                except (ValueError, AttributeError):
-                    continue
-    cache[(pid, first)] = ids
+    line = (git(root, "rev-list", "--first-parent", rev) or "").split()
+    if not line or not (tip_done or done_at(line[0])):  # tip_done: the caller read it there
+        return None
+    if (pid, line[0]) in cache:
+        return cache[(pid, line[0])]
+    on = set(line)
+    closing = next((c for c in cache.get((pid, "closings"), []) if c in on), None)  # known from another branch
+    if closing is None:
+        lo, hi, step = 0, None, 1  # line[lo] done, line[hi] not
+        while hi is None and lo < len(line) - 1:
+            i = min(lo + step, len(line) - 1)
+            if done_at(line[i]):
+                lo, step = i, step * 2
+            else:
+                hi = i
+        while hi is not None and hi - lo > 1:
+            mid = (lo + hi) // 2
+            lo, hi = (mid, hi) if done_at(line[mid]) else (lo, mid)
+        closing = line[lo]
+        cache.setdefault((pid, "closings"), []).append(closing)
+    if (pid, "ids", closing) in cache:
+        return cache[(pid, "ids", closing)]
+    parents = (git(root, "rev-list", "--parents", "-n", "1", closing) or "").split()[2:]
+    came = next((p for p in parents if done_at(p)), None)
+    if came:
+        ids = closed_with(root, came, prefix, pid, here, cache, tip_done=True)
+    else:
+        ids = set()
+        for row in (git(root, "show", f"{closing}:{prefix}docs/quality/register.jsonl") or "").splitlines():
+            try:
+                x = json.loads(row)
+                if x.get("status") in ("open", f"planned: phase {pid}"):
+                    ids.add(str(x.get("id")))
+            except (ValueError, AttributeError):
+                continue
+    cache[(pid, line[0])] = cache[(pid, "ids", closing)] = ids
     return ids
 
 
@@ -785,7 +794,8 @@ def register_findings(root, rtext, others, prefix=""):
     nid = PHASE.match(lines[nxt]).group(3) if nxt is not None else None
     out = []
     p1 = [str(x.get("id")) for x in entries if x.get("priority") == "P1" and x.get("status") == "open"]
-    here = (heading, phase_keys(lines, s, e))
+    ms = [(s2, e2, phase_keys(lines, s2, e2)) for _, s2, e2, _ in milestones(rtext)]
+    here = (heading, phase_keys(lines, s, e), [k for s2, e2, k in ms if (s2, e2) != (s, e)])
     mine = rites(rtext, [(s, e)])
     quality = [r for r in mine if r[2] == "Quality"]
     first = nxt is not None and RITE.match(PHASE.match(lines[nxt]).group(4) or "")
@@ -794,12 +804,13 @@ def register_findings(root, rtext, others, prefix=""):
         # every branch that shows it closed (a squash merge also carries entries main gained meanwhile).
         runs = [(r, "HEAD") for r in quality] + [(r, sha) for _, sha, t in others
                                                  for r in rites(t, counterpart(t, here)) if r[2] == "Quality"]
-        views, cache, everything = {}, {}, False
+        views, cache = {}, {}
+        done = {pid for (pid, st, _, _), _ in runs if st in "xX"}
+        # running on a branch, and done on none (a stale claim on an old branch does not beat a closing)
+        everything = any(st in "~!" and pid not in done for (pid, st, _, _), _ in runs)
         for (pid, st, _, _), rev in runs:
-            if st in "~!":
-                everything = True
-            elif st in "xX":
-                ids = closed_with(root, rev, prefix, pid, here, cache)
+            if st in "xX":
+                ids = closed_with(root, rev, prefix, pid, here, cache, tip_done=rev != "HEAD")
                 if ids is not None:
                     views.setdefault(pid, []).append(ids)
                 else:
@@ -808,7 +819,7 @@ def register_findings(root, rtext, others, prefix=""):
         if any(not v for v in views.values()):
             everything = True
         left = [] if everything else [i for i in p1 if i not in seen]
-        closed = sorted(views)
+        closed = sorted(views, key=lambda p: [int(x) if x.isdigit() else x for x in re.split(r"(\d+)", p)])
         if left:
             ids = ", ".join(left[:5]) + (", …" if len(left) > 5 else "")
             ahead = [r[0] for r in quality if r[1] == " "]

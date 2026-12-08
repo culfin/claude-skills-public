@@ -998,6 +998,18 @@ def unchecked_changes(git, since, sha, bref):
     return out
 
 
+def drop_worktrees(git, tmp):
+    """Remove `tmp` and every worktree registered inside it — also one an interrupted `git worktree add` left
+    locked ("initializing"), which `remove --force` refuses and `prune` keeps: unlocked first, pruned once gone."""
+    listed = git("worktree", "list", "--porcelain").stdout.splitlines()
+    for wt in (l[len("worktree "):] for l in listed if l.startswith("worktree ")):
+        if inside(wt, tmp):
+            git("worktree", "unlock", wt)  # fails harmlessly when not locked
+            git("worktree", "remove", "--force", wt)
+    shutil.rmtree(tmp, ignore_errors=True)
+    git("worktree", "prune")  # a worktree whose checkout never got its .git file: its folder is gone now
+
+
 def repo_relative(repo, path):
     """`path` relative to the top of the git tree of `repo` (posix), or None."""
     top = subprocess.run(["git", "-C", repo, "rev-parse", "--show-toplevel"], capture_output=True, text=True)
@@ -1013,29 +1025,34 @@ EVIDENCE_SIBLINGS = ("quality-register.py",)
 
 def base_script(repo, pr, base, rel, dest):
     """Write check-evidence.py (and the siblings it loads) as they are on origin's `base` branch (fetched now,
-    never the PR head or the working folder) into dest; returns the script path or None."""
+    never the PR head or the working folder) into dest; returns the script path or None. Its ref is removed on
+    every way out (evidence() fetches its own)."""
     ref = f"refs/mwg/base-{pr}"
     git = lambda *a: subprocess.run(["git", "-C", repo, *a], capture_output=True, text=True)
-    if git("fetch", "-q", "origin", f"+refs/heads/{base}:{ref}").returncode:
-        say(f"evidence script: cannot fetch origin/{base} -> no merge")
-        return None
-    folder = os.path.dirname(rel)
-    path = None
-    for old in os.listdir(dest):  # a retargeted PR: nothing of an earlier base stays beside the new copy
-        os.unlink(os.path.join(dest, old))
-    for name in ("check-evidence.py", *EVIDENCE_SIBLINGS):
-        got = subprocess.run(["git", "-C", repo, "show", f"{ref}:{(folder + '/' if folder else '') + name}"],
-                             capture_output=True)
-        if got.returncode:
-            if name == "check-evidence.py":
-                say(f"evidence script: {rel} is not readable on origin/{base} -> no merge "
-                    "(pass --evidence-script with a copy outside --repo)")
-                return None
-            continue  # a sibling the base does not have: the checker only needs it for a project with a register
-        with open(os.path.join(dest, name), "wb") as f:
-            f.write(got.stdout)
-        path = os.path.join(dest, "check-evidence.py") if name == "check-evidence.py" else path
-    return path
+    try:
+        if git("fetch", "-q", "origin", f"+refs/heads/{base}:{ref}").returncode:
+            say(f"evidence script: cannot fetch origin/{base} -> no merge")
+            return None
+        folder = os.path.dirname(rel)
+        path = None
+        for old in os.listdir(dest):  # a retargeted PR: nothing of an earlier base stays beside the new copy
+            os.unlink(os.path.join(dest, old))
+        for name in ("check-evidence.py", *EVIDENCE_SIBLINGS):
+            got = subprocess.run(["git", "-C", repo, "show", f"{ref}:{(folder + '/' if folder else '') + name}"],
+                                 capture_output=True)
+            if got.returncode:
+                if name == "check-evidence.py":
+                    say(f"evidence script: {rel} is not readable on origin/{base} -> no merge "
+                        "(pass --evidence-script with a copy outside --repo)")
+                    return None
+                continue  # a sibling the base does not have: the checker only needs it for a project with a register
+            with open(os.path.join(dest, name), "wb") as f:
+                f.write(got.stdout)
+            path = os.path.join(dest, "check-evidence.py") if name == "check-evidence.py" else path
+        return path
+    finally:
+        with held():
+            git("update-ref", "-d", ref)
 
 
 def evidence(repo, pr, sha, phase_file, script, base_ref):
@@ -1117,11 +1134,9 @@ def evidence(repo, pr, sha, phase_file, script, base_ref):
     finally:
         if tmp:
             with held():
-                git("worktree", "remove", "--force", wt)
-                git("worktree", "prune")
+                drop_worktrees(git, tmp)
                 git("update-ref", "-d", ref)
                 git("update-ref", "-d", f"refs/mwg/base-{pr}")
-                shutil.rmtree(tmp, ignore_errors=True)
 
 
 WAITING = None  # the reason last printed by waiting()
@@ -1198,8 +1213,11 @@ def main():
             say(f"terminated by {name} -> stopped; temporary files removed; " + {
                 "sent": "the merge request was sent: check the PR (merged or not) before starting again",
                 "merged": "the PR is merged (above), only following the deploy stopped"}.get(MERGE, "nothing merged"))
-        except OSError:  # the terminal that sent SIGHUP is gone
-            pass
+        except OSError:  # the terminal that sent SIGHUP is gone: the unwritten line would fail again at exit (120)
+            try:
+                os.dup2(os.open(os.devnull, os.O_WRONLY), sys.stdout.fileno())
+            except (OSError, ValueError):
+                pass
         return 128 + t.signum
 
 
@@ -1386,7 +1404,8 @@ def run(a, slug):
             return 0
         MERGE = "sent"
         r = api("-X", "PUT", f"repos/{slug}/pulls/{a.pr}/merge", "-f", f"merge_method={methods[0]}", "-f", f"sha={sha}", once=True)
-        MERGE = None  # answered: merged only once pr_merged says so, below
+        if r.rc and 400 <= r.status < 500:  # refused: nothing merged. A success, a 5xx or no answer may have merged
+            MERGE = None
         if r.limited:  # waited: capacity, head, base and CI are re-checked before the next attempt
             say("merge rate limited -> checking again before retrying")
             continue
@@ -1436,7 +1455,6 @@ def run(a, slug):
                 answered = json.loads(r.body).get("merged") is True
             except (ValueError, AttributeError):
                 answered = False
-            MERGE = "sent"
             done = answered and pr_merged(slug, a.pr)
             if not done:
                 say(f"merge answered (HTTP {r.status}) but the PR is not merged: {r.body.strip()[:200]} -> no success")
