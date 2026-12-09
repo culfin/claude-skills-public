@@ -125,15 +125,14 @@ Everything else goes on without asking: no spec or plan approval, no "continue?"
 
 **Context hint.** Note the context size after onboarding. Stop after 3 completed
 phases, ~350k tokens of growth since that note, or ~60% of the model's window — only at a phase end or
-between 4c tasks, never from the end of 4c to the gate commit (a started gate finishes here): "Context is large —
+between 4c tasks, never from the end of 4c to the gate commit: "Context is large —
 `/clear`, then `/dev next`; the position is in `## Position` of the phase file." As a child task: `runtime.md`, "Child tasks" instead.
 
 ---
 
 ## Phase Execution
 
-Order: milestone start (1) → pre-phase (2–3) → clarify (4a) → plan (4b) → execute (4c) → `[!]` (4d)
-→ gate (5) → post-phase (6) → `[x]` (7) → next (8). `## Position` is written only at a halt, pause or hand-off (`state.md`).
+`## Position` is written only at a halt, pause or hand-off (`state.md`).
 
 ### 1. Milestone Start Check
 
@@ -149,7 +148,7 @@ finding → N runs.
    task (`openbot-lead.md`) and end the run as coordinator. Otherwise `git fetch -q && git switch -c phase-<N>-<slug> --no-track
    origin/<main>` (slug: `runtime.md`), then claim there; push it only as `git push -u origin HEAD:refs/heads/<branch>`.
    Mark phase `[~]` in ROADMAP.md with `@claim:<current branch>@<today>`. New phase: create `.dev/phase-<N>.md` with `Branch: <current branch>`, `## Position` and `Phase base: <git rev-parse HEAD>`; a `[!]` phase without one stays `[!]`, its file per `next.md`, `phase file missing:`. Takeover: replace the claim and the `Branch:` line only; `Phase base:` stays. Commit them at once as `roadmap: claim Phase N` on this branch, push it (refspec above) if the repo has a remote — never a PR or commit to `<main>` for a claim.
-3. Resolve pre-skills: `defaults.phase-types.<@type>.pre` from the frontmatter (post-skills: `.post`); an unknown type → empty lists (reported once, "Parse phases"). Built-in phase types and `@gate:`: `gate.md`.
+3. Resolve pre-skills: `defaults.phase-types.<@type>.pre` from the frontmatter (post-skills: `.post`); an unknown type → none. Built-in phase types and `@gate:`: `gate.md`.
 4. Dispatch pre-skills as parallel Agent subagents; 4a reads their relevant findings.
 
 ### 4. Phase Cycle

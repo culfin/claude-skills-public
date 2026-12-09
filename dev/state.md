@@ -2,8 +2,7 @@
 
 A phase has one branch at a time,
 `phase-<N>-<slug>`; consecutive phases of a run may share branch and worktree. **Its file
-`.dev/phase-<N>.md`** lies next to ROADMAP.md (`<N>` verbatim: 3, 6a, 4.1): created at the claim,
-committed with the phase (never git-ignored), deleted at completion, written only by the claiming
+`.dev/phase-<N>.md`** lies next to ROADMAP.md (`<N>` verbatim: 3, 6a, 4.1): committed with the phase (never git-ignored), written only by the claiming
 branch.
 
 ## Phase file
@@ -11,33 +10,32 @@ branch.
 ```markdown
 Branch: phase-6-filters
 ## Position
-Gate, first open item "Spec checker" — next: dispatch the review wave (YYYY-MM-DD)
+Gate, first open item "Spec checker" — next: the review wave (YYYY-MM-DD)
 Phase base: 8e01b7d
 Acceptance criteria:
-- [ ] Filter by status and date range; empty result shows the empty state
-- [ ] Filters survive a reload
+- [ ] Filter by status; empty result shows the empty state
 Criteria complete.
 
 ## Quality Gate — Phase 6: Filters
-<!-- checklist per gate.md, "Gate Checklist" -->
+<!-- gate.md, "Gate Checklist" -->
 
 ## CI
 - 3f9c2a1
 
 ## Handoff
-Stopped YYYY-MM-DD: gate Step D, build red in src/filter.ts (cause found, no fix dispatched yet)
-Next: Step B fix dispatch with the build error, then Step D again
+Stopped YYYY-MM-DD: Step D, build red
+Next: Step B fix dispatch
 
 ## Traps
-- Phase 7 reuses `parseRange()` in src/filter.ts:12; no second date parser
+- Phase 7 reuses `parseRange()`; no second date parser
 ```
 
-- **Branch:** line 1, the only line a takeover replaces.
+- **Branch:** line 1.
 - **Position:** one line — step, next action, date; written only at a halt, pause or hand-off (between
   them commits, ledger and Gate Checklist carry it). Progress is counted from ROADMAP.md, never stored.
-- **Phase base:** `git rev-parse HEAD` at the claim, kept on a takeover; the gate diffs against it. A `[!]` claimed after its merge: base and `Phase head:` per `state-old-format.md`, "Migration".
+- **Phase base:** `git rev-parse HEAD` at the claim; the gate diffs against it. A `[!]` claimed after its merge: base and `Phase head:` per `state-old-format.md`, "Migration".
 - **Domain model:** core-rule phases only (`SKILL.md` 4a): `Current:` how the code implements the rule today, with `file:line`; `Intended:` the rule after the phase in the owner's words, including what happens to existing and manually entered data; `Confirmed: <who>, <date>`; the spec quotes it, the Spec checker reads it.
-- **Acceptance criteria:** the draft of a small phase, the requirement the Spec checker and E2E read; the last line `Criteria complete.` marks it finished (`SKILL.md`, Resume logic).
+- **Acceptance criteria:** the draft of a small phase, the requirement the Spec checker and E2E read; the last line `Criteria complete.` marks it finished.
 - **Quality Gate:** read by `check-evidence.py check` without a file argument.
 - **CI:** `- <sha>` per gate commit, never a status (untracked in
   `$(git rev-parse --git-common-dir)/dev-ci/<sha>`, `ci.md`).
@@ -51,10 +49,10 @@ Next: Step B fix dispatch with the build error, then Step D again
 
 ## Gate records — `docs/gates/`
 
-Permanent, one path per record (Milestone End, Pre-Release Review read them):
+Permanent; Milestone End and Pre-Release Review read them:
 
-- `docs/gates/phase-<N>.md` — `## Gate summary — Phase N: <Name>` (`gate.md`); from completion on
-  also its `## CI` SHAs (a later CI repair opens its checklist here) and `## Traps`.
+- `docs/gates/phase-<N>.md` — the Gate summary (`gate.md`); from completion on also `## CI`
+  (a later CI repair opens its checklist here) and `## Traps`.
 - `docs/quality/register.jsonl` — the project's quality register, and `questions.jsonl` the owner's
   open questions; only via `scripts/quality-register.py` (format: its `--help`).
 - `docs/gates/check-<YYYY-MM-DD>-<branch slug>.md` — the Check summary of `/dev check` (`dev-check.md`).

@@ -1,21 +1,21 @@
 # Quality Gate
 
-The gate cannot be skipped or configured away; its tier scales with risk.
+The gate cannot be skipped or configured away.
 
 ## Project Commands per Stack
 
-Step D runs typecheck, lint, test and build. **Run only what the project configures** — a missing linter or type checker is "not configured", not a failure; everything that runs must be green.
+Step D runs typecheck, lint, test and build — **only what the project configures**: a missing linter or type checker is "not configured", not a failure; all that runs must be green.
 Order: the CI workflow, `Makefile`/`justfile` targets, package scripts
 (`package.json`, `pyproject.toml`, `composer.json`), then the standard command of each tool the
 project configures or its stack always has (`cargo check`/`clippy`/`test`, `go vet`/`test`, `ruff check`,
 `mypy`, `pytest`, `swift test`, `dotnet test`; TypeScript without a typecheck script: `$PM tsc --noEmit`). `$PM` from the lock file: `pnpm-lock.yaml`, `bun.lock(b)`, `yarn.lock`; else `npm`.
 Swift and .NET typecheck with the build. No build file (`scripts.build`, `Makefile`, `Cargo.toml`,
-`go.mod`, `Package.swift`, `.csproj`) → the item's evidence is "no build step".
+`go.mod`, `Package.swift`, `.csproj`) → evidence "no build step".
 
 **Local or CI** (the machine is shared): a workflow that runs on the PR branch (`pull_request`, or `push`
 without a branch filter) and runs a check → that CI job is its full run. Locally only what the diff
 reaches: new and changed test files and the tests of changed modules (`vitest related --run <files>`,
-`jest --findRelatedTests <files>`, `pytest <files>`, `cargo test -p <crate>`), lint on the changed files,
+`jest --findRelatedTests <files>`), lint on the changed files,
 typecheck where cheap — never the whole suite, lint or build. Evidence `<n> passed; full: CI <job>` (no
 test reached: `no related tests; full: CI <job>`), the build `full: CI <job>`; the merge waits for it
 green, required check or not. No such job (the PR's CI skips that suite, e.g. E2E only after the merge) → its
@@ -34,8 +34,7 @@ python3 "$DEV_DIR/scripts/gate-tier.py" --base <phase base> --type <@type> --tas
 
 `<phase base>` is the phase file's `Phase base:` line, unchanged by a CI repair (none recorded →
 the parent of its `roadmap: claim` commit; a `Phase head:` line: `state-old-format.md`). `*.md` files count only towards sensitive paths,
-not size. Line 1 is `small` or `large`, the `- …` lines are the reasons; copy both into the checklist
-header. Exit 2: git failed — fix the base ref, never guess a tier. `@gate: full` forces large (`--gate full`).
+not size. Copy line 1 (`small`/`large`) and its `- …` reason lines into the checklist header. Exit 2: git failed — fix the base ref, never guess a tier. `@gate: full` forces large (`--gate full`).
 A sensitive path the script missed → rerun the tier with `--gate full`, name the path in the gate summary; never argue the tier.
 
 ## Phase Types
@@ -59,8 +58,6 @@ The rollback check and smoke test also apply whenever `gate-tier.py` names `DB c
 ---
 
 ## Gate Checklist
-
-Appended to the phase file at `[~]` → `[!]`.
 
 ```markdown
 ## Quality Gate — Phase N: <Name>
@@ -98,8 +95,7 @@ Appended to the phase file at `[~]` → `[!]`.
   `- [x] Typecheck + lint + tests — 0 errors, 412 passed @3f9c2a1b7d04`. Tick it right after the
   check with `python3 "$DEV_DIR/scripts/check-evidence.py" mark "<item>" "<evidence>"`. No evidence, no
   checkmark. **Test items name how
-  many tests ran,** per suite (`unit 412 passed, e2e 18 passed`), or `no tests configured` (none reached: `no related tests; full: CI <job>`): a runner
-  that found no tests exits green too.
+  many tests ran,** per suite (`unit 412 passed, e2e 18 passed`), or `no tests configured` (none reached: `no related tests; full: CI <job>`).
 - A trigger that does not fire → the item is not listed.
 - **Skipped is closed, never passed.** Only Taste pre-flight, UX review, Polish review
   and Tech-Stack Review items may be closed as `skipped: <reason>` (no `@…`), when the optional source
@@ -168,7 +164,7 @@ required, (c) implemented but probably wrong, (d) acceptance criterion without a
 are critical, (b) is a note. For each (d) it writes the test and **sees it red once** (break the
 checked code, test red, restore, test green) and returns the test as a patch with that evidence.
 Dispatch it with `isolation: "worktree"` (an OpenBot task: `runtime.md`, "Subagent worktrees"), the phase HEAD sha and, as a second file, `git diff HEAD` plus untracked files: its
-worktree may start from `<main>` or elsewhere, so it first runs `git checkout --detach <sha>`,
+worktree may start elsewhere, so it first runs `git checkout --detach <sha>`,
 then applies only that second file.
 Patch saved: `git worktree remove --force <path>`, `git branch -D` its own agent branch only. Simplicity never removes a
 requirement: a dropped criterion, error handling, trust-boundary validation, or security or
@@ -241,7 +237,7 @@ input. A confirmed twin goes back through Step B; complex ones: one register ent
 
 ## Gate summary
 
-Permanent, in `docs/gates/phase-<N>.md` before the gate commit:
+In `docs/gates/phase-<N>.md` before the gate commit:
 
 ```markdown
 ## Gate summary — Phase N: <Name>
@@ -270,5 +266,5 @@ items: only the Fix review). It checks consistency, not truth: read the evidence
 `chore: quality gate — Phase N <name> [gate-pass]`.
 - First `git branch --show-current` and `git status --porcelain`. Wrong branch → stop and ask.
 - Stage the phase's paths explicitly, `.dev/phase-<N>.md`, `docs/gates/phase-<N>.md` and `docs/quality/` included,
-  never `git add -A` or `git add .`. Files the phase did not touch (a parallel session, tools rewriting files) stay out; unclear → ask.
+  never `git add -A` or `git add .`. Files the phase did not touch stay out; unclear → ask.
 - Push and `ci-watch.sh` (`ci.md`, steps 1–2).

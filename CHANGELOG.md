@@ -2,6 +2,55 @@
 
 Why things changed, not just what. Rules in the skills stay free of history; it lives here.
 
+## v4.63.1 — 2026-12-09
+
+**dev** — Both word budgets were full (hot path 7,287/7,300, total 40,499/40,500), which left no room for the next rule. This release trims words without removing a rule or changing behaviour. The budgets are unchanged.
+
+**Word count:**
+- Hot path: 7,287 → 7,137 (−150).
+- Total: 40,499 → 39,636 (−863).
+- Per file:
+  - `gate.md` 3,251 → 3,203
+  - `SKILL.md` 2,620 → 2,579
+  - `state.md` 722 → 661
+  - `design/forms.md` 968 → 777
+  - `design/ux-writing.md` 789 → 619
+  - `companion-screens.md` 465 → 281
+  - `design/NOTICE.md` 293 → 125
+  - `execution.md` and `models.md` unchanged
+
+**Kinds of cuts:**
+- **Moved verbatim out of the counted `*.md` files (352 words).**
+  - The MIT license text went from `design/NOTICE.md` to `design/LICENSE-platform-design-skills.txt`. NOTICE points to it.
+  - The five HTML building-block examples went from `companion-screens.md` to `companion-blocks.html`. A pointer says to read that file before writing a block and to copy its structure and classes.
+- **Duplicate checklists removed (361 words).** The `## Checklist` sections in `design/forms.md` and `design/ux-writing.md` were checked item by item against their body text. Every item is already stated there, and no file referenced the checklists. The platform checklists stay because `commands.md` uses them.
+- **Wording on the hot path (150 words):**
+  - repeated statements;
+  - parentheticals that restate another rule;
+  - shorter example text in the phase-file example of `state.md`;
+  - a merged Step D introduction in `gate.md`;
+  - fewer related-test command examples (vitest and jest stay).
+
+No docs-test pin was removed.
+
+**Review:** an independent sonnet review (high effort) answered "Did any rule get lost or become ambiguous?". All five findings were restored:
+- "(a code change reopens touched gate checks)";
+- the separate `backend` and `data` rows in the phase-type table;
+- the status-line example in `execution.md`;
+- "(else return to the first open one)";
+- `$DEV_DESIGN_DIR`.
+
+A second pass over the cuts made afterwards found no lost rule. Its one ambiguity ("per its table") was restored to "per the Step A table".
+
+**Eval:** `claude plugin eval`, sonnet for runs and judge, 3 runs per case, origin/main against the branch, 9 cases.
+- gate-levers: 0/3 → 1/3.
+- e2e-not-in-pr-ci, sensitive-phase, task-ci-wait: 3/3 on both sides.
+- normal-phase, proto-dead, proto-serve, small-card, what-now: 0/3 on both sides.
+  - These graders predate the current skill. The hand-check of proto-serve found the same steps on both sides (port take, 0.0.0.0, detached, curl, a `QUESTION` with the URL).
+- No case scored lower.
+
+**Tests:** the full suite ran under `machine.py heavy run` on the tree rebased on v4.63.0: 1245 passed, 1 skipped, 860 subtests passed. No docs-test pin was removed.
+
 ## v4.63.0 — 2026-12-09
 
 **dev** — The Sol (Codex) weekly quota must not expire unused (owner, 09.12.2026). Measured in Codex's session logs: the week ending 27.11 ended at 62%, the week ending 04.12 at 7% (the Codex hang), the current week stood at 83% one day before its reset. Until now the reserve above 85% was released only in the last 24 h, too late to use it.
