@@ -668,17 +668,16 @@ class DevDocsTests(unittest.TestCase):
         r = " ".join(text("runtime.md").split())
         lead = " ".join(text("openbot-lead.md").split())
         for needle in ("**A decision about look or interaction** (variants, layout, flow, behaviour e.g. on overlap)",
-                       "goes to the Visual Companion, never a text sketch, ASCII preview or `Screen:` page; factual or legal questions stay text",
+                       "goes to the Visual Companion, never a text sketch, ASCII or `Screen:` page; factual or legal questions stay text",
                        "Every project, lead and task, no consent offer: read `<superpowers root>/skills/brainstorming/visual-companion.md` (active install)",
                        "and write the page into its `screen_dir`: all options side by side or as clickable mini flows, one plain sentence each, the recommendation marked, chosen by click",
                        "Click through its `url` first (unresolvable here: `127.0.0.1:<port>` instead, say so): each option reacts, at desktop and phone width",
                        "a `QUESTION` carries `URL: <link>` (owner only); dead before a relay → `start` again",
-                       "Outside a task the session asks.",
                        "The pick: the last `choice` in `state_dir/events` (read before the next page clears it) or the chat answer; then `… stop`",
                        "A large draft: its prototype (`companion.md`), variants chosen here"):
             self.assertIn(needle, r)
-        self.assertIn("a `QUESTION` about look or behaviour without a checked Visual Companion `URL:` link "
-                      "(not a `Screen:` page; a `Prototype:` link only to accept a large draft) "
+        self.assertIn("a `QUESTION` about look or behaviour without a checked Visual Companion `URL:` "
+                      "(a `Prototype:` only to accept a large draft) "
                       "goes back with `openbot.message_task`, the owner is not asked", lead)
         self.assertIn("a task builds and clicks through the page at desktop and phone width first", lead)
         comp = " ".join(text("companion.md").split())

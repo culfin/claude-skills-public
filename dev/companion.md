@@ -19,7 +19,7 @@ strategy, trade-offs, architecture diagrams, findings, decision lists, legal rea
 |--------|--------|
 | Wireframes, mockups of views, forms, cards, dialogs; states of a view (empty, loading, error, filled), desktop/mobile, light/dark; real screenshots for review or acceptance, before/after | **Screen** |
 | A whole page, several tabs or views, a flow over steps (large draft) | **Prototype** (below) |
-| A look or behaviour choice (UI, not a decision list) | **Visual Companion** (`runtime.md`) |
+| A look or behaviour choice | **Visual Companion** (`runtime.md`) |
 
 ### Mandatory Triggers in `/dev` — always, automatically
 
