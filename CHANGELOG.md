@@ -11,7 +11,7 @@ Why things changed, not just what. Rules in the skills stay free of history; it 
 - `openbot-lead.md`: the lead sends a `QUESTION` without those parts back with `openbot.message_task` before it asks the owner. Each owner card says what it is about, why it is due now, what each option does, what approval triggers (e.g. main branch and test environment, not prod). Open questions go at most 4 per card, several cards in a row.
 - `runtime.md`: routine runs (morning report, night shift), where nobody can answer, list the questions in the report only, each with recommendation and background, and ask them as a card in the next chat turn with the owner.
 
-Hot path unchanged (7290/7300); total 40,030 → 40,254/40,500.
+Hot path unchanged (7290/7300); total 40,030 → 40,251/40,500.
 
 **Eval** (`claude plugin eval`, 3 runs per case, sonnet for runs and judge, old = v4.53.3, new = this): (a) a phase task asks about an ambiguous requirement, the `QUESTION` names phase and area, gives background and each option's effect: old 0/3, new 3/3. (b) the lead gets a bare `QUESTION 12-1: Variante A oder B?; options A (recommended)|B` and must send it back: old 0/3, new 3/3.
 
