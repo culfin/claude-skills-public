@@ -332,3 +332,183 @@ def test_a_signal_while_the_command_starts_reaches_the_command(tmp_path, monkeyp
         monkeypatch.undo()  # the real Popen again for m()
     assert Child.signals == [signal.SIGTERM] and rc == 128 + signal.SIGTERM
     assert "no heavy run" in m(tmp_path, "heavy", "status").stdout
+
+
+# --- servers a task started: `port take --link`, `port free --stop`, `port check` -------------------------------
+
+SERVER = """
+import socket, subprocess, sys, time
+stubborn = len(sys.argv) > 3  # a worker that ignores SIGTERM
+child = subprocess.Popen(["sh", "-c", "trap '' TERM; sleep 300"] if stubborn else ["sleep", "300"])  # a worker, listening on nothing
+open(sys.argv[2], "w").write(str(child.pid))
+s = socket.socket()
+s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+s.bind(("0.0.0.0", int(sys.argv[1])))
+s.listen()
+time.sleep(300)
+"""
+
+
+def pid_alive(pid):
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return False
+    try:  # a killed child of a dead parent stays a zombie until init reaps it
+        return subprocess.run(["ps", "-o", "stat=", "-p", str(pid)], capture_output=True, text=True).stdout.strip() not in ("", "Z")
+    except OSError:
+        return True
+
+
+class Server:
+    """A server process with a worker child, listening on `port`."""
+
+    def __init__(self, tmp_path, port, *extra, name=None):
+        self.port, self.pidfile = port, tmp_path / f"worker-{port}"
+        script = tmp_path / f"server-{port}.py"
+        script.write_text(SERVER)
+        argv = [sys.executable, str(script), str(port), str(self.pidfile), *extra]
+        if name:  # the server shows up in `ps` under this name
+            argv = ["bash", "-c", 'exec -a "$0" "$@"', name, *argv]
+        self.proc = subprocess.Popen(argv, start_new_session=True)
+        for _ in range(100):
+            with socket.socket() as s:
+                s.settimeout(0.2)
+                if s.connect_ex(("127.0.0.1", port)) == 0:
+                    break
+            time.sleep(0.1)
+        self.worker = int(self.pidfile.read_text())
+
+    def alive(self):
+        return pid_alive(self.proc.pid) and self.proc.poll() is None
+
+    def close(self):
+        for pid in (self.proc.pid, self.worker):
+            try:
+                os.kill(pid, 9)
+            except ProcessLookupError:
+                pass
+        self.proc.wait()
+
+
+def take(tmp_path, holder, lo, *extra):
+    r = m(tmp_path, "port", "take", "p", "--holder", holder, "--from", str(lo), "--to", str(lo + 50), *extra)
+    assert r.returncode == 0, r.stderr
+    return int(r.stdout)
+
+
+def test_port_free_stop_kills_the_server_and_its_workers(tmp_path):
+    lo = free_range()
+    port = take(tmp_path, "a", lo)
+    srv = Server(tmp_path, port)
+    try:
+        assert m(tmp_path, "port", "free", str(port), "--holder", "b", "--stop").returncode == 4  # not its port
+        assert srv.alive()
+        r = m(tmp_path, "port", "free", str(port), "--holder", "a", "--stop")
+        assert r.returncode == 0, r.stderr
+        assert not srv.alive() and not pid_alive(srv.worker)
+        assert "nothing held" in m(tmp_path, "status").stdout
+    finally:
+        srv.close()
+
+
+def test_port_free_stop_kills_a_worker_that_ignores_sigterm(tmp_path):
+    port = take(tmp_path, "a", free_range())
+    srv = Server(tmp_path, port, "stubborn")
+    try:
+        r = m(tmp_path, "port", "free", str(port), "--holder", "a", "--stop")
+        assert r.returncode == 0, r.stderr
+        assert not srv.alive() and not pid_alive(srv.worker)
+    finally:
+        srv.close()
+
+
+def test_port_free_stop_still_stops_a_link_server_whose_entry_expired(tmp_path):
+    port = take(tmp_path, "a", free_range(), "--link")
+    srv = Server(tmp_path, port)
+    try:
+        state = tmp_path / "state.json"
+        data = json.loads(state.read_text())
+        data["ports"][str(port)]["at"] -= 3 * 24 * 3600  # the owner looks at the prototype days later
+        state.write_text(json.dumps(data))
+        r = m(tmp_path, "port", "free", str(port), "--holder", "a", "--stop")
+        assert r.returncode == 0, r.stderr
+        assert not srv.alive()
+    finally:
+        srv.close()
+
+
+def test_port_free_stop_leaves_a_container_runtime_alone(tmp_path):
+    port = take(tmp_path, "a", free_range())
+    srv = Server(tmp_path, port, name="com.docker.backend")  # one listener for every container on the machine
+    try:
+        r = m(tmp_path, "port", "free", str(port), "--holder", "a", "--stop")
+        assert r.returncode == 7 and "docker" in r.stderr
+        assert srv.alive()
+    finally:
+        srv.close()
+
+
+def test_port_free_stop_leaves_a_port_nobody_took(tmp_path):
+    port = free_range()
+    srv = Server(tmp_path, port)  # not in the state file: a process of someone else
+    try:
+        r = m(tmp_path, "port", "free", str(port), "--holder", "a", "--stop")
+        assert r.returncode == 4 and "not held" in r.stderr
+        assert srv.alive()
+    finally:
+        srv.close()
+
+
+def test_port_free_stop_of_a_port_nothing_listens_on_just_frees_it(tmp_path):
+    port = take(tmp_path, "a", free_range())
+    assert m(tmp_path, "port", "free", str(port), "--holder", "a", "--stop").returncode == 0
+    assert "nothing held" in m(tmp_path, "status").stdout
+
+
+def test_port_check_reports_servers_still_listening_on_the_holders_ports(tmp_path):
+    lo = free_range()
+    mine, other = take(tmp_path, "a", lo), take(tmp_path, "b", lo)
+    ok = m(tmp_path, "port", "check", "--holder", "a")
+    assert ok.returncode == 0 and "no server" in ok.stdout
+    s1 = Server(tmp_path, mine)
+    s2 = Server(tmp_path, other)
+    try:
+        r = m(tmp_path, "port", "check", "--holder", "a")
+        assert r.returncode == 7 and f"port {mine}" in r.stdout and str(s1.proc.pid) in r.stdout
+        assert str(other) not in r.stdout  # the other holder's server is none of its business
+        assert m(tmp_path, "port", "check", "--holder", "c").returncode == 0
+        m(tmp_path, "port", "free", str(mine), "--holder", "a", "--stop")
+        assert m(tmp_path, "port", "check", "--holder", "a").returncode == 0
+    finally:
+        s1.close()
+        s2.close()
+
+
+def test_a_link_port_is_the_prototype_server_and_port_check_leaves_it(tmp_path):
+    lo = free_range()
+    test_port = take(tmp_path, "a", lo)
+    link = take(tmp_path, "a", lo, "--link")  # a second port for the same holder
+    assert link != test_port
+    assert take(tmp_path, "a", lo, "--link") == link and take(tmp_path, "a", lo) == test_port  # both stable
+    s_test, s_link = Server(tmp_path, test_port), Server(tmp_path, link)
+    try:
+        r = m(tmp_path, "port", "check", "--holder", "a")
+        assert r.returncode == 7 and f"port {test_port}" in r.stdout and f"port {link}: still" not in r.stdout
+        m(tmp_path, "port", "free", str(test_port), "--holder", "a", "--stop")
+        r = m(tmp_path, "port", "check", "--holder", "a")
+        assert r.returncode == 0 and f"port {link}: link" in r.stdout and s_link.alive()
+        # `--keep` renews the entry as a link port, also after it expired
+        assert m(tmp_path, "port", "take", "p", "--holder", "a", "--keep", str(link)).returncode == 0
+        assert m(tmp_path, "port", "check", "--holder", "a").returncode == 0
+        # the lead releases it by name
+        assert m(tmp_path, "port", "free", str(link), "--holder", "a", "--stop").returncode == 0
+        assert not s_link.alive()
+    finally:
+        s_test.close()
+        s_link.close()
+
+
+def test_port_check_and_stop_are_listed_commands(tmp_path):
+    r = m(tmp_path, "nonsense")
+    assert r.returncode == 2 and "port check" in r.stderr

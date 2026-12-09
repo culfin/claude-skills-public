@@ -29,7 +29,7 @@ suite, build or screenshot is never a substitute for a UI flow.
 - `package.json` scripts `test:e2e`, `test:integration`, `e2e` → use those
 - `.xcodeproj` with a UI test target → XCUITest; `*.csproj` with a UI automation project → that
 
-**Step 4: Run.** Specs for the changed area; the full suite per `gate.md`, "Local or CI". For every flow from step 1: which test covered it, and its result.
+**Step 4: Run.** Specs for the changed area; the full suite per `gate.md`, "Local or CI". For every flow from step 1: which test covered it, and its result; stop its server and database at the run's end (`runtime.md`).
 
 **Step 5: Missing coverage.** A changed flow without a test gets one now — written from the
 requirement, seen failing once against a deliberately broken implementation, then green.

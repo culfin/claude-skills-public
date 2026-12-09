@@ -106,7 +106,7 @@ A phase that would fix register entries follows "Quality and cause phases" (belo
 
 With `defaults.flow: lean` in the frontmatter: before the edit, apply `lean.md` "Cut" and "Acceptance criteria".
 
-After the commit: show the roadmap in the chat, the new phase/milestone marked "new".
+After the commit: show the roadmap in the chat, the new entry marked "new".
 
 Warn if adding to a completed milestone.
 

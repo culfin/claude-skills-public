@@ -1,7 +1,6 @@
 # Forms
 
-For any screen that collects input. Goal: people finish on the first attempt and never lose what
-they typed. Error and empty states around the form live in `states.md`; the
+For any screen that collects input. Error and empty states around the form live in `states.md`; the
 wording of error messages lives in `ux-writing.md#error-messages`.
 
 ## Ask less
@@ -19,7 +18,7 @@ wording of error messages lives in `ux-writing.md#error-messages`.
 - Field width hints at the expected answer: a postcode field is short, a
   description field is wide.
 - Labels sit above their field. Above-field labels survive long translations.
-- Long forms are split into titled groups. Related controls are grouped with a
+- Related controls are grouped with a
   visible boundary or heading (on the web: `fieldset` plus `legend`).
 
 ## Labels and hints

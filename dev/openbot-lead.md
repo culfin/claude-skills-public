@@ -16,9 +16,9 @@ STATE.md edit, branch deletion, own fix) — only `git fetch`, `git worktree add
 
 ## Tasks
 
-At most **3 phase tasks** per project and **8 on the machine** (`<reg> slots <repo>` checks both; exit 5 →
+At most **3 phase tasks** per project and the machine's `phase_max` (default 6, less other repos' unused `phase_reserve`; `<reg> slots <repo>` checks both; exit 5 →
 `--status queued`, no message to the owner). A `question` phase holds a project slot, not a machine slot; its
-answer resumes it even above 8. Another project's `DONE` frees a slot unseen, so retry queued phases (`<reg> list
+answer resumes it even above the cap. Another project's `DONE` frees a slot unseen, so retry queued phases (`<reg> list
 <repo> --open`, `slots`, oldest first, one per exit 0) at every task report, `/dev` and routine run. Per task:
 `git fetch -q && git worktree add <path> -b <branch> --no-track origin/<main>` (`<path>` beside the repo; `<branch>` = `phase-<N>-<slug>`, slug per `runtime.md`, else `<kind>-<slug>`),
 `openbot.start_task` titled `<branch>` with this brief (ROADMAP.md not at the repo root: `cd <its
@@ -33,7 +33,7 @@ Finish: DONE from phase-<N>: <result>; PR <url|none>; CI <sha|none> pending; ope
 Owner decisions: <verbatim with date | none>
 ```
 
-**A report's first line decides.** `QUESTION` → first check it: a `QUESTION` without phase name and area in words, background, or an effect per option goes back with `openbot.message_task` ("make it self-contained: `QUESTION <id>: <phase name — area>: <background>. <question>; options <a (recommended): effect, reason | b: effect | …>`"), the owner is not asked yet (a second incomplete one is asked as it is, saying so); a `QUESTION` about a look or interaction variant without a checked `Prototype:`/`URL:` link (a `Screen:` page is none) goes back with `openbot.message_task`, the owner is not asked (`runtime.md`, "Asking for the user"; the lead's own: a task builds the mockup and does the click-through at desktop and phone width first). Then `--status question --question "<line>"`; ask the owner
+**A report's first line decides.** `QUESTION` → first check it: a `QUESTION` without phase name and area in words, background, or an effect per option goes back with `openbot.message_task` ("make it self-contained", in the brief's form), the owner is not asked yet (a second incomplete one is asked as it is, saying so); a `QUESTION` about a look or interaction variant without a checked `Prototype:`/`URL:` link (a `Screen:` page is none) goes back with `openbot.message_task`, the owner is not asked (`runtime.md`, "Asking for the user"; the lead's own: a task builds the mockup and does the click-through at desktop and phone width first). Then `--status question --question "<line>"`; ask the owner
 with options as `runtime.md` says (open questions repeated on "what now?" too; each card says what it is about, why it is due now, what each option does, what approval triggers, e.g. main branch and test environment, not prod; open questions at most 4 per card, several cards in a row; a `Screen:` page via `openbot.html_render`), relay the answer
 verbatim with date (`openbot.message_task`), `--status running --no-question`. `WAIT` → `--status wait`,
 no message. `DONE … context full` → a new task, same worktree, `/dev next <N> on <branch>`. `DONE … PR` →
@@ -46,7 +46,7 @@ UI files but no checked `Design check` in the gate record → back to the task.
 
 `python3 "$DEV_DIR/scripts/merge-when-green.py" --repo <main checkout path> --pr <n> --follow-deploy`, its
 default limits, `run_in_background`, `timeout` 7200000, output to a log. Never `gh pr merge`, not after an abort either:
-start the helper again. At its end a Shell runner, given the log and the exit code you got, verifies it (`runner.md`, "Merge"); act on its verdict, not on the raw log. Exit **0** with `on origin/<main>: yes` → `openbot.close_task`, `--status closed`, stop its link's server (`kill $(lsof -ti tcp:<port>)`), clean-up (below), start a
+start the helper again. At its end a Shell runner, given the log and the exit code you got, verifies it (`runner.md`, "Merge"); act on its verdict, not on the raw log. Exit **0** with `on origin/<main>: yes` → `openbot.close_task`, `--status closed`, stop its link's server (`port free <port> --holder <branch> --stop`), clean-up (below), start a
 queued phase; all phases of the milestone `[x]`/`[—]` on `origin/<main>` → a `milestone-end` task: "append
 `Milestone End pending: <milestone>` to STATE.md, then `/dev`". **3** (conflict) → `message_task` "conflict
 with <main>: bring in origin/<main>, resolve it (ci.md, step 1), then DONE", `--status repair`. **4** → `message_task` "CI red on <sha>:

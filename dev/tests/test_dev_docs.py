@@ -489,7 +489,7 @@ class DevDocsTests(unittest.TestCase):
                        "**Never on a screen or prototype — always in the chat:**",
                        "reachable only in dev/local builds, from the project's real UI components, theme and fonts",
                        "no writes (save, send, upload do nothing), no real personal data",
-                       "--host 0.0.0.0 --port <port>", "port from `machine.py port take <repo> --holder <branch>`",
+                       "--host 0.0.0.0 --port <port>", "port from `machine.py port take <repo> --holder <branch> --link`",
                        "hostname from the project's AGENTS.md", "what to click", "wire it into the real implementation",
                        "never rebuild", "Remove the prototype route or flag"):
             self.assertIn(needle, c)
@@ -505,7 +505,7 @@ class DevDocsTests(unittest.TestCase):
         lead = " ".join(text("openbot-lead.md").split())
         self.assertIn("A `Prototype:`/`URL:` link → `--note`; name it at each mention of the phase once `curl` gives 200", lead)
         self.assertIn("stop its link's server", lead)
-        self.assertIn("not one behind a `Prototype:`/`URL:` link", " ".join(text("runtime.md").split()))
+        self.assertIn("stays up until the lead releases it", " ".join(text("runtime.md").split()))
         self.assertIn("screen or prototype **before the `AskUserQuestion` call** (`companion.md`)",
                       " ".join(text("befragung.md").split()))
 
@@ -686,7 +686,7 @@ class DevDocsTests(unittest.TestCase):
         # `gh pr merge`), closed tasks after DONE and wrote ROADMAP.md itself; approvals need an exact card.
         lead = " ".join(text("openbot-lead.md").split())
         for needle in ("**never writes to the repo**", "**Whatever writes ROADMAP.md or STATE.md**",
-                       "At most **3 phase tasks** per project and **8 on the machine** (`<reg> slots <repo>` checks both; exit 5 → `--status queued`, no message to the owner)",
+                       "At most **3 phase tasks** per project and the machine's `phase_max` (default 6, less other repos' unused `phase_reserve`; `<reg> slots <repo>` checks both; exit 5 → `--status queued`, no message to the owner)",
                        "--repo <main checkout path>", "default limits, `run_in_background`, `timeout` 7200000",
                        "Never `gh pr merge`, not after an abort either: start the helper again",
                        "**4** → `message_task` \"CI red on <sha>: repair per ci.md, then DONE\"",
@@ -699,7 +699,7 @@ class DevDocsTests(unittest.TestCase):
             self.assertIn(needle, lead)
         self.assertNotIn("--max-min", lead)
         # v4.56.0: a machine-wide cap; a queued phase is retried because another project's DONE is not reported here.
-        for needle in ("A `question` phase holds a project slot, not a machine slot; its answer resumes it even above 8",
+        for needle in ("A `question` phase holds a project slot, not a machine slot; its answer resumes it even above the cap",
                        "Another project's `DONE` frees a slot unseen, so retry queued phases (`<reg> list <repo> --open`, "
                        "`slots`, oldest first, one per exit 0) at every task report, `/dev` and routine run"):
             self.assertIn(needle, lead)
@@ -1238,7 +1238,7 @@ class DevDocsTests(unittest.TestCase):
         cmd = flat("commands.md")
         self.assertIn("**Criteria** (4a): one per entry of `quality-register.py list --planned <N>`", cmd)
         self.assertIn("not the `Decisions:` line or a brief", cmd)
-        self.assertIn("`machine.py` commands: `port take`, `port free`, `heavy run`, `heavy lock`, `heavy unlock`, "
+        self.assertIn("`machine.py` commands: `port take`, `port free`, `port check`, `heavy run`, `heavy lock`, `heavy unlock`, "
                       "`heavy status`, `status`", flat("runtime.md"))
         e2e = flat("e2e-testing.md")
         self.assertIn("**Locators** (the deploy E2E is the last gate): role and accessible name first", e2e)
@@ -1337,6 +1337,32 @@ class DevDocsTests(unittest.TestCase):
         self.assertIn("Exit **0** with `on origin/<main>: yes` → `openbot.close_task`", lead)
         self.assertIn("`runner.md`", " ".join(text("SKILL.md").split()))
         self.assertIn("the Shell runner too, even if it also says security or spec", " ".join(text("runtime.md").split()))
+
+    def test_servers_a_check_started_stop_right_after_it(self):
+        # v4.59.0 (machine overload): next-server with 3 cores and 5 GB stayed up after the check; the old rule said
+        # "before you finish". Now: right after the check, mechanical (`port free --stop`, `port check`), a link stays.
+        rt = " ".join(text("runtime.md").split())
+        for needle in ("Stop what a check started right after it, not at task end",
+                       "`port free <port> --holder <branch> --stop`",
+                       "the project's documented stop (`docker compose down`, `docker rm -f <name>`); never one you did not start",
+                       "Start servers on a `port take` port",
+                       "`port check --holder <branch>` lists those still listening (exit 7)",
+                       "Exception: the server behind a `Prototype:`/`URL:` link (`port take <repo> --holder <branch> --link`, left alone by `port check`) stays up until the lead releases it",
+                       "`port free`, `port check`, `heavy run`"):
+            self.assertIn(needle, rt)
+        self.assertNotIn("before you finish", rt)
+        runner = " ".join(text("runner.md").split())
+        self.assertIn("**Servers:** a check that started a server or throwaway container ends with its stop (`runtime.md`) and "
+                      "`port check --holder <branch>` last; a port it lists → `fail`, naming it", runner)
+        self.assertIn("stop its server and database at the run's end (`runtime.md`)", " ".join(text("e2e-testing.md").split()))
+        lead = " ".join(text("openbot-lead.md").split())
+        self.assertIn("stop its link's server (`port free <port> --holder <branch> --stop`)", lead)
+        self.assertNotIn("lsof", lead)
+        self.assertIn("`machine.py port take <repo> --holder <branch> --link`", " ".join(text("companion.md").split()))
+        setup = " ".join((DEV.parent / "SETUP.md").read_text().split())
+        for needle in ("`phase_max` (or `DEV_PHASE_MAX`, default 6)", "`phase_reserve`", "`DEV_PHASE_RESERVE=<repo name>=1`",
+                       "`{\"phase_reserve\": {\"<repo name>\": 1}}`", "`port check --holder <name>`"):
+            self.assertIn(needle, setup)
 
     def test_word_budget(self):
         # Keep /dev lean: hot path read on every phase (models.md included since v4), whole skill not above v2.

@@ -19,9 +19,9 @@ If ROADMAP.md exists: `/dev init align` runs "Align" (below) without asking; `/d
 pre-/post-phase per type. `/dev` installs no new skills.
 
 **Placement guidance:**
-- **Read-only analysis** (reports, audits, stack-specific reviews) → safe as automatic triggers
-- **Code-modifying** (refactoring tools, test generators) → on-demand, not automatic
-- **Project-type-dependent** (browser automation: web only, store screenshots: app stores only)
+- **Read-only analysis** (reports, audits) → automatic triggers
+- **Code-modifying** (refactoring, test generators) → on-demand
+- **Project-type-dependent** (browser automation: web; store screenshots: app stores)
 
 **Recommended defaults** (marked Recommended in AskUserQuestion):
 
