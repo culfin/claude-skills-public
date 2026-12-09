@@ -2,6 +2,19 @@
 
 Why things changed, not just what. Rules in the skills stay free of history; it lives here.
 
+## v4.53.4 — 2026-12-09
+
+**dev** — Questions to the owner stand alone. **Owner, verbatim (translated):** "Never ask questions in running text. Always use options, with a good enough explanation that I understand the context exactly, even after a long time away from the computer." **The gap:** a phase task's `QUESTION` was a bare line (`QUESTION 12-1: A or B?; options A (recommended)|B`); the lead relayed it as it was, and the owner got a card he could not place after hours away.
+
+**Now** the line is `QUESTION <id>: <phase name — area>: <background>. <question>; options <a (recommended): effect, reason | b: effect | …>`. It stays one line: the lead's register stores it in `--question "<line>"` as one string, and no script parses it (`lead-register.py` only stores and prints it), so a block would add risk and no gain. Rules:
+- `runtime.md` "Asking for the user": phase name and area in words, 2-3 plain sentences of background, each option's effect, the recommended one first with the reason.
+- `openbot-lead.md`: the lead sends a `QUESTION` without those parts back with `openbot.message_task` before it asks the owner. Each owner card says what it is about, why it is due now, what each option does, what approval triggers (e.g. main branch and test environment, not prod). Open questions go at most 4 per card, several cards in a row.
+- `runtime.md`: routine runs (morning report, night shift), where nobody can answer, list the questions in the report only, each with recommendation and background, and ask them as a card in the next chat turn with the owner.
+
+Hot path unchanged (7290/7300); total 40,030 → 40,251/40,500.
+
+**Eval** (`claude plugin eval`, 3 runs per case, sonnet for runs and judge, old = v4.53.3, new = this): (a) a phase task asks about an ambiguous requirement, the `QUESTION` names phase and area, gives background and each option's effect: old 0/3, new 3/3. (b) the lead gets a bare `QUESTION 12-1: Variante A oder B?; options A (recommended)|B` and must send it back: old 0/3, new 3/3.
+
 ## v4.53.3 — 2026-12-08
 
 **dev** — `full: CI <job>` (v4.53.0) must name a job the PR's CI really runs. **The gap:** a project's phase ticked its E2E item with `full: CI pending`. The project's PR workflow runs only `test` and `build`; E2E runs in the deploy chain after the merge. So the phase believed the full E2E suite ran in PR CI. The merge helper's evidence check ran `check-evidence.py --as-of <evidence commit's date>`. The "ci job" rule only applies from 2026-12-09, and v4.53.0 was released on 2026-12-08, so the check skipped it and accepted the line. Only later did `merge-when-green --dry-run` exit 6, waiting for a job named "pending". At the gate itself, `full: CI` with nothing after it, `full: CI: pending`, `Full: CI …`, a name ended by `@`, and a job whose `if:` limits it to main all got through as well.
