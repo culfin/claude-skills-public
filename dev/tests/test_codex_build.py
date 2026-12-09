@@ -8,6 +8,7 @@ No test talks to the real Codex unless DEV_CODEX_SMOKE=1 (CodexBuildSmoke).
 import json
 import os
 import re
+import shutil
 import signal
 import subprocess
 import tempfile
@@ -333,6 +334,25 @@ class CodexBuildTests(unittest.TestCase):
         self.brief = base / "brief.md"
         self.brief.write_text("Phase 4.2: add feature(); criteria C1 feature() returns 1.\n")
         self.out = base / "build.md"
+        self.state = base / "codex-state"
+        self.sol(12)                                   # a fresh Sol reading: the quota is free
+
+    def sol(self, used, hours_left=120):
+        """Writes the newest Codex session reading (what codex-quota.py reads) under the fake HOME."""
+        now = time.time()
+        d = self.home / ".codex" / "sessions" / "2026" / "12" / "09"
+        d.mkdir(parents=True, exist_ok=True)
+        stamp = time.strftime("%Y-%m-%dT%H:%M:%S.000Z", time.gmtime(now))
+        ev = {"timestamp": stamp, "type": "event_msg", "payload": {"type": "token_count", "rate_limits": {
+            "limit_id": "codex", "primary": {"used_percent": used, "window_minutes": 10080,
+                                             "resets_at": int(now + hours_left * 3600)},
+            "secondary": None, "rate_limit_reached_type": None}}}
+        f = d / f"rollout-{used}-{hours_left}.jsonl"
+        f.write_text(json.dumps(ev) + "\n")
+        os.utime(f, (now + 1, now + 1))
+        for other in d.iterdir():
+            if other != f:
+                other.unlink()
 
     def tearDown(self):
         for d, dirs, _ in os.walk(self.base):
@@ -359,8 +379,9 @@ class CodexBuildTests(unittest.TestCase):
         env = dict(os.environ, DEV_CODEX_BIN=str(self.stub), STUB_LOG=str(self.log), STUB_MODE=mode,
                    TMPDIR=str(self.tmpdir), HOME=str(self.home), STUB_MARK=str(self.mark),
                    STUB_PIDFILE=str(self.pidfile), DEV_CODEX_PREFIXES=str(self.base / "noprefix"),
-                   DEV_CODEX_FAILLOG=str(self.base / "failures.jsonl"))
-        for k in ("DEV_CODEX_MODEL", "DEV_CODEX_EFFORT"):
+                   DEV_CODEX_FAILLOG=str(self.base / "failures.jsonl"), DEV_CODEX_STATE=str(self.state))
+        for k in ("DEV_CODEX_MODEL", "DEV_CODEX_EFFORT", "DEV_CODEX_SESSIONS", "DEV_CODEX_CONFIG", "CODEX_HOME",
+                  "DEV_CODEX_MAX_BUILD", "DEV_CODEX_MAX_REVIEW", "DEV_CODEX_BURN_HOURS", "XDG_CONFIG_HOME"):
             env.pop(k, None)
         env.update(env_extra)
         p = subprocess.run(["bash", str(script or SCRIPT), "--brief", str(self.brief), "--head", self.head,
@@ -553,6 +574,7 @@ class CodexBuildTests(unittest.TestCase):
     def test_codex_binary_above_home_is_fallback(self):
         self.home = self.base / "bin" / "home"
         (self.home / ".ssh").mkdir(parents=True)
+        self.sol(12)
         rc, out, err = self.run_build("edit")
         self.assertEqual((rc, out), (3, "fallback: unsafe-codex-location\n"), err)
         self.assertEqual(self.calls("check") + self.calls(), [])
@@ -954,9 +976,10 @@ class CodexBuildTests(unittest.TestCase):
 
     # Exit 2
 
-    def test_refuses_outside_lean_project(self):
+    def test_refuses_where_the_project_chose_another_builder(self):
+        # Codex builds by default (owner, 09.12.2026); an explicit other builder in the project wins
         for roadmap in ("---\ndefaults:\n  flow: lean\n  builder: claude\n---\n",
-                        "---\ndefaults:\n  flow: lean\n---\n# builder: codex\n", None):
+                        "---\ndefaults:\n  builder: kimi   # x\n---\n", None):
             with self.subTest(roadmap=roadmap):
                 if roadmap is None:
                     git(self.root, "rm", "-q", "ROADMAP.md")
@@ -966,9 +989,57 @@ class CodexBuildTests(unittest.TestCase):
                 self.head = git(self.root, "rev-parse", "HEAD").strip()
                 rc, out, err = self.run_build("edit")
                 self.assertEqual(rc, 2, out + err)
-                self.assertIn("defaults.builder: codex", err)
+                self.assertIn("defaults.builder", err)
         self.assertEqual(self.calls(), [])
         self.assertEqual(self.calls("check"), [])
+
+    def test_builds_when_the_project_sets_no_builder(self):
+        for roadmap in ("---\ndefaults:\n  flow: lean\n---\n# builder: claude\n", "# Roadmap\n"):
+            with self.subTest(roadmap=roadmap):
+                git(self.root, "reset", "-q", "--hard", self.head)
+                git(self.root, "clean", "-qfd")
+                (self.root / "ROADMAP.md").write_text(roadmap)
+                git(self.root, "commit", "-qam", "roadmap")
+                self.head = git(self.root, "rev-parse", "HEAD").strip()
+                rc, out, err = self.run_build("edit")
+                self.assertEqual(rc, 0, out + err)
+
+    # The Sol quota (codex-quota.py): building needs `free` or `burn`
+
+    def test_sol_quota_tight_or_exhausted_or_unknown_refuses_the_build(self):
+        for used, hours, label in ((78, 120, "tight"), (90, 72, "exhausted"), (None, 0, "unknown")):
+            with self.subTest(label=label):
+                if used is None:
+                    shutil.rmtree(self.home / ".codex" / "sessions")
+                else:
+                    self.sol(used, hours)
+                rc, out, err = self.run_build("edit")
+                self.assertEqual(rc, 3, out + err)
+                self.assertTrue(out.startswith(f"fallback: sol quota {label}"), out)
+                self.assertEqual(self.calls(), [])
+                self.assertIn("sol quota", self.out.read_text())
+
+    def test_sol_quota_burn_builds_in_the_last_day_before_the_reset(self):
+        self.sol(90, 10)
+        rc, out, err = self.run_build("edit")
+        self.assertEqual(rc, 0, out + err)
+
+    def test_every_codex_run_is_logged_with_its_quota_reading(self):
+        rc, out, err = self.run_build("edit")
+        self.assertEqual(rc, 0, out + err)
+        git(self.root, "reset", "-q", "--hard", self.head)
+        git(self.root, "clean", "-qfd")
+        self.run_build("fail")
+        rows = [json.loads(l) for l in (self.state / "usage.jsonl").read_text().splitlines()]
+        self.assertEqual([(r["kind"], r["result"]) for r in rows][-2:], [("build", "done"), ("build", "fallback")])
+        self.assertEqual(rows[-2]["exit"], 0)
+        self.assertEqual(rows[-2]["quota"]["status"], "free")
+        self.assertIsInstance(rows[-2]["minutes"], float)
+
+    def test_codex_runs_with_a_session_log_for_the_quota_reading(self):
+        rc, out, err = self.run_build("edit")
+        self.assertEqual(rc, 0, out + err)
+        self.assertNotIn("--ephemeral", self.calls()[0]["argv"])
 
     def monorepo(self, content=LEAN):
         git(self.root, "rm", "-q", "ROADMAP.md")
@@ -1005,7 +1076,7 @@ class CodexBuildTests(unittest.TestCase):
         self.assertEqual(rc, 2, out + err)
         self.assertEqual(self.calls(), [])
 
-    def test_roadmap_option_without_builder_codex_refuses(self):
+    def test_roadmap_option_with_another_builder_refuses(self):
         self.monorepo("---\ndefaults:\n  flow: lean\n  builder: claude\n---\n")
         rc, out, err = self.run_build("edit", ("--roadmap", "apps/web/ROADMAP.md"))
         self.assertEqual(rc, 2, out + err)

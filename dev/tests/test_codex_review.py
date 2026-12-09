@@ -146,6 +146,43 @@ class CodexReviewTests(unittest.TestCase):
         self.input = base / "phase.diff"
         self.input.write_text("--- a/calc.py\n+++ b/calc.py\n")
         self.out = base / "review.md"
+        self.sessions = base / "sessions"          # no reading: the Sol quota is unknown, a review still runs
+        self.state = base / "codex-state"
+
+    def sol(self, used, hours_left=120):
+        now = time.time()
+        d = self.sessions / "2026" / "12" / "09"
+        d.mkdir(parents=True, exist_ok=True)
+        ev = {"timestamp": time.strftime("%Y-%m-%dT%H:%M:%S.000Z", time.gmtime(now)), "type": "event_msg",
+              "payload": {"type": "token_count", "rate_limits": {
+                  "limit_id": "codex", "primary": {"used_percent": used, "window_minutes": 10080,
+                                                   "resets_at": int(now + hours_left * 3600)},
+                  "secondary": None, "rate_limit_reached_type": None}}}
+        (d / "rollout-x.jsonl").write_text(json.dumps(ev) + "\n")
+
+    # The Sol quota (codex-quota.py --for review): the second opinion runs below 85% or in the last day
+
+    def test_sol_quota_gates_the_second_opinion(self):
+        for used, hours, runs in ((78, 120, True), (90, 72, False), (95, 10, True)):
+            with self.subTest(used=used, hours=hours):
+                self.sol(used, hours)
+                n = len(self.calls())
+                rc, out, err = self.run_review()
+                if runs:
+                    self.assertEqual(rc, 0, out + err)
+                    self.assertEqual(len(self.calls()), n + 1)
+                else:
+                    self.assertEqual(rc, 3, out + err)
+                    self.assertTrue(out.startswith("fallback: sol quota exhausted"), out)
+                    self.assertEqual(len(self.calls()), n)
+
+    def test_every_review_run_is_logged(self):
+        rc, out, err = self.run_review()
+        self.assertEqual(rc, 0, out + err)
+        self.run_review(answer="not json")
+        rows = [json.loads(l) for l in (self.state / "usage.jsonl").read_text().splitlines()]
+        self.assertEqual([(r["kind"], r["result"]) for r in rows], [("review", "done"), ("review", "fallback")])
+        self.assertIsNone(rows[0]["quota"])            # no reading yet
 
     def tearDown(self):
         self.tmp.cleanup()
@@ -153,8 +190,11 @@ class CodexReviewTests(unittest.TestCase):
     def env(self, mode="valid", answer=None, **extra):
         env = dict(os.environ, DEV_CODEX_BIN=str(self.stub), STUB_LOG=str(self.log), STUB_MODE=mode,
                    STUB_ANSWER=json.dumps(VALID) if answer is None else answer, TMPDIR=str(self.tmpdir),
-                   DEV_CODEX_FAILLOG=str(self.tmpdir / "failures.jsonl"))
-        for k in ("DEV_CODEX_MODEL", "DEV_CODEX_EFFORT"):
+                   DEV_CODEX_FAILLOG=str(self.tmpdir / "failures.jsonl"),
+                   DEV_CODEX_SESSIONS=str(self.sessions), DEV_CODEX_STATE=str(self.state),
+                   DEV_CODEX_CONFIG=str(self.tmpdir / "none.json"))
+        for k in ("DEV_CODEX_MODEL", "DEV_CODEX_EFFORT", "DEV_CODEX_MAX_BUILD", "DEV_CODEX_MAX_REVIEW",
+                  "DEV_CODEX_BURN_HOURS"):
             env.pop(k, None)
         env.update(extra)
         return env
@@ -206,8 +246,9 @@ class CodexReviewTests(unittest.TestCase):
         for call in calls + self.checks():
             argv = call["argv"]
             self.assertEqual(argv[0], "exec")
-            for flag in ("--ephemeral", "--skip-git-repo-check", "--ignore-user-config", "-o"):
+            for flag in ("--skip-git-repo-check", "--ignore-user-config", "-o"):
                 self.assertIn(flag, argv)
+            self.assertNotIn("--ephemeral", argv)       # the session log carries the next Sol quota reading
             overrides = [argv[i + 1] for i, a in enumerate(argv) if a == "-c"]
             self.assertIn('default_permissions="dev-review"', overrides)
             perms = [o for o in overrides if o.startswith("permissions.dev-review.filesystem=")]

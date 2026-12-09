@@ -1,0 +1,338 @@
+#!/usr/bin/env python3
+"""codex-quota.py — the Sol (Codex) weekly quota: may /dev build or review with Codex now? And a run log.
+
+  codex-quota.py quota [--json] [--no-log] [--for build|review]
+  codex-quota.py record --repo <git common dir> --kind <build|task|review> --minutes M --exit N --result <text>
+  codex-quota.py usage [--days 30] [--json]
+
+Owner decision 2026-12-09: the ChatGPT plan behind Codex is a flat rate, used before any Claude quota, with a
+reserve for image generation. Statuses (first word of the line; `--json` has `status`):
+  free       weekly used below max_build (70): Codex builds (Implementer, Fix agent) and gives the second opinion
+  tight      max_build up to below max_review (85): no Codex builds, the gate's second opinion still runs
+  exhausted  at or above max_review mid-week (the rest is the image reserve), at 100, or Codex reported its
+             limit (`rate_limit_reached_type`): no Codex in /dev at all
+  burn       the last burn_hours (24) before the weekly reset and below 100: the reserve is released, Codex builds
+             and reviews so no paid-for quota expires
+  unknown    no readable reading: never free (no builds); reviews still run, and each writes a fresh reading
+quota exits 0 for free and burn (building allowed), else 1. `--for build`: the same. `--for review`: 0 unless
+exhausted. Thresholds: `max_build`, `max_review`, `burn_hours` in $DEV_CODEX_CONFIG (default
+${XDG_CONFIG_HOME:-~/.config}/dev/codex.json), overridden by DEV_CODEX_MAX_BUILD, DEV_CODEX_MAX_REVIEW,
+DEV_CODEX_BURN_HOURS; an unreadable value keeps the default.
+
+Source: Codex writes `rate_limits` events into its session logs, `$CODEX_HOME/sessions/YYYY/MM/DD/rollout-*.jsonl`
+(and `archived_sessions/`; DEV_CODEX_SESSIONS points elsewhere), e.g. `{"primary": {"used_percent": 12.0,
+"window_minutes": 10080, "resets_at": <epoch>}, "plan_type": ...}`. The newest event by its timestamp counts (limit
+id `codex` or none; other ids are other meters). Of its windows the longest is the weekly one; a shorter one at 100
+also means exhausted. A reading whose `resets_at` has passed: the window reset, so 0% used, `estimated`, next reset
+one window later. No `codex` status command answers outside the interactive TUI (`/status`), and the CLI can hang
+at start-up (`codex --version` hung for minutes on 2026-12-09): this script never starts Codex. codex-build.sh and
+codex-review.sh run Codex without `--ephemeral` so every /dev run leaves a session log and so a fresh reading.
+
+quota: one reading appended to `quota.jsonl` in the state dir (`--no-log` skips it).
+record: after every Codex run (codex-build.sh, codex-task.sh, codex-review.sh), one JSON line in `usage.jsonl`:
+`t`, `iso`, `repo`, `kind`, `minutes`, `exit`, `result` (done or the fallback line), `quota` (the reading after the
+run: status, weekly, estimated, resets_at; or null). Never fails its caller (exit 0).
+usage --days N: the last N days per kind (runs, minutes, results) and per UTC day (runs, minutes, peak weekly percent).
+State dir: $DEV_CODEX_STATE, else ${XDG_STATE_HOME:-~/.local/state}/dev-codex (beside failures.jsonl).
+"""
+import argparse
+import datetime
+import glob
+import json
+import math
+import os
+import sys
+import time
+
+DEFAULTS = {"max_build": 70.0, "max_review": 85.0, "burn_hours": 24.0}
+NEWEST_FILES = 60
+BUILD_OK = ("free", "burn")
+
+
+def say(msg):
+    print(msg, flush=True)
+
+
+def config():
+    path = os.environ.get("DEV_CODEX_CONFIG") or os.path.join(
+        os.environ.get("XDG_CONFIG_HOME") or os.path.expanduser("~/.config"), "dev", "codex.json")
+    try:
+        with open(path, encoding="utf-8") as fh:
+            data = json.load(fh)
+    except (OSError, ValueError):
+        data = {}
+    data = data if isinstance(data, dict) else {}
+    out = {}
+    for name, default in DEFAULTS.items():
+        val = default
+        for raw in (data.get(name), os.environ.get(f"DEV_CODEX_{name.upper()}")):
+            try:
+                if raw is not None and math.isfinite(float(raw)):
+                    val = float(raw)
+            except (TypeError, ValueError):
+                pass
+        out[name] = val
+    return out
+
+
+def state_dir():
+    return os.environ.get("DEV_CODEX_STATE") or os.path.join(
+        os.environ.get("XDG_STATE_HOME") or os.path.expanduser("~/.local/state"), "dev-codex")
+
+
+def session_files():
+    sessions = os.environ.get("DEV_CODEX_SESSIONS") or os.path.join(
+        os.environ.get("CODEX_HOME") or os.path.expanduser("~/.codex"), "sessions")
+    files = glob.glob(os.path.join(sessions, "*", "*", "*", "rollout-*.jsonl"))
+    files += glob.glob(os.path.join(os.path.dirname(sessions.rstrip("/")), "archived_sessions", "rollout-*.jsonl"))
+    stamped = []
+    for f in files:
+        try:
+            stamped.append((os.path.getmtime(f), f))
+        except OSError:
+            pass
+    return [f for _, f in sorted(stamped, reverse=True)[:NEWEST_FILES]], sessions
+
+
+def epoch(ts):
+    try:
+        return datetime.datetime.fromisoformat(str(ts).replace("Z", "+00:00")).timestamp()
+    except ValueError:
+        return None
+
+
+def parse_reading(ev):
+    """One session-log line → {t, used, window, resets_at, reached, plan, short_until} or None."""
+    payload = ev.get("payload") if isinstance(ev.get("payload"), dict) else {}
+    rl = payload.get("rate_limits") if isinstance(payload.get("rate_limits"), dict) else None
+    t = epoch(ev.get("timestamp"))
+    if not rl or t is None or rl.get("limit_id") not in (None, "codex"):
+        return None
+    wins = {}
+    for name in ("primary", "secondary"):
+        w = rl.get(name)
+        if isinstance(w, dict) and isinstance(w.get("used_percent"), (int, float)):
+            wins[name] = w
+    if not wins:
+        return None
+    wk_name = max(wins, key=lambda n: wins[n].get("window_minutes") or 0)
+    week = wins[wk_name]
+    minutes = week.get("window_minutes") if isinstance(week.get("window_minutes"), (int, float)) else None
+    if minutes is not None and minutes < 6 * 1440:
+        return None                                     # only a short window: no weekly reading → unknown
+    resets = week.get("resets_at")
+    # A full short window (or Codex naming it as reached) blocks only until that window's own reset.
+    blocks, reached = [], rl.get("rate_limit_reached_type")
+    for name, w in wins.items():
+        if name != wk_name and (w["used_percent"] >= 100 or reached == name):
+            r = w.get("resets_at")
+            blocks.append(r if isinstance(r, (int, float)) else float("inf"))
+    return {"t": t, "used": float(week["used_percent"]), "window": minutes,
+            "resets_at": resets if isinstance(resets, (int, float)) else None,
+            "reached": bool(reached) and reached not in wins or reached == wk_name, "plan": rl.get("plan_type"),
+            "short_until": max(blocks) if blocks else None}
+
+
+def newest_reading():
+    best = None
+    files, where = session_files()
+    for f in files:
+        try:
+            if best and os.path.getmtime(f) < best["t"]:
+                break                                   # older files cannot hold a newer event
+            with open(f, encoding="utf-8", errors="replace") as fh:
+                for line in fh:
+                    if '"rate_limits"' not in line:
+                        continue
+                    try:
+                        ev = json.loads(line)
+                    except ValueError:
+                        continue
+                    r = parse_reading(ev) if isinstance(ev, dict) else None
+                    if r and (best is None or r["t"] >= best["t"]):
+                        best = r
+        except OSError:
+            continue
+    return best, where
+
+
+def classify(r, now, cfg):
+    """The reading → {status, weekly, estimated, resets_at, hours_left, read_at, plan}."""
+    if r is None:
+        return {"status": "unknown"}
+    used, resets, estimated = r["used"], r["resets_at"], False
+    if resets is not None and now >= resets:
+        estimated, used = True, 0.0
+        if r["window"]:
+            step = r["window"] * 60
+            resets = resets + math.ceil((now - resets) / step) * step if now > resets else resets + step
+        else:
+            resets = None
+    hours_left = (resets - now) / 3600 if resets is not None else None
+    short = r.get("short_until")
+    if used >= 100 or (not estimated and r["reached"]) or (short is not None and now < short):
+        status = "exhausted"
+    elif hours_left is not None and hours_left <= cfg["burn_hours"]:
+        status = "burn"
+    elif used >= cfg["max_review"]:
+        status = "exhausted"
+    elif used >= cfg["max_build"]:
+        status = "tight"
+    else:
+        status = "free"
+    return {"status": status, "weekly": used, "estimated": estimated, "resets_at": resets,
+            "hours_left": None if hours_left is None else round(hours_left, 1), "read_at": r["t"], "plan": r["plan"]}
+
+
+def stamp(t):
+    return "?" if t is None else datetime.datetime.fromtimestamp(t, datetime.timezone.utc).strftime(
+        "%Y-%m-%d %H:%M UTC")
+
+
+def describe(s, cfg, where):
+    if s["status"] == "unknown":
+        return f"unknown (no Codex rate_limits reading in {where} or archived_sessions)"
+    note = {"free": "", "tight": f"; at or above {cfg['max_build']:g}%: no Codex builds, second opinion only",
+            "exhausted": f"; at or above {cfg['max_review']:g}% or at the limit: no Codex, the rest is the reserve",
+            "burn": f"; last {cfg['burn_hours']:g} h before the reset: reserve released"}[s["status"]]
+    est = " estimated (the window reset since the reading)" if s["estimated"] else ""
+    left = "" if s["hours_left"] is None else f" in {s['hours_left']:g} h"
+    return (f"{s['status']} weekly {s['weekly']:g}%{est} (read {stamp(s['read_at'])}, resets "
+            f"{stamp(s['resets_at'])}{left}; plan {s['plan']}){note}")
+
+
+def allowed(status, use):
+    return status != "exhausted" if use == "review" else status in BUILD_OK
+
+
+def append_line(name, rec):
+    try:
+        os.makedirs(state_dir(), mode=0o700, exist_ok=True)
+        fd = os.open(os.path.join(state_dir(), name), os.O_WRONLY | os.O_APPEND | os.O_CREAT, 0o600)
+        try:
+            os.write(fd, (json.dumps(rec) + "\n").encode())
+        finally:
+            os.close(fd)
+    except OSError:
+        pass
+
+
+def current(now):
+    cfg = config()
+    r, where = newest_reading()
+    return classify(r, now, cfg), cfg, where
+
+
+def cmd_quota(a):
+    now = a.now if a.now is not None else time.time()
+    s, cfg, where = current(now)
+    if not a.no_log and s["status"] != "unknown":
+        append_line("quota.jsonl", {"t": round(now, 3), **s})
+    if a.json:
+        print(json.dumps(s))
+    else:
+        say(describe(s, cfg, where))
+    return 0 if allowed(s["status"], a.use or "build") else 1
+
+
+def cmd_record(a):
+    try:
+        try:
+            minutes = round(float(a.minutes), 2)
+        except ValueError:
+            minutes = None
+        try:
+            rc = int(a.exit)
+        except ValueError:
+            rc = None
+        now = time.time()
+        s, _, _ = current(now)
+        q = None if s["status"] == "unknown" else {k: s[k] for k in ("status", "weekly", "estimated", "resets_at")}
+        append_line("usage.jsonl", {
+            "t": round(now, 3), "iso": datetime.datetime.fromtimestamp(now, datetime.timezone.utc).strftime(
+                "%Y-%m-%dT%H:%M:%SZ"), "repo": a.repo, "kind": a.kind, "minutes": minutes, "exit": rc,
+            "result": " ".join(a.result.split())[:200], "quota": q})
+    except Exception:                    # never a failure for the caller
+        pass
+    return 0
+
+
+def read_jsonl(name):
+    try:
+        with open(os.path.join(state_dir(), name), encoding="utf-8") as fh:
+            rows = fh.read().splitlines()
+    except OSError:
+        return
+    for row in rows:
+        try:
+            r = json.loads(row)
+        except ValueError:
+            continue
+        if isinstance(r, dict) and isinstance(r.get("t"), (int, float)):
+            yield r
+
+
+def day_of(t):
+    return datetime.datetime.fromtimestamp(t, datetime.timezone.utc).strftime("%Y-%m-%d")
+
+
+def cmd_usage(a):
+    cutoff = time.time() - a.days * 86400
+    kinds, days = {}, {}
+
+    def day(t):
+        return days.setdefault(day_of(t), {"runs": 0, "minutes": 0.0, "peak_weekly": None})
+
+    def peak(dd, q):
+        if isinstance(q, dict) and isinstance(q.get("weekly"), (int, float)):
+            dd["peak_weekly"] = max(dd["peak_weekly"] or 0, q["weekly"])
+
+    for r in read_jsonl("usage.jsonl"):
+        if r["t"] < cutoff:
+            continue
+        k = kinds.setdefault(str(r.get("kind")), {"runs": 0, "minutes": 0.0, "results": {}})
+        dd = day(r["t"])
+        mins = r.get("minutes") if isinstance(r.get("minutes"), (int, float)) else 0
+        for d in (k, dd):
+            d["runs"] += 1
+            d["minutes"] = round(d["minutes"] + mins, 2)
+        res = "done" if r.get("result") == "done" else "fallback"
+        k["results"][res] = k["results"].get(res, 0) + 1
+        peak(dd, r.get("quota"))
+    for r in read_jsonl("quota.jsonl"):
+        if r["t"] >= cutoff:
+            peak(day(r["t"]), r)
+    if a.json:
+        print(json.dumps({"kinds": kinds, "days": dict(sorted(days.items()))}, indent=1))
+    elif not kinds and not days:
+        say(f"no runs in the last {a.days} days")
+    else:
+        for name, k in sorted(kinds.items()):
+            res = ", ".join(f"{x} {n}" for x, n in sorted(k["results"].items()))
+            say(f"{name}: {k['runs']} runs ({res}), {k['minutes']} min")
+        for d, dd in sorted(days.items()):
+            pk = "-" if dd["peak_weekly"] is None else f"{dd['peak_weekly']:g}%"
+            say(f"{d}: {dd['runs']} runs, {dd['minutes']} min, week peak {pk}")
+    return 0
+
+
+def main(argv=None):
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    sub = ap.add_subparsers(dest="cmd", required=True)
+    q = sub.add_parser("quota")
+    q.add_argument("--json", action="store_true")
+    q.add_argument("--no-log", action="store_true")
+    q.add_argument("--for", dest="use", choices=("build", "review"))
+    q.add_argument("--now", type=float, help=argparse.SUPPRESS)
+    r = sub.add_parser("record")
+    for name in ("--repo", "--kind", "--minutes", "--exit", "--result"):
+        r.add_argument(name, required=True)
+    u = sub.add_parser("usage")
+    u.add_argument("--days", type=int, default=30)
+    u.add_argument("--json", action="store_true")
+    a = ap.parse_args(argv)
+    return {"quota": cmd_quota, "record": cmd_record, "usage": cmd_usage}[a.cmd](a)
+
+
+if __name__ == "__main__":
+    sys.exit(main())
