@@ -40,8 +40,8 @@
 # Guards:
 # - Builder: Codex is the default (owner, 09.12.2026); `defaults.builder: claude` (or any value but
 #   codex) in the phase's ROADMAP.md (--roadmap) frontmatter at --head keeps Codex out.
-# - Sol quota: `codex-quota.py quota --for build` must say free or burn (under 70% of the week, or
-#   the last 24 h before the reset); tight, exhausted or unknown = exit 3 `sol quota <status> ...`
+# - Sol quota: `codex-quota.py quota --for build` must say free or burn (under 70% of the week; the
+#   last 48 h before the reset under 95%, the last 12 h under 100%); else exit 3 `sol quota <status> ...`
 #   before Codex starts. Every Codex run is logged (`codex-quota.py record`); Codex runs without
 #   `--ephemeral`, so its session log holds the next quota reading.
 # - Codex runs under a permission profile, never `--sandbox` (that switches to the legacy sandbox,

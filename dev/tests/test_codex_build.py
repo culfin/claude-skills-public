@@ -381,7 +381,8 @@ class CodexBuildTests(unittest.TestCase):
                    STUB_PIDFILE=str(self.pidfile), DEV_CODEX_PREFIXES=str(self.base / "noprefix"),
                    DEV_CODEX_FAILLOG=str(self.base / "failures.jsonl"), DEV_CODEX_STATE=str(self.state))
         for k in ("DEV_CODEX_MODEL", "DEV_CODEX_EFFORT", "DEV_CODEX_SESSIONS", "DEV_CODEX_CONFIG", "CODEX_HOME",
-                  "DEV_CODEX_MAX_BUILD", "DEV_CODEX_MAX_REVIEW", "DEV_CODEX_BURN_HOURS", "XDG_CONFIG_HOME"):
+                  "DEV_CODEX_MAX_BUILD", "DEV_CODEX_MAX_REVIEW", "DEV_CODEX_BURN_HOURS", "DEV_CODEX_BURN_MAX",
+                  "DEV_CODEX_FINAL_HOURS", "XDG_CONFIG_HOME"):
             env.pop(k, None)
         env.update(env_extra)
         p = subprocess.run(["bash", str(script or SCRIPT), "--brief", str(self.brief), "--head", self.head,
@@ -1007,7 +1008,8 @@ class CodexBuildTests(unittest.TestCase):
     # The Sol quota (codex-quota.py): building needs `free` or `burn`
 
     def test_sol_quota_tight_or_exhausted_or_unknown_refuses_the_build(self):
-        for used, hours, label in ((78, 120, "tight"), (90, 72, "exhausted"), (None, 0, "unknown")):
+        for used, hours, label in ((78, 120, "tight"), (90, 72, "exhausted"), (97, 30, "exhausted"),
+                                  (None, 0, "unknown")):
             with self.subTest(label=label):
                 if used is None:
                     shutil.rmtree(self.home / ".codex" / "sessions")
@@ -1019,10 +1021,14 @@ class CodexBuildTests(unittest.TestCase):
                 self.assertEqual(self.calls(), [])
                 self.assertIn("sol quota", self.out.read_text())
 
-    def test_sol_quota_burn_builds_in_the_last_day_before_the_reset(self):
-        self.sol(90, 10)
-        rc, out, err = self.run_build("edit")
-        self.assertEqual(rc, 0, out + err)
+    def test_sol_quota_burn_builds_in_the_last_hours_before_the_reset(self):
+        for used, hours in ((90, 30), (97, 10)):        # last 48 h under 95%, last 12 h under 100%
+            with self.subTest(used=used, hours=hours):
+                self.sol(used, hours)
+                rc, out, err = self.run_build("edit")
+                self.assertEqual(rc, 0, out + err)
+                git(self.root, "reset", "-q", "--hard", self.head)
+                git(self.root, "clean", "-qfd")
 
     def test_every_codex_run_is_logged_with_its_quota_reading(self):
         rc, out, err = self.run_build("edit")

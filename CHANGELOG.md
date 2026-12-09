@@ -2,6 +2,24 @@
 
 Why things changed, not just what. Rules in the skills stay free of history; it lives here.
 
+## v4.63.0 — 2026-12-09
+
+**dev** — The Sol (Codex) weekly quota must not expire unused (owner, 09.12.2026). Measured in Codex's session logs: the week ending 27.11 ended at 62%, the week ending 04.12 at 7% (the Codex hang), the current week stood at 83% one day before its reset. Until now the reserve above 85% was released only in the last 24 h, too late to use it.
+
+**Now**
+- Sliding reserve in `scripts/codex-quota.py` (stage `normal`, `burn`, `final`; the status line names the stage and how many percent are left):
+  - More than 48 h before the weekly reset: unchanged (`free` below 70%, `tight` below 85%, else `exhausted`).
+  - Last 48 h (`burn_hours`, now 48): `burn`, Codex builds and reviews below 95% (`burn_max`); the last 5% stay the image reserve.
+  - Last 12 h (`final_hours`, new): `burn` up to 100%.
+  - New settings `burn_max`, `final_hours` in `~/.config/dev/codex.json` or `DEV_CODEX_BURN_MAX`, `DEV_CODEX_FINAL_HOURS`, like the existing thresholds. `--json` adds `stage`, `cap`, `left`.
+- New `codex-quota.py burn-plan [--json] [--root <dir>]` for a future OpenBot routine (twice a day). It only decides and lists; it messages nobody and starts nothing:
+  - `review`: status `burn`, fewer than 4 h to the reset (`review_hours`) and at least 5% left (`review_min_left`): Codex reviews the week's merged changes read-only.
+  - `nudge`: status `burn` and at least 10% left (`nudge_min_left`): the /dev projects are asked to build. Lists `candidate <open> <path>`: main checkouts directly under `projects_root` (default `~/Projekte`; git dir equals common dir, so no worktree copies) whose ROADMAP.md has open top-level items, without a `defaults.builder` other than `codex`, most open items first.
+  - `none` otherwise. The line carries `status=`, `stage=`, `hours_left=`, `left=`, `weekly=`.
+- `runtime.md` "Build chain" and the headers of `build-chain.py`, `codex-build.sh`, `codex-review.sh` name the new limits. `lean.md` and `gate.md` name no quota numbers, so they are unchanged.
+
+EVAL_PLACEHOLDER
+
 ## v4.62.0 — 2026-12-09
 
 **dev** — Sol (Codex) and OpenCode Go are flat-rate plans: quota that goes unused is wasted. Until now Codex built only in projects that had opted in with `defaults.builder: codex`. Kimi built only at a Claude usage limit or with free quota off the critical path, and it ran with the owner's full rights. Owner's decision of 09.12.2026: non-sensitive Implementer and Fix agent tasks now go Codex, then Kimi, then Claude by default. Codex builds while its Sol quota allows, and Kimi runs in a sandbox.

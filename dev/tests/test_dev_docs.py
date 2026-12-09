@@ -1394,7 +1394,7 @@ class DevDocsTests(unittest.TestCase):
         self.assertIn("Kimi, then Hy4 (the script's default), only when Kimi reports its Go limit", r)
         self.assertIn("`opencode-task.py quota` prints `free`", r)
         self.assertIn("(`tight`, `exhausted`, `unknown`: no)", r)
-        self.assertIn("under 70% of the week, reviews under 85%, or its last 24 h", r)
+        self.assertIn("builds under 70% of the week, reviews 85%, last 48 h 95%, last 12 h 100%", r)
         self.assertIn("`--owner-waits` for a task the owner waits for: Kimi is ~6× slower, so it is skipped", r)
         self.assertIn("A project's `defaults.builder: claude`: neither, but Kimi at a Claude limit", r)
         self.assertIn("non-sensitive task", r)
