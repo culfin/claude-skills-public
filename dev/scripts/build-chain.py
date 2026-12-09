@@ -28,10 +28,13 @@ first); --out holds the reasons. Exit 2 = usage error.
 
 A worker that hangs is stopped after --timeout-min plus 5 minutes (SIGTERM to its process group, time for its
 cleanup, then SIGKILL) and counts as failed. A Kimi run without the sandbox prints `kimi: sandbox: OFF - ...`.
+Before Codex, codex-preflight.py: a Codex that hangs at start prints `codex: fallback: codex-hang - <cause; fix>`
+(logged, codex-build.sh not started). Both lines go to the owner as a one-line warning (`runtime.md`).
 DEV_CHAIN_CODEX, DEV_CHAIN_OPENCODE name other worker scripts and DEV_CHAIN_TIMEOUT_SEC, DEV_CHAIN_GRACE_SEC the
 kill timing (tests).
 """
 import argparse
+import importlib.util
 import os
 import re
 import signal
@@ -60,6 +63,27 @@ def builder(head, roadmap):
             if b:
                 return b.group(1)                       # empty counts as a choice, as in codex-build.sh
     return None
+
+
+def preflight():
+    """codex-preflight.py (bounded `codex --version`, cached): (True, version) or (False, `fallback: ...`)."""
+    try:
+        spec = importlib.util.spec_from_file_location("codex_preflight", os.path.join(HERE, "codex-preflight.py"))
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+        return mod.check()
+    except Exception as exc:                                   # Kimi must still run
+        return False, f"fallback: codex preflight failed ({type(exc).__name__})"
+
+
+def record_failure(reason):
+    """Logs a fallback that codex-build.sh never saw (codex-failures.py, kind build); never fails."""
+    r = subprocess.run(["git", "rev-parse", "--path-format=absolute", "--git-common-dir"], capture_output=True,
+                       text=True, stdin=subprocess.DEVNULL)
+    if r.returncode == 0 and r.stdout.strip():
+        subprocess.run([sys.executable, os.path.join(HERE, "codex-failures.py"), "record", "--repo",
+                        os.path.realpath(r.stdout.strip()), "--kind", "build", "--reason", reason],
+                       capture_output=True, stdin=subprocess.DEVNULL)
 
 
 def call(cmd, limit):
@@ -112,6 +136,11 @@ def cmd_run(a):
     if not codex_ok:
         reasons.append(f"defaults.builder: {chosen}")
         step(f"codex: skipped (the project sets defaults.builder: {chosen})")
+    elif not (pre := preflight())[0]:
+        # A hang (codex-hang) is checked once here, not again in codex-build.sh: the owner must see it.
+        step(f"codex: {pre[1]}")
+        reasons.append(pre[1][len("fallback: "):].split(" - ")[0])         # codex-hang, codex not found (...)
+        record_failure(pre[1][len("fallback: "):])
     else:
         rc, last, _ = call(worker("DEV_CHAIN_CODEX", "codex-build.sh") + common +
                         ["--roadmap", a.roadmap, "--timeout-min", str(a.timeout_min)] +

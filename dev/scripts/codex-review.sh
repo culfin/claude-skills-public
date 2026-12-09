@@ -55,6 +55,8 @@
 # - After a quota error the marker $TMPDIR/dev-codex-<repo hash>.off makes every further call of
 #   the next hour fall back at once instead of waiting for the timeout each time; the reason keeps
 #   Codex's "try again at …". No retry, no waiting: the gate records it as skipped.
+# - Preflight (codex-preflight.py): a `codex --version` with no answer in 15 s = exit 3 `codex-hang - <cause>`
+#   (macOS quarantine named, with the fix); the caller reports it to the owner.
 # - Sol quota: `codex-quota.py quota --for review` must not say exhausted (85% of the week or more;
 #   95% in the last 48 h before the reset, 100% in the last 12 h); `unknown` runs, so the session log (no `--ephemeral`)
 #   gives the next reading. Every run is logged (`codex-quota.py record`, kind review).
@@ -125,10 +127,11 @@ if [[ -e "$marker" ]]; then
     rm -f "$marker"
 fi
 
-sol=$(python3 "$here/codex-quota.py" quota --for review --no-log 2>&1) || fallback "sol quota ${sol:-unknown}"
-
 bin="${DEV_CODEX_BIN:-codex}"
 command -v "$bin" >/dev/null 2>&1 || fallback "codex not found ($bin)"
+# Bounded `codex --version` (cached 10 min), before the quota: a hung Codex writes no new reading.
+version=$(python3 "$here/codex-preflight.py" --bin "$bin") || { version=${version#fallback: }; fallback "${version:-codex preflight failed}"; }
+sol=$(python3 "$here/codex-quota.py" quota --for review --no-log 2>&1) || fallback "sol quota ${sol:-unknown}"
 # Model and effort, fixed and checked against the Codex catalog (codex-config.py).
 mc=$(python3 "$here/codex-config.py" --kind review --bin "$bin"); mrc=$?
 (( mrc == 0 )) || fallback "$(sed -n 's/^fallback: //p' <<<"$mc" | head -n 1 | grep . || echo "model check failed ($mrc)")"
@@ -259,7 +262,6 @@ quota_or() {        # $1 = log, $2 = reason if it was not the quota
 }
 
 # Deny check, once per binary and version.
-version=$("$bin" --version 2>/dev/null </dev/null | head -n 1)
 ok="$base/dev-codex-ok-$(printf '%s\n' "$(command -v "$bin")" "$version" "$RULE_REV" | git hash-object --stdin | cut -c1-12)"
 if [[ ! -e "$ok" ]]; then
     chk="$work/deny-check"; mkdir -p "$chk/files"

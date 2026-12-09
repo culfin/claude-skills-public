@@ -70,7 +70,7 @@ class CodexConfigTests(unittest.TestCase):
         p = subprocess.run([sys.executable, str(CONFIG), "--kind", "review", "--bin", "/nonexistent/codex"],
                            capture_output=True, text=True)
         self.assertEqual(p.returncode, 3)
-        self.assertIn("model check failed", p.stdout)
+        self.assertEqual(p.stdout, "fallback: codex not found (/nonexistent/codex)\n")   # the preflight, v4.62.1
 
     def test_default_model_is_documented(self):
         # models.md names where model and effort live; the script names how MODEL was looked up.

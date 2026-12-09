@@ -4,7 +4,8 @@
   codex-config.py --kind <review|build|task> [--bin codex]
 
 Prints `<model> <effort>` and exits 0, or prints one line `fallback: <reason>` and exits 3 (the
-caller falls back like on any other unusable Codex result). Exit 2 = bad arguments.
+caller falls back like on any other unusable Codex result). Exit 2 = bad arguments. First
+codex-preflight.py: a Codex that does not answer `--version` is `fallback: codex-hang - ...`.
 
 Defaults (below): MODEL for every kind, EFFORT per kind. DEV_CODEX_MODEL and DEV_CODEX_EFFORT
 override them. Both are checked against the catalog of the Codex binary in use
@@ -19,6 +20,7 @@ effort (the second opinion is worth only what it finds), builds and mechanical t
 Recheck the catalog when Codex updates and change MODEL here, with the tests.
 """
 import argparse
+import importlib.util
 import json
 import os
 import re
@@ -33,6 +35,15 @@ NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9._:-]{0,79}")
 def fallback(reason):
     print(f"fallback: {reason}")
     return 3
+
+
+def preflight(binary):
+    """codex-preflight.py's bounded `codex --version` (cached): a hang must not cost `debug models`' 120 s."""
+    path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "codex-preflight.py")
+    spec = importlib.util.spec_from_file_location("codex_preflight", path)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod.check(binary)
 
 
 def catalog(binary):
@@ -62,6 +73,10 @@ def main(argv=None):
         return fallback(f"invalid codex model name {model!r}")
     if not NAME.fullmatch(effort):
         return fallback(f"invalid codex reasoning effort {effort!r}")
+    ok, line = preflight(a.bin)
+    if not ok:
+        print(line)
+        return 3
     try:
         models = catalog(a.bin)
     except RuntimeError as exc:

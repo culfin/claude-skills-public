@@ -5,8 +5,8 @@
 
 Sections: Merged (PRs merged since --since), Open, Red (open PRs whose CI has a failure), Main (the latest
 run of each workflow on --branch, default the repo's default branch, when it ended red) and Codex (fallbacks of
-the Codex scripts in this repository's worktrees in the 24 hours before --now, by reason: quota, timeout, model,
-sandbox, other; from codex-failures.py). --since is HH:MM
+the Codex scripts in this repository's worktrees in the 24 hours before --now, by reason: codex-hang, quota, timeout,
+model, sandbox, other; from codex-failures.py). --since is HH:MM
 (the latest such time in the past, so 18:00 at 07:30 means yesterday evening) or an ISO date-time; --now
 replaces the wall clock. If gh fails, the report is one failure line and exit 7.
 Exit codes: 0 ok, 2 bad input, 7 gh failed.

@@ -64,6 +64,7 @@ def record(a):
 
 
 CLASSES = (
+    ("codex-hang", r"codex-hang"),        # codex-preflight.py: Codex hung at start (e.g. macOS quarantine)
     ("quota", r"quota|usage limit|rate limit|too many requests|\b429\b"),
     ("timeout", r"timeout|timed out"),
     ("sandbox", r"rule-not-enforced|deny-check|write check|permission (?:profile|check)|unsafe-codex-location"),
@@ -78,7 +79,8 @@ CLASSES = (
 
 
 def reason_class(reason):
-    """quota, sandbox (profile or its checks), timeout, model, unreadable (Codex could not read what
+    """codex-hang (no answer to `codex --version`: the owner must fix it), quota, sandbox (profile or its
+    checks), timeout, model, unreadable (Codex could not read what
     the review needs), blocked (Codex names another reason), answer (missing, not JSON, schema,
     outside the checkout), codex error (exit != 0), setup (clone, temp dir, inputs), else `other: …`."""
     r = reason.lower()

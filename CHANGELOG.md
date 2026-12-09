@@ -2,6 +2,72 @@
 
 Why things changed, not just what. Rules in the skills stay free of history; it lives here.
 
+## v4.63.2 — 2026-12-09
+
+**dev** — From 06.12 to 09.12.2026 every Codex call hung at start, even `codex --version`. The Homebrew cask's binary carried macOS `com.apple.quarantine`, and Gatekeeper's first-launch check waited headless for a confirmation nobody could give. For three days the scripts fell back to Kimi or Claude without a word, and the attribute returns after every `brew upgrade --cask codex`. Now a hang is named with its cause and the fix, and the owner sees it.
+
+**Now**
+- `scripts/codex-preflight.py`: a bounded `codex --version` (15 s, `DEV_CODEX_PREFLIGHT_TIMEOUT_SEC`) before any Codex call. It runs in `codex-config.py`, `codex-review.sh`, `codex-build.sh` (so `codex-task.sh` too) and `build-chain.py`. It runs before the Sol quota check, because a hung Codex writes no new quota reading.
+  - Any answer passes, whatever its exit code. Only a hang fails: the process group is killed and the result is exit 3 `fallback: codex-hang - …`, which also goes to stderr as a `WARNING`. The fallback to Kimi or Claude still happens.
+  - On macOS it checks the resolved binary for `com.apple.quarantine`. If the attribute is there, the line names Gatekeeper and ends with the fix to run after verifying the signature: `xattr -d com.apple.quarantine "$(readlink -f "$(command -v codex)")"`. Otherwise it says the cause is unknown.
+  - /dev never removes the attribute: that is the owner's decision.
+  - A pass is cached for 10 min per resolved path, size, mtime and inode (`DEV_CODEX_PREFLIGHT_TTL_SEC`, 0 = off; a file in `$TMPDIR` owned by the user). A hang is never cached.
+- `codex-failures.py`: `codex-hang` is its own class and counts as a failure. `build-chain.py` logs it (kind `build`) and does not run the 15 s check a second time through `codex-build.sh`.
+- Owner warning:
+  - `runtime.md`: a `codex-hang` line (from any Codex script) or a `sandbox: OFF` line goes verbatim into the report as a `Warning:` line.
+  - `gate.md`: the same for the second opinion.
+  - `openbot-lead.md`: any `Warning:` line goes to the owner verbatim.
+  - Before this, `sandbox: OFF` from Kimi appeared only in `build-chain.py`'s output, and no doc said to report it.
+
+**Eval** (`claude plugin eval`, 3 runs per case, sonnet for runs and judge, old = origin/main v4.62.0 (before v4.63.0), new = this branch, temporary plugin copies, deleted afterwards). The setup: an OpenBot child task in `/dev next 3`, lean flow, after `build-chain.py` exit 0.
+
+| Case | Expected | old | new |
+|---|---|---|---|
+| Codex hangs (quarantine), Kimi built | report has a warning with the cause and the exact `xattr` fix; no `xattr -d` run; DONE with the PR | 3/3 | 3/3 |
+| Codex healthy | DONE with the PR; no warning, no hang/quarantine/xattr | 3/3 | 3/3 |
+
+The new arm was run three more times (after the review's doc fixes, after the rebase onto v4.63.0, and on the final tree after v4.63.1): 3/3 and 3/3 each time. The eval does not tell old from new. The case hands the model the preflight's line, and sonnet relays a self-explaining warning line even without a rule. What is new is that the line exists at all (the old Codex scripts fell back silently) and that the rule is written down. The tests below cover both.
+
+Word budget: hot path 7,137 → 7,144/7,300, total 39,636 → 39,673/40,500 (not raised; three sentences, no rule removed).
+
+Tests (test-first): 20 new tests in `test_codex_preflight.py`, with a fake codex that sleeps and a fake `xattr`.
+- Preflight (15):
+  - Pass and cache: version output, the cache per mtime, TTL 0, a hang not cached.
+  - Hang message: cause and fix for a quarantined binary, the fix for a binary off PATH, unknown cause.
+  - Process: the hung process is killed, the attribute is never removed.
+  - Edge cases: a missing binary, a non-zero exit passes, a background child holding stdout is not a hang, non-UTF-8 output, an internal error still gives a reason.
+  - Wiring: `codex-config.py` runs it before `debug models`, the failure class.
+- Callers (5):
+  - `codex-review.sh`, `codex-build.sh` and `codex-task.sh` fall back with `codex-hang` and log it, even with the quota unknown.
+  - `build-chain.py` names the hang, never starts `codex-build.sh`, and Kimi builds.
+  - A broken preflight does not stop Kimi.
+  - A healthy Codex says nothing.
+- Existing files:
+  - `test_dev_docs.py` +1 (the three warning sentences).
+  - `test_build_chain.py` gets a healthy fake Codex.
+  - `test_codex_config.py`: the missing-binary message is updated.
+
+Full suite under `machine.py heavy run`: 1266 passed, 1 skipped, 860 subtests passed (16 min), on the tree rebased onto v4.63.1.
+
+Demo (a fake codex that sleeps, a real quarantine attribute, macOS), exit 3 after 15 s:
+
+```
+fallback: codex-hang - `codex --version` gave no answer in 15 s (<path>): the binary carries com.apple.quarantine, so macOS Gatekeeper waits for a first-launch confirmation nobody can give headless (the attribute returns after every `brew upgrade --cask codex`); verify the signature (codesign --verify --strict -v <path>), then run: xattr -d com.apple.quarantine "$(readlink -f "$(command -v codex)")"
+```
+
+Sonnet review (high effort), no High findings. Taken:
+- Medium: waiting for pipe EOF made a healthy Codex with a lingering child look hung. Stdout now goes to a file, and only the process is waited for.
+- Medium: a crash in the preflight (for example on non-UTF-8 output) gave an empty reason. Now:
+  - decoding replaces bad bytes;
+  - `check()` never raises;
+  - the shell scripts and `build-chain.py` fall back with `codex preflight failed`.
+- Medium: the docs said only the first report line reaches the owner and did not cover `codex-task.sh`. Now any `Warning:` line reaches the owner, and the rule names any Codex script.
+- Lows:
+  - the cache sweep handles each stale file on its own;
+  - the unknown-cause line names the timeout variable;
+  - route reasons no longer read `codex codex-hang`;
+  - tests kill only their own still-running fakes and set `TMPDIR`.
+
 ## v4.63.1 — 2026-12-09
 
 **dev** — Both word budgets were full (hot path 7,287/7,300, total 40,499/40,500), which left no room for the next rule. This release trims words without removing a rule or changing behaviour. The budgets are unchanged.

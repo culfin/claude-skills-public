@@ -10,7 +10,7 @@
 # crypto, payments, migrations, seeds or data: the script refuses such paths, the caller must not
 # even ask. Run from a clean worktree at --head (never the main checkout); --brief holds the rules
 # and the input, --allow the globs Codex may change (`*` crosses `/`).
-# Same sandbox, checks, sweep and exit codes as codex-build.sh (it runs it with --task): only the
+# Same preflight (codex-hang), sandbox, checks, sweep and exit codes as codex-build.sh (it runs it with --task): only the
 # worktree and a scratch dir are writable, no network, no commit, no push. Exit 0 = changes left
 # uncommitted in the worktree, --out = `worker: codex-task`, model, files and Codex's report (its
 # `open:` lists cases the rules did not decide). The caller always reviews the diff (Diff review
