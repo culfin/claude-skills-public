@@ -62,6 +62,8 @@ Tests (test-first):
   - the 4c landing line builds the hero first, with the 4a exception, the task split and "the implementer builds only its task".
 - The pinned phrase in `execution.md` is kept.
 
+Full suite under `machine.py heavy run`: 1271 passed, 1 skipped, 860 subtests passed (13.5 min).
+
 Sonnet review (high effort, fresh). Taken:
 - High:
   - hero first now has a 4a-prototype exception and an explicit task split by the main session;
