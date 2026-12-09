@@ -2,6 +2,14 @@
 
 Why things changed, not just what. Rules in the skills stay free of history; it lives here.
 
+## v4.54.0 — 2026-12-09
+
+**dev** — The model hook also enforces the ceiling of standard roles. **Owner, verbatim (translated):** "I simply want as much quality as possible for as little money as possible." **The gap:** seven days of agent-app logs: opus 66 % of Claude tokens, sonnet 31 %, fable 3 %, haiku 0.1 %; half of the opus tokens in subagents, almost all of them dispatched with an explicit `opus`. `models.md` gives these roles cheap or standard, yet they ran on opus: Implementer (42 of 145 dispatches), Fix agent round 1–2 (51 of ~230), Fix review and Similar-bugs scan, the standard gate reviews (diff, accessibility, polish), and triage/classification chunks of imported findings (56 of 65). The hook only caught a missing `model`, not a model above the tier. Benchmarks give no reason for it: Sonnet 5.5 64.1 % vs Opus 5.5 65.2 % on Terminal-Bench 4, and in an own six-task probe (bug fix, feature from spec, DST-aware slot search, multi-file debugging, two code reviews with decoys) sonnet and haiku both solved every task.
+
+**Now** `hooks/agent-model-check.py` reads the role from `description` and denies opus/fable for: an Implementer (`Implement …`), a Fix agent in round 1 or 2 (`fix round 1`, `Fixrunde 2`), Fix review and Similar-bugs scan in every round, task/diff/performance/tech-stack/accessibility/UX/polish/design reviews, triage, classification, sorting and dedupe. The reason says to retry with `sonnet` (haiku where `models.md` says cheap), or to describe a different role by its name. Never capped: a description naming security, debug, spec checking or a domain model, Milestone End (`M<n>`), `full` or pre-release scans; Fix agent round 3+ keeps opus/fable; research, mapping and planning are not matched. `models.md` is unchanged; `runtime.md` names the ceiling.
+
+**Replay** on the same seven days (787 opus/fable dispatches): 287 denied, ~407 M of ~1,920 M opus tokens (cache reads at 0.1), i.e. about a fifth of opus use moves to sonnet; the 500 kept are security reviews, late fix rounds, milestone scans, research and plans. Tests: hook 11 (3 new, with subtests per description and model, test-first), full suite green.
+
 ## v4.53.4 — 2026-12-09
 
 **dev** — Questions to the owner stand alone. **Owner, verbatim (translated):** "Never ask questions in running text. Always use options, with a good enough explanation that I understand the context exactly, even after a long time away from the computer." **The gap:** a phase task's `QUESTION` was a bare line (`QUESTION 12-1: A or B?; options A (recommended)|B`); the lead relayed it as it was, and the owner got a card he could not place after hours away.
