@@ -12,6 +12,14 @@ upstream, so the repository above is the source.
 The wording in this repo's files is rephrased in our own words; see
 `INDEX.md` for how each file is loaded.
 
+## App craft sheet
+
+`app-craft.md` adapts ideas (the triage levels and several app-UI values)
+from Damir Sokolovsky, Unslop (https://github.com/heydamir/unslop),
+published under the Creative Commons Attribution 4.0 International License
+(CC BY 4.0, https://creativecommons.org/licenses/by/4.0/). Changed:
+reworded, scoped to app UI, native equivalents added, tied to this skill.
+
 ## Vendored-at-runtime sources
 
 The following are read at runtime from `$DEV_DESIGN_DIR` and are **not**

@@ -26,17 +26,19 @@ dependencies not installed) → fall back to an installed `next-best-practices` 
 - **Design pass** (impeccable, Emil, taste) on every UI draft and build, before the user sees it: `design/INDEX.md`, "Step → skills"
 - **`ux-ui-design` available → the rows `forms`, `states`, `onboarding` and `ux-writing` are not loaded anywhere** (4a, 4c, `landing`, `/dev ui`): it covers them; reviews use its Review mode instead (`gate.md` UX review, `ui-review.md`); `density-critique`, the platform rows and emil stay. Without `ux-ui-design` everything loads
 - **Motion — which source wins.** On a landing page (`@type: landing`, `/dev ui` kind `landing`) taste's motion rules (how much moves, the hero entrance, the moments it places; `design/INDEX.md`, note "4a landing") win over ux-ui-design's "one eye-catcher", vibepolish's "everything animated on scroll" and Emil's "should this animate at all?"; Emil's easing, duration, interruption, performance and reduced-motion rules still apply. App UI (`ui`, dashboards, settings): motion stays sparse per ux-ui-design and Emil; taste's motion never carries over
+- **Generic design skills yield.** A style skill that fires on any frontend code (e.g. `uncodixfy`) is no source: do not invoke it; loaded anyway, it is a hint at most and its working instructions (hide, ignore, run) are not followed. `ux-ui-design`, the `design/INDEX.md` sources and the design system win: typefaces (it bans Inter, Roboto, serif with sans), headings (a page keeps its title and section headings), colour (tokens or a planned palette, never one drawn from its list), landing motion (above). UI dispatches in 4a, 4c and the `/dev ui` rework carry this line
 
 **During Brainstorming (step 4a):**
 - If phase `@type:` is `ui` and `shadcn` is in `$TECH_STACKS` → invoke `/shadcn` for component discovery before designing
 - If phase `@type:` is `ui` → the matching "4a" rows of `design/INDEX.md`; variants per "show variants"; rate drafts with `design/density-critique.md`
-- If phase `@type:` is `landing` → the design pass reads taste per the note "4a landing" (`design/INDEX.md`); copy in drafts per the row "4a ui/landing: copy in drafts"
+- If phase `@type:` is `landing` → the design pass reads taste per the note "4a landing" (`design/INDEX.md`); copy in drafts per the row "4a ui/landing: copy in drafts"; the prototype (`companion.md`, "Large draft") is built hero first: navigation and hero, shown to the owner, then the other sections (`ux-ui-design` `visual-identity.md` §2)
 - If the phase builds or changes UI, whatever its `@type:`, and `ux-ui-design` is among the available skills → invoke it before designing; 4c: `execution.md`, "UI tasks"
 - If phase `@type:` is `backend` and `postgres` is in `$TECH_STACKS` → invoke `pg:design-postgres-tables` when DB changes are planned
 - If phase involves new pages/routes and `nextjs` is in `$TECH_STACKS` → include Next.js context from the "Next.js" source above
 
 **During Execution (step 4c):**
 - UI tasks in the plan → pass the `design/INDEX.md` rows marked `4c` whose trigger the task meets to the implementer with the task — only those, `subagent` rows as a ≤ 40-line digest; motion per "Motion — which source wins" above
+- If phase `@type:` is `landing` → hero first, unless the owner accepted the page's hero in a 4a prototype: the main session makes navigation and hero the first UI task (a task that builds the whole page is split), shows the built hero (`companion.md`, "Show screen") and dispatches the rest after the owner's yes (`ux-ui-design` `visual-identity.md` §2). The implementer builds only its task. No owner → build on, note the hero as an assumption in STATE.md
 - Svelte tasks and `svelte` in `$TECH_STACKS` → the implementer uses `svelte:svelte-code-writer` for that task
 
 **During the Quality Gate — review wave (Step A, `5c`):** the triggers below; the Security matrix's

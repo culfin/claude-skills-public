@@ -181,7 +181,8 @@ def test_design_pass_on_every_ui_step():
     assert loads == {"$DEV_DESIGN_DIR/impeccable/.claude/skills/impeccable/reference/audit.md",
                      "$DEV_DESIGN_DIR/impeccable/.claude/skills/impeccable/reference/polish.md",
                      "$DEV_DESIGN_DIR/emil/skills/emil-design-eng/SKILL.md",
-                     "$DEV_DESIGN_DIR/taste/skills/taste-skill/SKILL.md"}
+                     "$DEV_DESIGN_DIR/taste/skills/taste-skill/SKILL.md",
+                     "design/app-craft.md"}
     for step in ("4a interview, spec", "Draft screen, prototype", "4c build", "Before/After, acceptance screen",
                  "`/dev ui`", "Pre-release web"):
         row = next(l for l in index.splitlines() if l.startswith("| " + step))
@@ -199,3 +200,64 @@ def test_design_pass_on_every_ui_step():
     assert "- **Design pass** (impeccable, Emil, taste) on every UI draft and build" in triggers
     o5 = " ".join((DEV / "sources.md").read_text().split())
     assert "taste is read in every UI draft and build by the design-pass subagent" in o5
+
+
+def test_app_craft_sheet_loads_only_for_app_screens():
+    # v4.64.0 (owner 2026-12-09, from Unslop): concrete app values and the heavy/light/none triage,
+    # read only by the design pass on an app or dashboard screen in 4c and `/dev ui`, never on `landing`.
+    row = [r for r in rows() if r[1] == "design/app-craft.md"]
+    assert len(row) == 1
+    trig, _, how = row[0]
+    assert trig.startswith("4c/ui: design pass") and "app or dashboard" in trig and "not landing" in trig
+    assert how == "read"
+    sheet = (DESIGN / "app-craft.md").read_text()
+    flat = " ".join(sheet.split())
+    words = len(sheet.split())
+    assert 380 <= words <= 560, words
+    for needle in ("32–36 px high, 2–4 px apart", "never under 24 px", "Touch keeps 44 px",
+                   "outer radius − padding", "three text roles", "one colour carries action and selection",
+                   "one accent per chart", "No sparklines", "one number format", "`.monospacedDigit()`",
+                   "`FontFeature.tabularFigures()`", "`transition-all`", "`hover:scale", "4 px scale",
+                   "@media (pointer: fine)", "**Heavy**", "**Light**", "**None**",
+                   "never changed just to make it look new", "Adapted from Unslop by Damir Sokolovsky, CC BY 4.0"):
+        assert needle in flat, needle
+    # each triage level bounds the approval of look findings in `/dev ui`; other findings stay as they are
+    approval = flat[flat.index("Approval in `/dev ui`"):]
+    for needle in ("`heavy` → the look rework is one uncertain finding", "`light` →",
+                   "`none` → at most three refinements", "no other look finding"):
+        assert needle in approval, needle
+    assert "every other finding, and every hard number" in flat
+    # app UI only: no signature detail, hero or effect (I1)
+    assert "never a reason for a hero, a signature detail or an effect (I1)" in flat
+    # not on the hot path
+    for f in ("SKILL.md", "gate.md", "execution.md", "state.md", "models.md"):
+        assert "app-craft" not in (DEV / f).read_text(), f
+    # attribution (CC-BY-4.0)
+    notice = " ".join((DESIGN / "NOTICE.md").read_text().split())
+    assert "Damir Sokolovsky, Unslop" in notice and "https://github.com/heydamir/unslop" in notice
+    assert "CC BY 4.0" in notice and "`app-craft.md`" in notice
+
+
+def test_ui_review_triage_sets_the_approval():
+    review = " ".join((DEV / "ui-review.md").read_text().split())
+    assert "**Triage**" in review and "`design/app-craft.md`" in review
+    for needle in ("`heavy`", "`light`", "`none`", "Look: heavy | light | none | n/a",
+                   "at most three refinements", "Other findings are unaffected"):
+        assert needle in review, needle
+
+
+def test_generic_design_skills_yield_in_dev():
+    # v4.64.0: the installed third-party `uncodixfy` fires on any frontend code and bans Inter, Roboto and
+    # headings; in a /dev run our design sources win.
+    triggers = " ".join((DEV / "tech-stack-triggers.md").read_text().split())
+    assert "**Generic design skills yield.**" in triggers
+    assert "`uncodixfy`" in triggers
+    rule = triggers[triggers.index("**Generic design skills yield.**"):]
+    rule = rule[:rule.index(" - ")]
+    for needle in ("do not invoke it", "a hint at most", "are not followed", "design system win",
+                   "Inter, Roboto", "keeps its title and section headings", "never one drawn from its list"):
+        assert needle in rule, needle
+    execution = " ".join((DEV / "execution.md").read_text().split())
+    assert "generic design skills yield (`tech-stack-triggers.md`)" in execution
+    review = " ".join((DEV / "ui-review.md").read_text().split())
+    assert "generic design skills yield (`tech-stack-triggers.md`)" in review

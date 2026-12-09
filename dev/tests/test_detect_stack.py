@@ -241,6 +241,31 @@ class TriggerTests(unittest.TestCase):
         # A landing page keeps its own design source (taste); --ui adds nothing there.
         self.assertEqual(trigger_output(self, root, "4a", "landing", ui=True), trigger_output(self, root, "4a", "landing"))
 
+    def test_generic_design_skills_line_reaches_ui_and_landing_work(self):
+        # v4.64.0: `uncodixfy` (third-party, fires on any frontend code) bans Inter, Roboto and headings;
+        # the main agent of every UI or landing step 4a/4c gets the line that our sources win.
+        root = Fixture(self).package(deps=["next"]).root
+        rule = line("**Generic design skills yield.**")
+        for step in ("4a", "4c"):
+            for type_, ui in (("ui", False), ("landing", False), ("feature", True)):
+                self.assertIn(rule, trigger_output(self, root, step, type_, ui), (step, type_))
+        self.assertNotIn(rule, trigger_output(self, root, "4c", "feature"))
+
+    def test_landing_build_shows_the_hero_first(self):
+        # v4.64.0 (Hallmark, via ux-ui-design visual-identity.md §2): the implementer cannot show the companion,
+        # so the 4c landing line makes hero-first a task boundary the main session shows the owner.
+        root = Fixture(self).package(deps=["next"]).root
+        rule = line("If phase `@type:` is `landing` → hero first")
+        for text in ("`visual-identity.md` §2", "`companion.md`, \"Show screen\"", "unless the owner accepted the page's hero in a 4a prototype",
+                     "a task that builds the whole page is split", "The implementer builds only its task"):
+            self.assertIn(text, rule)
+        proto = line("If phase `@type:` is `landing` → the design pass reads taste")
+        self.assertIn("is built hero first", proto)
+        self.assertIn(proto, trigger_output(self, root, "4a", "landing"))
+        self.assertIn(rule, trigger_output(self, root, "4c", "landing"))
+        self.assertNotIn(rule, trigger_output(self, root, "4c", "ui"))
+        self.assertNotIn(rule, trigger_output(self, root, "4a", "landing"))
+
     def test_execution_step(self):
         root = Fixture(self).package(deps=["svelte"]).root
         out = trigger_output(self, root, "4c", "ui")

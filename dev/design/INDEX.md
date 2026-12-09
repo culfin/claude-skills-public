@@ -39,6 +39,7 @@ button is UI), or large; those go to the owner now in one question, recommendati
 | 4a/4c/ui: design pass | `$DEV_DESIGN_DIR/impeccable/.claude/skills/impeccable/reference/polish.md` | subagent |
 | 4a/4c/ui: design pass | `$DEV_DESIGN_DIR/emil/skills/emil-design-eng/SKILL.md` | subagent |
 | 4a/4c/ui: design pass; 4a landing (note) | `$DEV_DESIGN_DIR/taste/skills/taste-skill/SKILL.md` | subagent |
+| 4c/ui: design pass, app or dashboard screen (not landing) | `design/app-craft.md` | read |
 | 4a ui: forms | `design/forms.md` | read |
 | 4a ui: error, empty, loading states | `design/states.md` | read |
 | 4a ui: onboarding / first run | `design/onboarding.md` | read |
@@ -74,4 +75,4 @@ moments), the subagent proposes from the library and says "proposed, not dealt".
 rules relevant to the page in ≤ 40 lines, its motion block included: hero entrance, each moment and its
 section, hover layer, what never moves on scroll.
 
-See `NOTICE.md` for attribution of the platform guideline files.
+See `NOTICE.md` for attribution of the platform guideline files and `app-craft.md`.
