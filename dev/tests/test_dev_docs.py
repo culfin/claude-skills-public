@@ -76,8 +76,14 @@ class DevDocsTests(unittest.TestCase):
         self.assertIn("| Security review | **capable**; **critical** if the phase touches sign-in, permissions, "
                       "payments, crypto, secrets, health or personal data, or shared-data migrations, and in "
                       "pre-release full scans |", m)
-        self.assertIn("| Fix agent (gate) | **standard**; **capable** from round 3; **critical** from round 4 or "
-                      "after a capable fix failed on that finding |", m)
+        # v4.55.0: the tier follows the attempts on the same finding, not the round number (78 % of the fable
+        # tokens of a week went to fix agents in round 4 and later; a new simple finding in round 5 got fable).
+        self.assertIn("| Fix agent (gate) | by attempt at the same finding (`gate.md`): 1 **standard**, 2 "
+                      "**capable**, 3 **critical**; a round takes its highest |", m)
+        self.assertIn("`description` `Fix agent (attempt 4: Task <N>)`, rounds 4–5",
+                      " ".join(text("execution-waves.md").split()))
+        self.assertIn("**name a capable or critical tier's reason in `description`** (`Fix agent (attempt 2: F3)`, "
+                      "`Security review (critical: sign-in)`)", m)
         self.assertIn("| Spec checker with `Domain model:`; `/dev debug` with the cause unproven after a capable "
                       "pass | **critical** |", m)
         self.assertIn("Security review: critical", " ".join(text("commands.md").split()))

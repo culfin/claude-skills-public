@@ -60,7 +60,7 @@ copied verbatim from the spec. Report statuses (`DONE_WITH_CONCERNS`, `NEEDS_CON
 **Fix loop — at most 5 rounds per task.** Spec ❌ or a Critical/Important finding starts it.
 Rounds 1–3 resume the same implementer with the open findings verbatim. Fixers follow
 `receiving-code-review`: verify each finding, push back with reasons. Rounds 4–5 dispatch a fresh
-implementer one tier up (`models.md`) with brief, report and findings — **without** isolation, told
+implementer one tier up (`models.md`; `description` `Fix agent (attempt 4: Task <N>)`, rounds 4–5) with brief, report and findings — **without** isolation, told
 to work only inside the task's existing worktree (its absolute path), where the task branch and its
 commits are. After each round, a scoped re-review:
 `review-package <plan> <head the last review saw> <new head>` and `$SDD/re-review-prompt.md`, with the
