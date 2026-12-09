@@ -1,7 +1,7 @@
 # Lean flow
 
 Read only with `defaults.flow: lean` in the ROADMAP.md frontmatter (the standard, `roadmap-creation.md`). It adds
-to `SKILL.md`, `commands.md` and `next.md`; everything else runs as usual.
+to `SKILL.md`, `commands.md` and `next.md`; the rest runs as usual.
 
 `defaults.builder: codex|claude` builds a normal phase in 4c (missing or any other value → `claude`). Each phase's `@type:` and 4a decide first; sensitive wins over UI:
 
@@ -15,7 +15,7 @@ to `SKILL.md`, `commands.md` and `next.md`; everything else runs as usual.
 
 Whenever phases are planned — `/dev init`, `/dev add`, the bundled round over several phases —
 estimate each `[ ]` phase's diff (code and tests). Above ~500 changed lines, propose cutting it into
-phases of at most ~500 lines, each mergeable on its own:
+phases of at most ~500 lines, each mergeable alone:
 
 - **Vertical:** one user-visible capability, or one self-contained refactor, end to end — not
   "models", then "API", then "UI".
@@ -24,8 +24,7 @@ phases of at most ~500 lines, each mergeable on its own:
 - Only `[ ]` phases are cut; `[~]`, `[!]`, `[x]` and `[—]` stay as they are.
 
 One `AskUserQuestion`: the cut (Recommended), with the phase list and their size estimates, or keep
-it as one phase. The user's choice stands; record it on the phase's
-`  - Decisions:` line.
+it as one phase. The user's choice stands; record it on the phase's `  - Decisions:` line.
 
 ## Acceptance criteria
 
@@ -38,10 +37,9 @@ first phase; the others get `  - Decisions: see Phase N.1`. Example:
   - Decisions: mapping saved per file layout (2026-01-10)
   - Criteria:
     - Given an uploaded CSV with unknown headers, When the mapping step opens, Then each header has a target field dropdown
-    - Given a saved mapping for this layout, When the same layout is uploaded, Then the mapping is pre-filled
 ```
 
-- One observable outcome per criterion, with its input; no test code, no implementation detail.
+- One observable outcome per criterion, with its input; no test code or implementation detail.
 - A criterion an edge case or error path needs gets its own line (empty file, duplicate, no access).
 - `Criteria:` moves with its phase (`/dev reorder`) and is only written under `[ ]` phases.
 
@@ -59,8 +57,7 @@ for any phase (`gate.md`). The builder writes a test per criterion first, named 
 
 ## Builder: Codex
 
-When Codex builds (table above), it replaces the Claude implementer in 4c; this session keeps
-planning and the gate.
+When Codex builds (table above), it replaces the Claude implementer in 4c; this session keeps planning and the gate.
 
 1. Write the brief as for the implementer (`execution.md`: the small phase's
    `.superpowers/sdd/phase-…` file, or the plan) and add the command for the tests the change reaches (`gate.md`, "Local or CI"). The worktree must be clean

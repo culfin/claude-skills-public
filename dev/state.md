@@ -39,8 +39,8 @@ Next: Step B fix dispatch with the build error, then Step D again
 - **Domain model:** core-rule phases only (`SKILL.md` 4a): `Current:` how the code implements the rule today, with `file:line`; `Intended:` the rule after the phase in the owner's words, including what happens to existing and manually entered data; `Confirmed: <who>, <date>`; the spec quotes it, the Spec checker reads it.
 - **Acceptance criteria:** the draft of a small phase, the requirement the Spec checker and E2E read; the last line `Criteria complete.` marks it finished (`SKILL.md`, Resume logic).
 - **Quality Gate:** read by `check-evidence.py check` without a file argument.
-- **CI:** `- <sha>` per gate commit, never a status: that stays untracked in
-  `$(git rev-parse --git-common-dir)/dev-ci/<sha>` (`ci.md`).
+- **CI:** `- <sha>` per gate commit, never a status (untracked in
+  `$(git rev-parse --git-common-dir)/dev-ci/<sha>`, `ci.md`).
 - **Handoff:** written at pause and interruption, at most 8 lines — where it stopped, Next, Open,
   Traps. Approvals are only those recorded in the phase file or ROADMAP.md.
 - **Traps:** what a later phase must know (findings: the register, below). An older `## Minor (deferred)` stays valid, carried like `## Traps`.
@@ -61,7 +61,7 @@ Permanent, one path per record (Milestone End, Pre-Release Review read them):
 
 ## STATE.md — shared
 
-Only what every phase shares. The one status line a phase writes here is `Milestone End pending:`; a change its own requirement asks for is content, in the gate's diff and reviewed like code:
+Only what every phase shares. A phase writes only the status line `Milestone End pending:` here; a change its own requirement asks for is content, in the gate's diff and reviewed like code:
 
 ```markdown
 # <Project name> — Project State

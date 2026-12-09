@@ -1,6 +1,6 @@
 # Companion screens — style rules and building blocks for `/dev`
 
-The procedure ("Show screen") is in `companion.md`. This file covers what a screen looks like. Every
+Procedure ("Show screen"): `companion.md`; this file: what a screen looks like. Every
 building block is a **content fragment** (no `<html>`/`<head>`; `scripts/screen-page.py` wraps it in a page
 with the styles below). Write it with the `Write` tool, never via `cat`/heredoc.
 
@@ -12,8 +12,8 @@ with the styles below). Write it with the `Write` tool, never via `cat`/heredoc.
   current/recommended; surfaces `var(--bg-secondary)`, lines `var(--border)`.
 - **The recommended option** visibly carries "Recommended" and **the same label** as the option in
   `AskUserQuestion`.
-- **Real content** instead of placeholders wherever it changes the decision: real field names, real
-  values, real texts from the project.
+- **Real content** instead of placeholders wherever it changes the decision: real field names,
+  values, texts from the project.
 
 ### Building block: UI decision
 
@@ -54,8 +54,8 @@ For every UI option shown: the view when empty, loading, error, success.
 
 ### Building block: Responsive/Dark
 
-Only if the project supports mobile and/or dark mode. Dark is rendered in the mockup with its own
-colors — independent of the page's system theme.
+Only if the project supports mobile and/or dark mode. Dark uses the mockup's own
+colors, independent of the page theme.
 
 ```html
 <h2>Result header: desktop light, mobile dark</h2>
@@ -75,7 +75,6 @@ real screenshots, never two box diagrams.
 <div class="split">
   <div class="mockup"><div class="mockup-header">Before</div><div class="mockup-body">
     <div style="display:flex;justify-content:space-between;align-items:center"><strong>Result</strong><span>☰ Menu</span></div>
-    <div style="height:80px;background:var(--bg-tertiary);border-radius:6px;margin-top:8px"></div>
   </div></div>
   <div class="mockup"><div class="mockup-header" style="color:var(--accent)">After</div><div class="mockup-body">
     <div style="display:flex;justify-content:space-between;align-items:center"><strong>Result</strong><span style="padding:4px 10px;border-radius:6px;background:var(--accent);color:white">Export PDF</span></div>
@@ -87,17 +86,15 @@ real screenshots, never two box diagrams.
 ### Building block: Real screen
 
 Review or acceptance with real data: a screenshot of the running app with numbered markers on what is wrong or worth
-checking and a one-line caption per marker. No prose section below the image.
+checking and a one-line caption per marker. No prose below the image.
 
 ```html
-<h2>Result view with real data: two things to check</h2>
+<h2>Result view with real data: one thing to check</h2>
 <div style="position:relative;display:inline-block;max-width:100%">
   <img src="/files/result-view.png" alt="Result view" style="max-width:100%;border:1px solid var(--border);border-radius:6px">
   <span style="position:absolute;left:62%;top:18%;width:26px;height:26px;border-radius:50%;background:var(--error);color:white;text-align:center;line-height:26px;font-weight:600">1</span>
-  <span style="position:absolute;left:12%;top:71%;width:26px;height:26px;border-radius:50%;background:var(--warning);color:white;text-align:center;line-height:26px;font-weight:600">2</span>
 </div>
 <ol>
   <li style="color:var(--error)">Total shows 0.0399999 instead of 0.04</li>
-  <li style="color:var(--warning)">The table does not say why a day has 0 h</li>
 </ol>
 ```

@@ -1305,6 +1305,39 @@ class DevDocsTests(unittest.TestCase):
         # A guard test without its planted violation is fixed, never undone or allowed away.
         self.assertIn("undo it (`guard-…`: add the self-test or glob instead)", gate)
 
+    def test_shell_work_goes_to_a_cheap_runner_that_returns_a_verdict(self):
+        # v4.58.0: phase main sessions spent ~62% of their Opus tokens on shell work (suites, CI waits, merges, logs),
+        # each turn re-reading the large context. Mechanical steps go to a cheap subagent; the decisions stay.
+        r = " ".join(text("runner.md").split())
+        for needle in ("**Shell runner** (cheap, `models.md`)",
+                       "You keep what decides: gate verdicts, reading a failure to pick the fix, scope.",
+                       "never rerun to see whether it passes",
+                       "`VERDICT: pass|fail|blocked`", "`STATE: <id before → after>` (`python3 \"$DEV_DIR/scripts/check-evidence.py\" id`",
+                       "`CMD <n>: exit <code>;", "`FAILED:` test ids, at most 30", "`ERRORS:` per failing command its first error block per distinct failing file verbatim",
+                       "`file:line: message`", "`CMD <n>: not run`", "Bash `timeout` 600000", "never merges", "at most 40 lines", "`LOG: <abs log>`", "**Log triage** (standard)",
+                       "`MERGE: PR <n> <state>; commit <sha>; on origin/<main>: yes|no`", "`git merge-base --is-ancestor`",
+                       "act on the verdict, never rerun the same step to read why it failed", "Test command without counts, `pass` without `STATE`, or a `STATE` that is not your `check-evidence.py id` now: no evidence",
+                       "`Read` a window of `LOG`", "The fix dispatch gets `FAILED` and `ERRORS` verbatim"):
+            self.assertIn(needle, r)
+        self.assertIn("then `dispatch-footer.md`", r)
+        m = " ".join(text("models.md").split())
+        self.assertIn("| Shell runner (`runner.md`: given commands, a verdict back) | **cheap**; **Log triage** of a CI run or long log "
+                      "(it judges relevance): **standard** |", m)
+        g = " ".join(text("gate.md").split())
+        self.assertIn("**Each run is a Shell runner's** (`runner.md`)", g)
+        self.assertIn("a runner reads its log and exit code at the end, never you", g)
+        self.assertIn("its `FAILED` and `ERRORS` go into the fix dispatch", g)
+        self.assertIn("A Shell runner's verdict counts as read (`runner.md`)", g)
+        self.assertIn("a Log triage runner reads the failing run(s) (`runner.md`: you see its verdict, never the raw log)",
+                      " ".join(text("ci.md").split()))
+        self.assertIn("have a Shell runner (`runner.md`) run the merged task's tests after each merge",
+                      " ".join(text("execution-waves.md").split()))
+        lead = " ".join(text("openbot-lead.md").split())
+        self.assertIn("At its end a Shell runner, given the log and the exit code you got, verifies it (`runner.md`, \"Merge\"); act on its verdict, not on the raw log", lead)
+        self.assertIn("Exit **0** with `on origin/<main>: yes` → `openbot.close_task`", lead)
+        self.assertIn("`runner.md`", " ".join(text("SKILL.md").split()))
+        self.assertIn("the Shell runner too, even if it also says security or spec", " ".join(text("runtime.md").split()))
+
     def test_word_budget(self):
         # Keep /dev lean: hot path read on every phase (models.md included since v4), whole skill not above v2.
         def words(f):

@@ -18,8 +18,8 @@ its own item and fallback ("Next.js" below) — its bundled-docs index row is th
 **Next.js — where the knowledge comes from** (`nextjs` in `$TECH_STACKS`). Next.js 16.3+ ships
 version-matched docs in the package. A subagent reads
 `node_modules/next/dist/docs/index.md` of the `next` the project resolves (in a monorepo: the
-app's own) and from there only the pages that match the changed files or the planned routes; it
-returns findings or a ≤ 40-line digest, never the docs themselves. No bundled docs (older Next.js,
+app's own) and from there only the pages that match the changed files or planned routes; it
+returns findings or a ≤ 40-line digest, never the docs. No bundled docs (older Next.js,
 dependencies not installed) → fall back to an installed `next-best-practices` skill if there is
 one; neither → the item is ticked as `skipped: <reason>`.
 
@@ -29,12 +29,12 @@ one; neither → the item is ticked as `skipped: <reason>`.
 - **Motion — which source wins.** On a landing page (`@type: landing`, `/dev ui` kind `landing`) taste's motion rules (how much moves, the hero entrance, the moments it places; `design/INDEX.md`, note "4a landing") win over ux-ui-design's "one eye-catcher", vibepolish's "everything animated on scroll" and Emil's "should this animate at all?"; Emil's easing, duration, interruption, performance and reduced-motion rules still apply. App UI (`ui`, dashboards, settings): motion stays sparse per ux-ui-design and Emil; taste's motion never carries over
 
 **During Brainstorming (step 4a):**
-- If phase `@type:` is `ui` and `shadcn` is in `$TECH_STACKS` → invoke `/shadcn` for component discovery and usage examples before designing
+- If phase `@type:` is `ui` and `shadcn` is in `$TECH_STACKS` → invoke `/shadcn` for component discovery before designing
 - If phase `@type:` is `ui` → the matching "4a" rows of `design/INDEX.md`; variants per "show variants"; rate drafts with `design/density-critique.md`
 - If phase `@type:` is `landing` → the design pass reads taste per the note "4a landing" (`design/INDEX.md`); copy in drafts per the row "4a ui/landing: copy in drafts"
 - If the phase builds or changes UI, whatever its `@type:`, and `ux-ui-design` is among the available skills → invoke it before designing; 4c: `execution.md`, "UI tasks"
-- If phase `@type:` is `backend` and `postgres` is in `$TECH_STACKS` → invoke `pg:design-postgres-tables` for schema guidance when DB changes are planned
-- If phase involves new pages/routes and `nextjs` is in `$TECH_STACKS` → include Next.js context (RSC boundaries, file conventions, data patterns) from the source named under "Next.js" above
+- If phase `@type:` is `backend` and `postgres` is in `$TECH_STACKS` → invoke `pg:design-postgres-tables` when DB changes are planned
+- If phase involves new pages/routes and `nextjs` is in `$TECH_STACKS` → include Next.js context (RSC boundaries, file conventions, data patterns) from the "Next.js" source above
 
 **During Execution (step 4c):**
 - UI tasks in the plan → pass the `design/INDEX.md` rows marked `4c` whose trigger the task meets to the implementer with the task — only those, `subagent` rows as a ≤ 40-line digest; motion per "Motion — which source wins" above
@@ -43,7 +43,7 @@ one; neither → the item is ticked as `skipped: <reason>`.
 **During the Quality Gate — review wave (Step A, `5c`):** the triggers below; the Security matrix's
 ops and dependency row reads the tier script's reasons, not a path list here.
 
-**Tech-Stack Review** — auto-triggered based on which files the phase actually changed:
+**Tech-Stack Review** — triggered by the files the phase changed:
 
 | Changed files | Condition | Skill | Mode |
 |-------------------|-----------|-------|-------|
@@ -61,7 +61,7 @@ ops and dependency row reads the tier script's reasons, not a path list here.
 | Files matching a `stack/INDEX.md` row marked `5c` | that row's stack id in `$TECH_STACKS` | the row's file (checkout under `$DEV_STACK_DIR` or bundled docs) | Check the changed files against it; differences from project conventions are notices at most |
 | `**/*.svelte`, `src/lib/**` | `svelte` in `$TECH_STACKS` | `svelte:svelte-core-bestpractices` | Check runes state ($state/$derived/$effect), reactivity, event handling, Bits UI integration; if needed, Svelte MCP `svelte-autofixer` |
 
-**Security Review** — auto-triggered when changed files touch security-sensitive areas (phase types add more: `gate.md`, "Gate additions by type"):
+**Security Review** — triggered when changed files touch security-sensitive areas (phase types add more: `gate.md`, "Gate additions by type"):
 
 | Changed files | Trigger condition | Mode |
 |-------------------|------------------|-------|
@@ -78,11 +78,11 @@ ops and dependency row reads the tier script's reasons, not a path list here.
 - new endpoints that return collections.
 
 **Analyzers:** each analysis is a subagent with its file from `analyzers/` (dispatch: `gate.md`,
-"Analyzer dispatch"), for every stack, with short notes per language. Extra stack-specific
+"Analyzer dispatch"), for every stack. Extra stack-specific
 analyses go into `defaults.phase-types` in ROADMAP.md; `/dev` depends on none. Former skill names in those lists (`bug-prospector`, `security-audit`, `performance-check`, `review-changes`, `scan-similar-bugs`, `dead-code-scanner`, `ui-scan`) mean the matching analyzer.
 
 **Rules:**
-- Tech-Stack Reviews and Security Review are **read-only** — they flag, never fix.
-- Critical findings (wrong RSC boundary, missing DB index on an FK, unsafe threading, SQL injection, auth bypass) → the bundled fix (gate Step B), **before** the Similar-bugs scan (Step C).
+- Tech-Stack Reviews and Security Review are **read-only**: they flag, never fix.
+- Critical findings → the bundled fix (gate Step B), **before** the Similar-bugs scan (Step C).
 - Notices → note, continue.
 - A missing source (tech skill not installed, stack checkout under `$DEV_STACK_DIR`, bundled docs, design sources under `$DEV_DESIGN_DIR`) → warn; its item is `skipped: <reason>`, listed under "Skipped checks" (`gate.md`, Evidence rules). The analyzers themselves are always there.

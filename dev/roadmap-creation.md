@@ -9,21 +9,21 @@ If ROADMAP.md exists: `/dev init align` runs "Align" (below) without asking; `/d
 
 **1. Project goal** — free text via Other
 **2. Phase types** — multiSelect: UI, Landing (landing pages, marketing — bold design), Backend, Auth, Security, Refactor, Data, Migration, Docs + Other
-**3. Milestone count** — adaptive single-select based on project scope:
+**3. Milestone count** — single-select by project scope:
   - Small (1-3 phases): 1, 2 (Recommended), 3 + Other
   - Medium (4-6 phases): 3, 4 (Recommended), 5 + Other
   - Large (7+ phases): 4, 5, 6+ (Recommended) + Other
 **4. Per milestone** — name, `Goal:` in one sentence and `Done when:` (checkable; free text), at most ~6 phases (more → split into milestones, each its own goal; multiSelect from types), per-phase skills (multiSelect, optional). A phase with migrations is `migration`, never `data` or `backend`.
 **5. Triggers** — offer the installed skills (the Skill tool's list; `~/.claude/skills/`,
 `.claude/skills/`) per trigger point, multiSelect: milestone-start, milestone-end, pre-release, and
-pre-/post-phase per type. `/dev` does not search for or install new skills.
+pre-/post-phase per type. `/dev` installs no new skills.
 
 **Placement guidance:**
 - **Read-only analysis** (reports, audits, stack-specific reviews) → safe as automatic triggers
-- **Code-modifying** (refactoring tools, test generators) → better on-demand, not automatic
+- **Code-modifying** (refactoring tools, test generators) → on-demand, not automatic
 - **Project-type-dependent** (browser automation: web only, store screenshots: app stores only)
 
-**Recommended defaults** (mark as Recommended in AskUserQuestion):
+**Recommended defaults** (marked Recommended in AskUserQuestion):
 
 Not configured here: the gate's checks (`gate.md`) and the mandatory milestone-end and pre-release analyses (`commands.md`). List only additional, optional skills:
 
@@ -31,7 +31,7 @@ Not configured here: the gate's checks (`gate.md`) and the mandatory milestone-e
 - Post-phase UI (native): `writing-clearly-and-concisely`
 
 **Frontmatter — the standard for every project** (Codex builds normal phases and gives a second
-opinion, full gate; `defaults.gate: slim` only if the user asks for it, `gate-slim.md`):
+opinion, full gate; `defaults.gate: slim` only on the user's request, `gate-slim.md`):
 
 ```yaml
 ---
@@ -62,7 +62,7 @@ Commit ROADMAP.md, STATE.md and `.dev/.gitkeep` together.
 
 ## Align — `/dev init align`
 
-Brings an existing project to the standard above, as its own branch and PR; no phase work in it.
+Brings an existing project to the standard above, as its own branch and PR; no phase work.
 
 1. Run `python3 "$DEV_DIR/scripts/state-check.py" align --dry-run`, then without `--dry-run`. It sets
    the standard keys, removes `gate:`, moves the old layout over (top-level `phase-types:`/`skills:`

@@ -7,7 +7,7 @@
 1. **Read STATE.md** — show Blockers & Risks (if any) at the top, then `Register: P1 <n> open`
    (`quality-register.py list --priority P1 --count`) and the keys `list --group key` marks `[cause rule]`,
    then `## Position` and `## Handoff` of the phase file of a phase this branch claims (`state.md`).
-2. **Show full roadmap** — in the chat only: blockers first, then per milestone `### Milestone 2: UI Shell (1/3)` and a table `# | Phase | Type | Status
+2. **Show full roadmap** — chat only: blockers first, then per milestone `### Milestone 2: UI Shell (1/3)` and a table `# | Phase | Type | Status
    | Spec | Plan` (status done/next/pending/claimed by <branch>), then requirements.
 3. **OpenBot mode:** `openbot-lead.md` (register, worktree "Overview and clean-up").
 
@@ -23,7 +23,7 @@ All phases `[x]` or `[—]`; it starts on its own after the last phase (`SKILL.m
    milestone, status and repair per `ci.md`: wait until none is
    `pending`; `red`/`timeout` → repair it first, whoever's phase it was; `none` stays, as `- CI: none` there.
 1. **Run `defaults.skills.milestone-end`** as parallel agents (if configured).
-2. **Mandatory Parallel Block** — dispatch as parallel Agent subagents, each per `gate.md`, "Analyzer dispatch" (**model explicit: capable tier for full scans**, see `models.md`), wait for all to complete:
+2. **Mandatory Parallel Block** — parallel Agent subagents, each per `gate.md`, "Analyzer dispatch" (**model explicit: capable tier for full scans**, see `models.md`), wait for all to complete:
    - **Bug hunt** (full mode) — the whole milestone scope, all 7 lenses.
    - **Performance review** (full mode) — the milestone's changes.
    - **Security review** (full mode) — the whole milestone scope (cross-cutting risks).
@@ -54,14 +54,14 @@ All phases `[x]` or `[—]`; it starts on its own after the last phase (`SKILL.m
    progress) and the next action, with today's date.
 2. **Commit and push:** commit the phase file as `roadmap: pause Phase N` and push the branch if it
    has a remote.
-3. Show confirmation: "Session saved. Next time, run `/dev` to resume." — plus every path
+3. Show "Session saved. Next time, run `/dev` to resume." plus every path
    `git status --porcelain` lists, as uncommitted (lost with the worktree).
 
 ---
 
 ## Phase Interruption
 
-**Triggered by:** User says "drop it", "do something else", "stop", "cancel" or similar during an active `[~]` or `[!]` phase.
+**Triggered by:** "drop it", "do something else", "stop", "cancel" or similar during an active `[~]` or `[!]` phase.
 
 1. **Stop current work immediately,** including background implementers (TaskStop or the host's stop); record each as `interrupted` in the ledger (`execution.md`).
 2. **AskUserQuestion** (single-select):
@@ -77,7 +77,7 @@ All phases `[x]` or `[—]`; it starts on its own after the last phase (`SKILL.m
 
 **Triggered by:** `/dev debug [<description>]`; "fix crash", "why is this broken", "find bug". Red runs inside the gate: `gate.md` (Step B, Step D), not this flow.
 An obvious fix (typo, missing import or dependency, outdated test expectation — under 2 minutes) is
-just made. Otherwise read and follow `debugger.md`, then back to the `[~]` phase.
+made. Otherwise read and follow `debugger.md`, then back to the `[~]` phase.
 
 ---
 
@@ -89,7 +89,7 @@ just made. Otherwise read and follow `debugger.md`, then back to the `[~]` phase
 2. Update ROADMAP.md: `[—]` + `<!-- skipped: <reason> -->`
 3. A phase file of the skipped phase on this branch: delete it.
 4. Commit.
-5. **Show the updated roadmap in the chat**, with the skipped phase marked `[—]` and the reason.
+5. **Show the updated roadmap in the chat**, the skipped phase marked `[—]` with its reason.
 6. Return to Session Start.
 
 ---
@@ -106,7 +106,7 @@ A phase that would fix register entries follows "Quality and cause phases" (belo
 
 With `defaults.flow: lean` in the frontmatter: before the edit, apply `lean.md` "Cut" and "Acceptance criteria".
 
-After the commit: show the updated roadmap in the chat, the new phase/milestone marked "new".
+After the commit: show the roadmap in the chat, the new phase/milestone marked "new".
 
 Warn if adding to a completed milestone.
 
@@ -128,7 +128,7 @@ Register work is planned only as these two phases, never one phase per entry or 
   the old code, green now; every entry of the key closed. `[ ]` phases that only patch that key: offer to
   fold them in (`/dev skip`).
 - **Criteria** (4a): one per entry of `quality-register.py list --planned <N>` — the register is the source,
-  not the `Decisions:` line or a brief (an entry planned later is in it, not there).
+  not the `Decisions:` line or a brief.
 - **Closing** (`SKILL.md` 7.3): each entry of `list --planned <N>` fixed → `fixed: <sha>`; one left `open`, its reason under `## Traps`.
 
 ---
@@ -139,7 +139,7 @@ Register work is planned only as these two phases, never one phase per entry or 
 
 Only `[ ]` phases can move, each with its indented `  - Decisions:` line (and `  - Criteria:` block, `defaults.flow: lean`). `[x]`, `[!]`, `[~]`, `[—]` stay. If <2 movable: "Nothing to reorder." AskUserQuestion: which phase → which position → Edit → commit.
 
-After the commit: show the updated roadmap in the chat, the moved phase marked "moved".
+After the commit: show the roadmap in the chat, the moved phase marked "moved".
 
 ---
 
@@ -147,7 +147,7 @@ After the commit: show the updated roadmap in the chat, the moved phase marked "
 
 **Triggered by:** `/dev review`
 
-**Precondition:** wait for and repair the release's CI SHAs (the SHAs in the gate files of all milestones since the last release tag) as in Milestone End step 0, then continue.
+**Precondition:** wait for and repair the CI SHAs in the gate files of all milestones since the last release tag, as in Milestone End step 0.
 
 1. **Mandatory Parallel Block** — as Milestone End step 2 (Bug hunt, Performance review, Security review; full mode, capable tier; Security review: critical), but each over the **entire codebase**. Security review must be green before release.
 2. **Mandatory: Dead-code scan** (`analyzers/dead-code.md`, full mode, entire codebase). Fix findings, then re-run typecheck + lint (`gate.md`, "Project Commands per Stack").
@@ -155,7 +155,7 @@ After the commit: show the updated roadmap in the chat, the moved phase marked "
    - **Web:** run `vibepolish` in launch-audit mode (findings only, no fixes) over the whole app (motion and fonts on marketing pages: `tech-stack-triggers.md`, "Motion — which source wins", and `analyzers/design-detector.md` step 3); then the design pass (`design/INDEX.md`) over the whole app — uncertain findings (triage: `design/INDEX.md`) only after the user approves them.
    - **Native (Apple/Android):** read the `## Checklist` section of the matching platform file (`design/platform-apple.md` or `design/platform-android.md`) and review the app against it.
    - Missing source (vibepolish not installed, a design source missing under `$DEV_DESIGN_DIR`) → report `skipped: <reason>`, never a silent pass.
-4. **Read Gate summaries** from `docs/gates/` and `docs/roadmap-archive/` (old projects: also STATE.md) and show a consolidated picture: findings and fixes across all phases, recurring patterns. None → note "No gate history available — this is the first release".
+4. **Read Gate summaries** from `docs/gates/` and `docs/roadmap-archive/` (old projects: also STATE.md) and show findings and fixes across all phases, recurring patterns. None → note "No gate history available — this is the first release".
 5. Read `defaults.skills.pre-release`. Run each configured skill **sequentially** (each may change code):
    - Dispatch Agent subagent → wait → show summary → AskUserQuestion: Continue (Recommended) or Pause
 6. Final summary after all skills, with the rollback plan for the proposed deploy.
