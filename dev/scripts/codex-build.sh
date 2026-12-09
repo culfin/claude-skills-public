@@ -5,7 +5,7 @@
 #   codex-build.sh --brief <file> --head <sha> --out <file> [--timeout-min 60] [--keep-partial]
 #                  [--roadmap <path> | --task --allow <glob>...]
 #
-# --task: no ROADMAP opt-in; every changed path must match an --allow glob (fnmatch, `*` crosses
+# --task: no ROADMAP check; every changed path must match an --allow glob (fnmatch, `*` crosses
 # `/`) and none may look sensitive (auth, sessions, secrets, credentials, crypto, permissions,
 # migrations, seeds, SQL, payments, `.env*`) or change hooks or package.json scripts
 # (codex-build-util.py scope); else exit 3 and the reset below. No change is fine (a report-only
@@ -34,11 +34,16 @@
 #          (the quota marker and the refs report still happen).
 # Exit 2 = usage error: bad arguments, not a git worktree, worktree dirty or not at --head,
 #          --out inside the worktree, a --roadmap path that is absolute, has `..` or leaves the worktree,
-#          or the roadmap's frontmatter without `defaults.builder: codex`.
+#          a roadmap not tracked at --head, or one whose frontmatter sets `defaults.builder` to another
+#          value than codex (the project chose its builder).
 #
 # Guards:
-# - Only where the project opted in: `defaults.builder: codex` in the phase's ROADMAP.md
-#   (--roadmap) frontmatter. Codex write rights exist only in a pilot project; elsewhere Codex only reviews.
+# - Builder: Codex is the default (owner, 09.12.2026); `defaults.builder: claude` (or any value but
+#   codex) in the phase's ROADMAP.md (--roadmap) frontmatter at --head keeps Codex out.
+# - Sol quota: `codex-quota.py quota --for build` must say free or burn (under 70% of the week, or
+#   the last 24 h before the reset); tight, exhausted or unknown = exit 3 `sol quota <status> ...`
+#   before Codex starts. Every Codex run is logged (`codex-quota.py record`); Codex runs without
+#   `--ephemeral`, so its session log holds the next quota reading.
 # - Codex runs under a permission profile, never `--sandbox` (that switches to the legacy sandbox,
 #   which reads the whole disk, and drops the profile): deny first `:slash_tmp`, the main checkout's
 #   working tree (when the worktree is a linked one) and credential folders in $HOME; write the
@@ -135,7 +140,7 @@ case "/$roadmap/" in */.git/*) usage "--roadmap must not be under .git" ;; esac
 roadmap_file=$(real "$top/$roadmap")
 [[ "$roadmap_file" == "$top"/* ]] || usage "--roadmap leaves the worktree"
 # The opt-in is read from the committed content at --head, never from the working tree.
-roadmap_text=$(git -C "$top" show "$commit:$roadmap" 2>/dev/null) || usage "$roadmap is not tracked at --head, so it cannot set defaults.builder: codex"
+roadmap_text=$(git -C "$top" show "$commit:$roadmap" 2>/dev/null) || usage "$roadmap is not tracked at --head, so its defaults.builder cannot be read"
 printf '%s\n' "$roadmap_text" | python3 -c '
 import re, sys
 text = sys.stdin.read()
@@ -144,10 +149,10 @@ block, inside = m.group(1) if m else "", False
 for line in block.splitlines():
     if re.match(r"\S", line):
         inside = line.split("#")[0].strip() == "defaults:"
-    elif inside and re.fullmatch(r"\s+builder:\s*codex\s*(#.*)?", line):
-        sys.exit(0)
-sys.exit(1)
-' || usage "$roadmap frontmatter lacks defaults.builder: codex"
+    elif inside and re.match(r"\s+builder:", line):
+        sys.exit(0 if re.fullmatch(r"\s+builder:\s*codex\s*(#.*)?", line) else 1)
+sys.exit(0)
+' || usage "$roadmap frontmatter sets defaults.builder to another builder than codex"
 fi
 rm -f "$out"
 cd "$top" || usage
@@ -182,7 +187,7 @@ marker="$base/dev-codex-$(printf %s "$top" | git hash-object --stdin | cut -c1-1
 home=$(cd "$HOME" 2>/dev/null && pwd -P) || home=$HOME
 creds=(); for d in .ssh .aws .config .codex .gnupg .docker .kube Library/Keychains; do creds+=("$home/$d"); done
 
-work= secret= pid= rc= timed_out= answer= git_unsafe= killed= refs_own= refs_other= analyzed= nfiles=0
+ran= minutes=0 work= secret= pid= rc= timed_out= answer= git_unsafe= killed= refs_own= refs_other= analyzed= nfiles=0
 cleanup() {
     if [[ -n "$pid" ]] && kill -0 "$pid" 2>/dev/null; then
         kill -TERM -- "-$pid" 2>/dev/null; sleep 1; kill -KILL -- "-$pid" 2>/dev/null
@@ -230,8 +235,13 @@ fallback() {
         echo "summary:"; [[ -n "$answer" && -s "$answer" ]] && cat "$answer"
     } >"$out"
     python3 "$here/codex-failures.py" record --repo "$common" --kind "$kind" --reason "$1" >/dev/null 2>&1
+    [[ -n "$ran" ]] && logrun fallback
     echo "fallback: $1"
     exit 3
+}
+logrun() {          # one line per Codex run in the quota helper's usage log; never fails the caller
+    python3 "$here/codex-quota.py" record --repo "$common" --kind "$kind" --minutes "$minutes" \
+        --exit "${crc:-}" --result "$1" >/dev/null 2>&1 || true
 }
 
 if [[ -e "$marker" ]]; then
@@ -239,6 +249,7 @@ if [[ -e "$marker" ]]; then
     rm -f "$marker"
 fi
 [[ -e "$top/.codex" ]] && fallback "project .codex config in the worktree"
+sol=$(python3 "$here/codex-quota.py" quota --for build --no-log 2>&1) || fallback "sol quota ${sol:-unknown}"
 bin="${DEV_CODEX_BIN:-codex}"
 command -v "$bin" >/dev/null 2>&1 || fallback "codex not found ($bin)"
 mc=$(python3 "$here/codex-config.py" --kind "$kind" --bin "$bin"); mrc=$?
@@ -301,7 +312,7 @@ run_codex() {
         xdb=", xcrun_db=$(q "$tmp/xcrun_db")"
     fi
     set -m      # own process group, so the watchdog and the trap reach every Codex child
-    ( cd "$dir" && exec "$bin" exec --ephemeral --ignore-user-config --ignore-rules --skip-git-repo-check \
+    ( cd "$dir" && exec "$bin" exec --ignore-user-config --ignore-rules --skip-git-repo-check \
         --color never -C "$dir" \
         -c 'default_permissions="dev-build"' -c "permissions.dev-build.filesystem=$fs" \
         -c 'permissions.dev-build.network.enabled=false' -c 'approval_policy="never"' \
@@ -420,6 +431,7 @@ with anything left undone or failing (or \`none\`)."
 
 profile "$top" "$scratch" "$main" "$gitdir" "$common" "$top/.git" ${envtargets[@]+"${envtargets[@]}"}
 run_codex "$top" "$scratch" "$work/codex.log" "$answer" "$text"
+ran=1 minutes=$(awk -v s="$SECONDS" 'BEGIN { printf "%.1f", s / 60 }') crc=$rc
 tokens=$(awk 'f { print; exit } /^tokens used$/ { f = 1 }' "$work/codex.log" 2>/dev/null)
 [[ -n "$tokens" ]] && echo "tokens used: $tokens" >&2
 
@@ -476,4 +488,5 @@ fi
     cat "$work/report"
     echo "summary:"; [[ -s "$answer" ]] && cat "$answer"
 } >"$out"
+logrun done
 exit 0

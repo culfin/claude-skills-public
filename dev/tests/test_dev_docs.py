@@ -844,7 +844,8 @@ class DevDocsTests(unittest.TestCase):
         # never called Codex. Codex adds to the Claude items, never replaces them; works outside Orca.
         gate = " ".join(text("gate.md").split())
         codex = gate.split("**Codex** —", 1)[1].split("**Spec checker**", 1)[0]
-        for needle in ("`defaults.second-opinion: codex`", "on every host",
+        # Owner 2026-12-09: the second opinion is the default; only another value in the project turns it off.
+        for needle in ("by default (ROADMAP frontmatter `defaults.second-opinion: codex` or unset)", "on every host",
                        "Diff review or Fix review",
                        "(role `diff`, `fix`; Similar-bugs scan gets none)", "run in the background",
                        'bash "$DEV_DIR/scripts/codex-review.sh" --role <role> --prompt <file> --input <file> '
@@ -981,16 +982,19 @@ class DevDocsTests(unittest.TestCase):
         self.assertIn("4a; 4c; step 7", router)
         lean = " ".join(text("lean.md").split())
         sec = lean.split("## Builder: Codex", 1)[1]
-        for s in ('bash "$DEV_DIR/scripts/codex-build.sh" --brief <file> --head <HEAD sha> --out <file>',
+        # Owner 2026-12-09: 4c runs the build chain (Codex, else Kimi); its exit 3 ends in `route: claude`.
+        for s in ('python3 "$DEV_DIR/scripts/build-chain.py" run --brief <file> --head <HEAD sha> --out <file>',
                   "Run in the background (its end wakes you)", "**Exit 0:**", "uncommitted", "`Builder: codex`",
-                  "**Exit 3** (`fallback: <reason>`) → the usual 4c with the Claude implementer on the same worktree",
-                  "`--keep-partial`", "the `--out` file", "**Exit 2:**", "no push", "`ignored-new:`",
+                  "**Exit 3** (`route: claude (<reasons>)`) → the usual 4c with the Claude implementer on the same "
+                  "worktree", "`--keep-partial`", "the `--out` file",
+                  "**Exit 2**, or a reason naming a dirty worktree, wrong `--head` or `--roadmap`: fix the call", "no push", "`ignored-new:`",
                   "only if Codex's diff is the bulk of the phase",
                   "the Claude implementer wrote a task or more than a few lines → no line",
                   "`ignored-changed:` before running the tests", "`hooks-changed:` before committing",
                   "Start no other processes in the worktree while it runs",
                   "nobody builds in that worktree until you have inspected it and those processes are gone"):
             self.assertIn(s, sec)
+        self.assertIn("(missing → `codex`, any other value → `claude`)", lean)
         gate = " ".join(text("gate.md").split())
         self.assertIn("Phase file `Builder: codex` → no `codex diff` item.", gate)
         self.assertTrue(os.access(DEV / "scripts" / "codex-build.sh", os.X_OK))
@@ -1373,28 +1377,30 @@ class DevDocsTests(unittest.TestCase):
                        "`{\"phase_reserve\": {\"<repo name>\": 1}}`", "`port check --holder <name>`"):
             self.assertIn(needle, setup)
 
-    def test_kimi_takes_implementer_and_fix_work_at_a_claude_limit_or_with_free_quota(self):
-        # Owner 2026-12-09: Kimi K3.1 Pro through OpenCode Go (flat rate, unused quota is wasted) takes the Implementer
-        # and the Fix agent at a Claude usage limit, or when `quota` says free and the task is off the critical path;
-        # Hy4 only after Kimi's Go limit; reviews, gate verdicts and the Security review never go there.
+    def test_build_chain_codex_then_kimi_then_claude(self):
+        # Owner 2026-12-09 (first): Kimi K3.1 Pro through OpenCode Go (flat rate, unused quota is wasted) takes the
+        # Implementer and the Fix agent; Hy4 only after Kimi's Go limit; reviews, gate verdicts and the Security
+        # review never go there. Owner 09.12.2026 (second): non-sensitive Implementer and Fix agent tasks go Codex
+        # (Sol quota permitting) -> Kimi -> Claude; a task the owner waits for skips only Kimi; `builder: claude` wins.
         m = " ".join(text("models.md").split())
         r = " ".join(text("runtime.md").split())
-        self.assertIn("| Kimi (OpenCode Go) | Implementer, Fix agent only, at a Claude usage limit or with `quota` "
-                      "free off the critical path: `runtime.md` |", m)
-        self.assertIn("## Kimi (OpenCode Go)", r)
+        self.assertIn("| Build chain: Codex, Kimi (OpenCode Go) | Implementer, Fix agent attempt 1, not sensitive: "
+                      "first `scripts/build-chain.py`, `runtime.md` |", m)
+        self.assertIn("## Build chain: Codex, Kimi, Claude", r)
         self.assertIn("**Only the Implementer and the Fix agent**", r)
         self.assertIn("reviews, gate verdicts, the Security review, Spec checks, debug, decisions and the Shell "
                       "runner never do", r)
         self.assertIn("a 429, overload or timeout is not one", r)
         self.assertIn("Kimi, then Hy4 (the script's default), only when Kimi reports its Go limit", r)
-        self.assertIn('python3 "$DEV_DIR/scripts/opencode-task.py" quota` prints `free`', r)
+        self.assertIn("`opencode-task.py quota` prints `free`", r)
         self.assertIn("(`tight`, `exhausted`, `unknown`: no)", r)
-        self.assertIn("off the critical path", r)
-        self.assertIn("a task the owner waits for stays on Claude", r)
+        self.assertIn("under 70% of the week, reviews under 85%, or its last 24 h", r)
+        self.assertIn("`--owner-waits` for a task the owner waits for: Kimi is ~6× slower, so it is skipped", r)
+        self.assertIn("A project's `defaults.builder: claude`: neither, but Kimi at a Claude limit", r)
+        self.assertIn("non-sensitive task", r)
         self.assertIn("Exit 3 or any other exit: Claude does the task", r)
-        self.assertIn("Add `--models kimi`: Hy4 builds extras", r)
-        self.assertIn('python3 "$DEV_DIR/scripts/opencode-task.py" run --brief <file> --head <sha> --out <file>', r)
-        self.assertIn('adds "no extras beyond the request" and "state your assumptions"', r)
+        self.assertIn('python3 "$DEV_DIR/scripts/build-chain.py" run --brief <file> --head <sha> --out <file>', r)
+        self.assertIn('add "no extras beyond the request" and "state your assumptions"', r)
         self.assertIn("counts against the task caps like any task", r)
         self.assertIn("never merged unreviewed", r)
         self.assertIn("The model hook does not apply (no `Agent` call)", r)

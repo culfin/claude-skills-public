@@ -151,7 +151,7 @@ do-not-propose-again ADRs, the threat model; verbatim or by path — a finding a
 finding without file:line, quoted line and failing input is an open question, not a finding. Spec
 checker and Second opinion too.
 
-**Codex** — with ROADMAP frontmatter `defaults.second-opinion: codex`, on every host, each run
+**Codex** — by default (ROADMAP frontmatter `defaults.second-opinion: codex` or unset), on every host, each run
 of Diff review or Fix review (not a test-patches-only one) gets its Second opinion item (role `diff`, `fix`; Similar-bugs scan gets
 none), run in the background:
 `bash "$DEV_DIR/scripts/codex-review.sh" --role <role> --prompt <file> --input <file> --head <HEAD sha> --out <file>`.

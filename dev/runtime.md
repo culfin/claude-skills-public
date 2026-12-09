@@ -29,13 +29,13 @@ Workflow and gate are the same on every host; this file maps the skill's words t
   settings — not on Codex or in OpenBot (not registered there); `check-evidence.py` and the merge helper guard the gate.
 - **No slash commands** on the host: the user asks by name ("use dev: check").
 
-## Kimi (OpenCode Go)
+## Build chain: Codex, Kimi, Claude
 
-A flat-rate quota: unused quota is wasted (owner 2026-12-09). **Only the Implementer and the Fix agent** may use Kimi K3.1 Pro, any task size; reviews, gate verdicts, the Security review, Spec checks, debug, decisions and the Shell runner never do (Claude, or wait; Codex where `gate.md` says). Use it when
-- **Claude is at its usage limit**: an `Agent` call fails with the usage limit reached (a 429, overload or timeout is not one: retry as before). Kimi, then Hy4 (the script's default), only when Kimi reports its Go limit.
-- **or** `python3 "$DEV_DIR/scripts/opencode-task.py" quota` prints `free` (`tight`, `exhausted`, `unknown`: no) **and** the task is off the critical path: nobody waits for it (a parallel-wave or background task that does not hold up the wave, a routine or night run, a queued phase). Kimi is ~6× slower: a task the owner waits for stays on Claude. Add `--models kimi`: Hy4 builds extras.
+Sol (Codex) and OpenCode Go are flat-rate: unused quota is wasted. **Only the Implementer and the Fix agent** (attempt 1) of a non-sensitive task (not `@type:` `auth`, `security`, `migration`, `data`, SQL, server, deploy files, secrets) use it; reviews, gate verdicts, the Security review, Spec checks, debug, decisions and the Shell runner never do (Codex reviews: `gate.md`).
 
-In the task's worktree (clean, at `--head`), in the background: `python3 "$DEV_DIR/scripts/opencode-task.py" run --brief <file> --head <sha> --out <file>`. The script adds "no extras beyond the request" and "state your assumptions", and sends slow test runs through the load brake. A Kimi task counts against the task caps like any task. Exit 0: changes uncommitted; its `Assumptions:` and `review-attention:` go to the normal review and gate, never merged unreviewed. Exit 3 or any other exit: Claude does the task (at its limit: wait). `usage` reports use per day against the Go windows. Setup, detection, logs: the script's header. The model hook does not apply (no `Agent` call).
+In the task's worktree (clean, at `--head`), in the background: `python3 "$DEV_DIR/scripts/build-chain.py" run --brief <file> --head <sha> --out <file>` (monorepo: `--roadmap <path>`). Codex builds while its Sol quota allows (`codex-quota.py`: under 70% of the week, reviews under 85%, or its last 24 h); else, or failed, Kimi, sandboxed, if `opencode-task.py quota` prints `free` (`tight`, `exhausted`, `unknown`: no). `--owner-waits` for a task the owner waits for: Kimi is ~6× slower, so it is skipped. `--claude-limit` after an `Agent` call failed with the usage limit reached (a 429, overload or timeout is not one: retry as before): Kimi builds anyway; Kimi, then Hy4 (the script's default), only when Kimi reports its Go limit. A project's `defaults.builder: claude`: neither, but Kimi at a Claude limit.
+
+The workers add "no extras beyond the request" and "state your assumptions", and send slow test runs through the load brake. A chain task counts against the task caps like any task. Exit 0 (`route: codex` or `kimi`): changes uncommitted; `open:`, `Assumptions:`, `review-attention:` go to the normal review and gate, never merged unreviewed. Exit 3 or any other exit: Claude does the task at its tier (at its limit: wait). Use per day, setup, logs: the scripts' `--help`. The model hook does not apply (no `Agent` call).
 
 ## OpenBot
 

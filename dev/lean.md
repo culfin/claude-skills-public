@@ -2,7 +2,7 @@
 
 Read only with `defaults.flow: lean` in the ROADMAP.md frontmatter (the standard, `roadmap-creation.md`).
 
-`defaults.builder: codex|claude` builds a normal phase in 4c (missing or any other value → `claude`). Each phase's `@type:` and 4a decide first; sensitive wins over UI:
+`defaults.builder: codex|claude` builds a normal phase in 4c (missing → `codex`, any other value → `claude`). Each phase's `@type:` and 4a decide first; sensitive wins over UI:
 
 | Phase | Builds in 4c | Adds |
 |---|---|---|
@@ -56,31 +56,30 @@ for any phase (`gate.md`). The builder writes a test per criterion first, named 
 
 ## Builder: Codex
 
-When Codex builds (table above), it replaces the Claude implementer in 4c; this session keeps planning and the gate.
+When Codex builds (table above), it, else Kimi (`runtime.md`), replaces the Claude implementer in 4c; this session keeps planning and the gate.
 
 1. Write the brief as for the implementer (`execution.md`: the small phase's
    `.superpowers/sdd/phase-…` file, or the plan) and add the command for the tests the change reaches (`gate.md`, "Local or CI"). The worktree must be clean
    at the phase HEAD.
 2. Run in the background (its end wakes you), `--out` under `$TMPDIR`:
-   `bash "$DEV_DIR/scripts/codex-build.sh" --brief <file> --head <HEAD sha> --out <file> --roadmap <path>`
+   `python3 "$DEV_DIR/scripts/build-chain.py" run --brief <file> --head <HEAD sha> --out <file> --roadmap <path>`
    `--roadmap`: the phase's `<prefix>ROADMAP.md` relative to the worktree root (monorepo:
    `apps/web/ROADMAP.md`); omitted = `ROADMAP.md` at the root.
    Start no other processes in the worktree while it runs: its sweep kills them.
-3. **Exit 0:** Codex's changes are uncommitted in the worktree; `--out` holds `files:`,
+3. **Exit 0:** the changes are uncommitted in the worktree; `--out` holds `files:` (Kimi: and `review-attention:`),
    `ignored-new:`, `ignored-changed:`, `hooks-changed:` and its summary with `open:`. Read the diff and
    `ignored-new:`/`ignored-changed:` before running the tests. Open
    items or red tests → the Claude implementer finishes them in the same worktree. Inspect
    `hooks-changed:` before committing; commit the phase's paths explicitly. Add `Builder: codex` under `Phase base:` in the phase file only if
    Codex's diff is the bulk of the phase; the Claude implementer wrote a task or more than a few
    lines → no line, so `codex diff` still runs. Then the gate.
-4. **Exit 3** (`fallback: <reason>`) → the usual 4c with the Claude implementer on the same worktree.
-   The script has reset it to `--head` and undone any Codex commit. With `--keep-partial` Codex's
+4. **Exit 3** (`route: claude (<reasons>)`) → the usual 4c with the Claude implementer on the same worktree.
+   The scripts have reset it to `--head` and undone any Codex commit. With `--keep-partial` Codex's
    partial changes stay uncommitted: then hand the implementer the `--out` file, which lists them.
    No `Builder:` line. `partial: not touched` (changed `.git` or git config, `codex left processes
    running`, or a failed analysis, e.g. an unreadable directory): nobody builds in that worktree until you have inspected it and those processes are
    gone (`ps`, `lsof +D <worktree>`).
-5. **Exit 2:** fix the call (dirty worktree, wrong `--head`); missing `defaults.builder: codex` in that
-   roadmap or a `--roadmap` outside the worktree → the Claude implementer (fix the path first).
+5. **Exit 2**, or a reason naming a dirty worktree, wrong `--head` or `--roadmap`: fix the call.
 
 The script runs Codex under a permission profile: writes only in the worktree, no network, no push;
 `.env` files stay the worktree's symlinks, never copied or printed.

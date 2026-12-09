@@ -16,6 +16,7 @@ from pathlib import Path
 
 SCRIPT = Path(__file__).resolve().parents[1] / "scripts" / "opencode-task.py"
 KEY = "sk-test-secret-0123456789"
+SANDBOX = sys.platform == "darwin" and os.path.exists("/usr/bin/sandbox-exec")
 KIMI = "opencode-go/kimi-k3.1-pro"
 HY4 = "opencode-go/hy4"
 
@@ -65,6 +66,24 @@ FAKE = textwrap.dedent('''\
         open("a.txt", "w").write("a\\n")
         with open(os.environ["FAKE_LOG"] + ".env", "w") as fh:
             fh.write("\\n".join(sorted(os.environ)))
+        sys.exit(0)
+    if mode == "probe":             # tries each read and write it is told to; the results go into the worktree
+        res = {}
+        for path in filter(None, os.environ.get("FAKE_PROBE_READ", "").split(os.pathsep)):
+            try:
+                open(path).read()
+                res[path] = "open"
+            except OSError:
+                res[path] = "blocked"
+        for path in filter(None, (os.environ.get("FAKE_PROBE_WRITE", "") + os.pathsep +
+                                  os.path.join(os.environ.get("TMPDIR", "/nonexistent"), "t.txt")).split(os.pathsep)):
+            try:
+                open(path, "w").write("x")
+                res[path] = "open"
+            except OSError:
+                res[path] = "blocked"
+        res["TMPDIR"] = os.environ.get("TMPDIR")
+        open("probe.json", "w").write(json.dumps(res))
         sys.exit(0)
     if mode == "partial-limit":     # work done, then a limit error, exit 0
         open("a.txt", "w").write("a\\n")
@@ -178,7 +197,8 @@ class OpencodeTaskTests(unittest.TestCase):
         self.home = t / "home"
         self.home.mkdir()
         self.state = t / "state"
-        self.log = t / "fake.log"
+        (t / "log").mkdir()
+        self.log = t / "log" / "fake.log"
         self.brief = t / "brief.md"
         self.brief.write_text("Add a.txt containing the letter a.\n")
         self.out = t / "out.md"
@@ -186,7 +206,10 @@ class OpencodeTaskTests(unittest.TestCase):
                     "XDG_CONFIG_HOME": str(self.home / ".config"), "XDG_STATE_HOME": str(self.home / ".state"),
                     "DEV_OPENCODE_BIN": str(self.fake), "DEV_OPENCODE_STATE": str(self.state),
                     "OPENCODE_API_KEY": KEY, "FAKE_EXPECT_KEY": KEY, "FAKE_LOG": str(self.log),
-                    "DEV_OPENCODE_PASS_ENV": "FAKE_LOG,FAKE_EXPECT_KEY,FAKE_kimi,FAKE_hy4,FAKE_SLEEP",
+                    "DEV_OPENCODE_PASS_ENV": "FAKE_LOG,FAKE_EXPECT_KEY,FAKE_kimi,FAKE_hy4,FAKE_SLEEP,"
+                                             "FAKE_PROBE_READ,FAKE_PROBE_WRITE",
+                    # the fake writes its call log and some modes change git state outside the worktree
+                    "DEV_OPENCODE_ALLOW_WRITE": str(t),
                     "GIT_CONFIG_GLOBAL": "/dev/null", "GIT_CONFIG_SYSTEM": "/dev/null"}
 
         self.stub = UsageStub()
@@ -584,6 +607,111 @@ class OpencodeTaskTests(unittest.TestCase):
         self.run_task(env={"FAKE_opencode-go_x": "limit", "DEV_OPENCODE_PASS_ENV": "FAKE_LOG,FAKE_EXPECT_KEY,FAKE_opencode-go_x"},
                       models="opencode-go/x")
         self.assertEqual(len(list(self.state.glob("limit-*.off"))), 1)
+
+    # ---- the sandbox (macOS sandbox-exec): no secrets, no writes outside the worktree ------------------------------
+
+    def secrets(self):
+        h = self.home
+        paths = [h / ".ssh/id_test", h / ".aws/credentials", h / ".codex/auth.json", h / ".config/dev/opencode.json",
+                 h / "Library/Keychains/login.keychain-db", h / ".gnupg/secring", h / ".config/gh/hosts.yml",
+                 h / ".netrc", h / "Library/Application Support/OpenBot/agent-api-keys/x", h / ".docker/config.json",
+                 self.t / "other/.env", self.t / "other/.env.local", h / "keys/go.key",
+                 # review 2026-12-09: other agents' and tools' logins, opencode's own provider logins
+                 h / ".claude.json", h / ".claude/.credentials.json", h / ".git-credentials", h / ".npmrc",
+                 h / ".local/share/opencode/auth.json", h / ".local/share/opencode/mcp-auth.json",
+                 h / ".kube/config"]
+        # a secret dir that is a symlink (dotfiles): Seatbelt matches the resolved path
+        (self.t / "kube-real").mkdir()
+        (h / ".kube").symlink_to(self.t / "kube-real")
+        for p in paths:
+            p.parent.mkdir(parents=True, exist_ok=True)
+            p.write_text("SECRET\n")
+        (h / "keys/go.key").write_text(KEY + "\n")
+        return paths
+
+    @unittest.skipUnless(SANDBOX, "macOS sandbox-exec")
+    def test_sandbox_denies_secrets_and_outside_writes_and_the_run_still_works(self):
+        denied = self.secrets()
+        (self.repo / ".git/info/exclude").write_text(".env\n")
+        (self.work / ".env").write_text("WORKTREE_ENV=1\n")          # the worktree's own .env stays readable
+        allowed = [self.work / ".env", self.work / "m.py"]
+        outside = [self.t / "outside.txt", self.home / "x.txt", self.repo / "x.txt",
+                   self.home / ".config/opencode/opencode.json"]     # no persistence in opencode's own config
+        brake = self.home / ".claude/dev-machine/state.lock"         # the load brake the preamble names
+        brake.parent.mkdir(parents=True)
+        r = self.run_task(env={"FAKE_kimi": "probe", "OPENCODE_API_KEY": None,
+                               "DEV_OPENCODE_KEY_FILE": str(self.home / "keys/go.key"),
+                               "DEV_OPENCODE_ALLOW_WRITE": str(self.log.parent),
+                               "FAKE_PROBE_READ": os.pathsep.join(map(str, denied + allowed)),
+                               "FAKE_PROBE_WRITE": os.pathsep.join(map(str, outside + [self.work / "in.txt",
+                                                                                         brake]))},
+                          models="kimi")
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        res = json.loads((self.work / "probe.json").read_text())
+        for p in denied + outside:
+            self.assertEqual(res[str(p)], "blocked", p)
+        for p in allowed + [self.work / "in.txt", brake]:
+            self.assertEqual(res[str(p)], "open", p)
+        tmp_probe = os.path.join(res["TMPDIR"], "t.txt")
+        self.assertEqual(res[tmp_probe], "open")                     # its own temp dir, outside the worktree
+        self.assertFalse(os.path.realpath(res["TMPDIR"]).startswith(os.path.realpath(self.work)))
+        self.assertTrue(self.calls()[0]["key_ok"])                    # the key still arrives, by environment
+        out = self.out.read_text()
+        self.assertIn("sandbox: on", out)
+        self.assertNotIn(KEY, out + r.stdout + r.stderr)
+
+    @unittest.skipUnless(SANDBOX, "macOS sandbox-exec")
+    def test_sandbox_lets_the_binary_run_from_the_openbot_runtime_dir(self):
+        # the OpenBot dir is denied, the opencode runtime inside it is not
+        d = self.home / "Library/Application Support/OpenBot/provider-runtimes/opencode/darwin-arm64/2.10.0/bin"
+        d.mkdir(parents=True)
+        (d / "opencode").write_text(FAKE)
+        (d / "opencode").chmod(0o755)
+        secret = self.home / "Library/Application Support/OpenBot/agent-api-keys/k"
+        secret.parent.mkdir(parents=True)
+        secret.write_text("SECRET")
+        r = self.run_task(env={"DEV_OPENCODE_BIN": str(d / "opencode"), "FAKE_kimi": "probe",
+                               "FAKE_PROBE_READ": str(secret)}, models="kimi")
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertEqual(json.loads((self.work / "probe.json").read_text())[str(secret)], "blocked")
+
+    def test_sandbox_off_or_missing_runs_unsandboxed_with_a_warning(self):
+        ssh = self.home / ".ssh/id_test"
+        ssh.parent.mkdir(parents=True)
+        ssh.write_text("SECRET")
+        for env, why in (({"DEV_OPENCODE_SANDBOX": "off"}, "DEV_OPENCODE_SANDBOX=off"),
+                         ({"DEV_OPENCODE_SANDBOX_EXEC": str(self.t / "nope")}, "sandbox-exec not found")):
+            with self.subTest(why=why):
+                git(self.work, "reset", "-q", "--hard", self.head)
+                git(self.work, "clean", "-qfd")
+                r = self.run_task(env=dict(env, FAKE_kimi="probe", FAKE_PROBE_READ=str(ssh)), models="kimi")
+                self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+                self.assertEqual(json.loads((self.work / "probe.json").read_text())[str(ssh)], "open")
+                out = self.out.read_text()
+                self.assertIn("sandbox: OFF", out)
+                self.assertIn(why, out)
+                self.assertIn("full rights", out)
+                self.assertIn("sandbox: OFF", r.stderr)
+
+    def test_sandbox_profile_names_every_denied_path(self):
+        import importlib.util
+        spec = importlib.util.spec_from_file_location("oct", SCRIPT)
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+        prof = mod.sandbox_profile(top="/w", scratch="/s", home="/h", key_file="/k/key", config_file="/h/c.json",
+                                   binary="/opt/oc/bin/opencode", writable=["/h/.local/share/opencode"])
+        for p in ("/h/.ssh", "/h/.codex", "/h/c.json", "/k/key", "/h/Library/Application Support/OpenBot",
+                  "/h/Library/Keychains", "/h/.gnupg", "/h/.aws", "/h/.config/gh", "/h/.netrc"):
+            self.assertIn(f'"{p}"', prof)
+        self.assertIn("(deny file-write*)", prof)
+        self.assertIn('(subpath "/w")', prof)
+        self.assertIn('(subpath "/s")', prof)
+        self.assertIn(".env", prof)
+        self.assertIn('(global-name "com.apple.SecurityServer")', prof)    # no Keychain through securityd
+        # the binary's runtime dir is readable only when it is no secret dir itself
+        self.assertNotIn('(allow file-read* (subpath "/h"))', mod.sandbox_profile(
+            top="/w", scratch="/s", home="/h", key_file=None, config_file="/h/c.json", binary="/h/bin/opencode",
+            writable=[]))
 
     # ---- quota: how much of the Go windows is used ---------------------------------------------------------------
 

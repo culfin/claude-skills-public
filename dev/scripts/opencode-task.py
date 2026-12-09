@@ -67,10 +67,25 @@ Machine-specific settings, none in the repository:
   timeout   --timeout-min (default 60); DEV_OPENCODE_TIMEOUT_SEC overrides it (tests).
   child env only PATH, HOME, USER, LANG, TMPDIR, TERM, SHELL, XDG_*, OPENCODE_*, proxy and certificate variables,
             plus the names in DEV_OPENCODE_PASS_ENV (comma separated): the model does not see other secrets.
-Trust boundary: the model runs with `--auto` and the user's rights; unlike codex-build.sh there is no sandbox.
-That is why the result is always reviewed, and why the script checks afterwards that HEAD, the branch and the git
-config are as before (a model commit is undone, its changes stay uncommitted). The brief and the files the model
-reads go to the OpenCode provider.
+Trust boundary: the model runs with `--auto`. On macOS the call runs under `sandbox-exec` with a profile built per
+run (`sandbox_profile`): no reads of ~/.ssh, ~/.codex, ~/.aws, ~/.gnupg, ~/.config/gh, ~/.netrc, ~/.docker,
+~/.kube, ~/Library/Keychains, ~/Library/Application Support/OpenBot (except the opencode runtime the binary lives
+in), ~/.claude.json, ~/.claude/.credentials.json, ~/.git-credentials, ~/.npmrc, ~/.pypirc, ~/.cargo/credentials,
+opencode's own auth.json and mcp-auth.json, the config file, the key file, and `.env`/`.env.*` files outside the
+worktree (each also by its resolved path, for symlinked dotfiles); no Keychain lookups through securityd. Any
+other file stays readable: the list, not the home dir, is the boundary. Writes only into the worktree, a private
+temp dir (the child's TMPDIR), opencode's data, state and cache dirs (`${XDG_DATA_HOME:-~/.local/share}/opencode`
+and the same under state and cache; its config dir stays read-only), the load brake's dir (DEV_MACHINE_HOME,
+default ~/.claude/dev-machine), /dev and the paths in DEV_OPENCODE_ALLOW_WRITE (os.pathsep separated). Package
+caches (~/.npm, ~/.cargo, ~/Library/Caches) and the git dir of a linked worktree lie outside: installs and
+commits fail there. The key reaches opencode only through its
+environment. Before the first call a canary check proves the profile denies a read; if `sandbox-exec` is missing
+(Linux), fails that check, or DEV_OPENCODE_SANDBOX=off, the run goes on unsandboxed and --out and stderr say
+`sandbox: OFF - <reason>; the model ran with your full rights`. Otherwise --out says `sandbox: on`.
+DEV_OPENCODE_SANDBOX_EXEC names another sandbox-exec (tests). The sandbox does not filter the network.
+The result is always reviewed, and the script checks afterwards that HEAD, the branch and the git config are as
+before (a model commit is undone, its changes stay uncommitted). The brief and the files the model reads go to the
+OpenCode provider.
 """
 import argparse
 import datetime
@@ -150,9 +165,13 @@ def git(top, *args, check=False, text=True):
 
 # ---- machine-specific settings -----------------------------------------------------------------------------------
 
-def config():
-    path = os.environ.get("DEV_OPENCODE_CONFIG") or os.path.join(
+def config_path():
+    return os.environ.get("DEV_OPENCODE_CONFIG") or os.path.join(
         os.environ.get("XDG_CONFIG_HOME") or os.path.expanduser("~/.config"), "dev", "opencode.json")
+
+
+def config():
+    path = config_path()
     try:
         with open(path, encoding="utf-8") as fh:
             data = json.load(fh)
@@ -217,6 +236,86 @@ def child_env(key):
     env["OPENCODE_API_KEY"] = key
     env["NO_COLOR"] = "1"
     return env
+
+
+# ---- the sandbox (macOS sandbox-exec) -----------------------------------------------------------------------------
+
+SECRET_DIRS = (".ssh", ".codex", ".aws", ".gnupg", ".config/gh", ".netrc", ".docker", ".kube", "Library/Keychains",
+               "Library/Application Support/OpenBot", ".claude.json", ".claude/.credentials.json", ".git-credentials",
+               ".npmrc", ".pypirc", ".cargo/credentials", ".cargo/credentials.toml")
+# opencode's own provider and MCP logins, in its data dir (the Go key reaches it by environment)
+OPENCODE_LOGINS = ("auth.json", "mcp-auth.json")
+# the Keychain is also reachable through securityd, not only as files
+KEYCHAIN_SERVICES = ("com.apple.SecurityServer", "com.apple.securityd", "com.apple.securityd.xpc",
+                     "com.apple.security.agent")
+
+
+def sb_str(path):
+    return '"' + path.replace("\\", "\\\\").replace('"', '\\"') + '"'
+
+
+def real(path):
+    return os.path.realpath(os.path.expanduser(path))
+
+
+def opencode_dirs():
+    out = []
+    for var, default in (("XDG_DATA_HOME", "~/.local/share"), ("XDG_STATE_HOME", "~/.local/state"),
+                         ("XDG_CACHE_HOME", "~/.cache"), ("XDG_CONFIG_HOME", "~/.config")):
+        out.append(os.path.join(os.environ.get(var) or os.path.expanduser(default), "opencode"))
+    return out
+
+
+def sandbox_profile(top, scratch, home, key_file, config_file, binary, writable, canary=None, extra_denied=()):
+    """The SBPL profile for one call. In SBPL the last matching rule wins, so the order below matters."""
+    denied = [os.path.join(home, d) for d in SECRET_DIRS] + [config_file] + ([key_file] if key_file else [])
+    denied += list(extra_denied)
+    # Seatbelt matches resolved paths: a secret dir that is a symlink (dotfiles) is denied as link and target
+    denied = [p for p in dict.fromkeys(q for d in denied if d for q in (d, real(d))) if p]
+    rules = ["(version 1)", "(allow default)", "(deny file-write*)",
+             "(allow file-write* " + " ".join(f"(subpath {sb_str(p)})" for p in [top, scratch, "/dev", *writable])
+             + ")",
+             r'(deny file-read* (regex #"/\.env(\.[^/]*)?$"))',
+             f"(allow file-read* (subpath {sb_str(top)}))"]
+    for p in denied:
+        rules.append(f"(deny file-read* file-write* (subpath {sb_str(p)}))")
+    rules.append("(deny mach-lookup " + " ".join(f"(global-name {sb_str(n)})" for n in KEYCHAIN_SERVICES) + ")")
+    if canary:
+        rules.append(f"(deny file-read* (literal {sb_str(canary)}))")
+    # the binary may live in a runtime dir inside a denied dir: let it read its own version root, unless that root
+    # is the home dir or holds a denied path itself
+    root = os.path.dirname(os.path.dirname(binary)) if binary else ""
+    if root and root != home and not any((p + os.sep).startswith(root.rstrip(os.sep) + os.sep) for p in denied):
+        rules.append(f"(allow file-read* (subpath {sb_str(root)}))")
+    return "\n".join(rules) + "\n"
+
+
+def sandbox_check():
+    """Returns (sandbox-exec path, None) when a canary read is denied under a profile, else (None, reason)."""
+    if (os.environ.get("DEV_OPENCODE_SANDBOX") or "").lower() in ("off", "0", "no"):
+        return None, "DEV_OPENCODE_SANDBOX=off"
+    exe = os.environ.get("DEV_OPENCODE_SANDBOX_EXEC") or "/usr/bin/sandbox-exec"
+    if not os.access(exe, os.X_OK):
+        return None, f"sandbox-exec not found ({sys.platform})"
+    d = real(tempfile.mkdtemp(prefix="opencode-sb-"))
+    try:
+        canary = os.path.join(d, "canary")
+        with open(canary, "w") as fh:
+            fh.write("canary\n")
+        prof = os.path.join(d, "check.sb")
+        with open(prof, "w") as fh:
+            fh.write(sandbox_profile(d, d, real("~"), None, os.path.join(d, "none"), None, [], canary=canary))
+        run = lambda *c: subprocess.run([exe, "-f", prof, *c], capture_output=True, stdin=subprocess.DEVNULL,
+                                        timeout=30).returncode
+        if run("/usr/bin/true") != 0:
+            return None, "sandbox-exec does not run here"
+        if run("/bin/cat", canary) == 0:
+            return None, "sandbox-exec does not deny reads here"
+        return exe, None
+    except (OSError, subprocess.SubprocessError) as exc:
+        return None, one_line(f"sandbox-exec failed: {exc}", 80)
+    finally:
+        shutil.rmtree(d, ignore_errors=True)
 
 
 # ---- markers and usage log ----------------------------------------------------------------------------------------
@@ -508,13 +607,29 @@ def run_model(a, ctx, alias):
     prompt = (PREAMBLE.replace("{machine}", os.path.join(os.path.dirname(os.path.abspath(__file__)), "machine.py"))
               .replace("<repo>", ctx["repo_name"]).replace("{holder}", f"kimi-{os.getpid()}") + ctx["brief"])
     cmd = [ctx["bin"], "run", "--standalone", "--auto", "--archived", "--format", "json", "-m", model, prompt]
-    work = tempfile.mkdtemp(prefix="opencode-task-")
+    work = real(tempfile.mkdtemp(prefix="opencode-task-"))
+    env = ctx["env"]
+    if ctx.get("sandbox"):
+        scratch = os.path.join(work, "tmp")
+        os.mkdir(scratch, 0o700)
+        data, state, cache, _config = opencode_dirs()        # its config dir stays read-only: no persistence
+        brake = os.environ.get("DEV_MACHINE_HOME") or os.path.join(real("~"), ".claude", "dev-machine")
+        writable = [real(p) for p in [data, state, cache, brake] + (os.environ.get("DEV_OPENCODE_ALLOW_WRITE")
+                                                                     or "").split(os.pathsep) if p]
+        key_file = os.environ.get("DEV_OPENCODE_KEY_FILE") or ctx["cfg"].get("key_file")
+        prof = os.path.join(work, "profile.sb")
+        with open(prof, "w") as fh:
+            fh.write(sandbox_profile(top, scratch, real("~"), real(key_file) if key_file else None,
+                                     real(config_path()), real(ctx["bin"]), writable,
+                                     extra_denied=[os.path.join(real(data), n) for n in OPENCODE_LOGINS]))
+        cmd = [ctx["sandbox"], "-f", prof, *cmd]
+        env = dict(env, TMPDIR=scratch + os.sep)
     t0 = time.time()
     rc, timed_out = None, False
     try:
         with open(os.path.join(work, "stdout"), "w") as so, open(os.path.join(work, "stderr"), "w") as se:
             try:
-                p = subprocess.Popen(cmd, cwd=top, env=ctx["env"], stdin=subprocess.DEVNULL, stdout=so, stderr=se,
+                p = subprocess.Popen(cmd, cwd=top, env=env, stdin=subprocess.DEVNULL, stdout=so, stderr=se,
                                      start_new_session=True)
             except OSError as exc:
                 return {"alias": alias, "model": model, "result": "crash", "detail": one_line(f"cannot start: {exc}"),
@@ -666,8 +781,17 @@ def cmd_run(a):
     if not binary:
         return finish(3, "opencode not found")
     lines.append(f"bin: {binary}")
+    sandbox, why = sandbox_check()
+    if sandbox:
+        lines.append("sandbox: on (the listed secrets unreadable; writes only to the worktree, temp, the opencode "
+                     "data dirs and the load brake)")
+    else:
+        lines.append(f"sandbox: OFF - {why}; the model ran with your full rights")
+        print(f"opencode-task.py: warning: sandbox: OFF - {why}; the model runs with your full rights",
+              file=sys.stderr)
     ignored = ignored_now(top)
-    ctx = {"top": top, "head": commit, "brief": brief, "bin": binary, "env": child_env(key), "repo_name":
+    ctx = {"top": top, "head": commit, "brief": brief, "bin": binary, "env": child_env(key), "sandbox": sandbox,
+           "cfg": cfg, "repo_name":
            os.path.basename(os.path.dirname(repo) if os.path.basename(repo) == ".git" else repo),
            "limit_sec": limit_sec, "ignored": ignored}
     tried, limited = [], []

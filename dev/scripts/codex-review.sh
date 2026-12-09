@@ -55,6 +55,9 @@
 # - After a quota error the marker $TMPDIR/dev-codex-<repo hash>.off makes every further call of
 #   the next hour fall back at once instead of waiting for the timeout each time; the reason keeps
 #   Codex's "try again at …". No retry, no waiting: the gate records it as skipped.
+# - Sol quota: `codex-quota.py quota --for review` must not say exhausted (85% of the week or more,
+#   outside the last 24 h before the reset); `unknown` runs, so the session log (no `--ephemeral`)
+#   gives the next reading. Every run is logged (`codex-quota.py record`, kind review).
 # Proven on macOS (Seatbelt). On Linux Codex enumerates deny globs only `glob_scan_max_depth`
 # levels deep. DEV_CODEX_BIN selects the Codex binary (default `codex`); DEV_CODEX_TIMEOUT_SEC
 # overrides --timeout-min, DEV_CODEX_PREFIXES the Homebrew prefixes and DEV_CODEX_TOOLS the
@@ -70,7 +73,13 @@ fallback() {
     [[ -n "$out" ]] && rm -f "$out"
     [[ -n "${common:-}" ]] && python3 "$here/codex-failures.py" record --repo "$common" --kind review \
         --role "$role" --reason "$1" >/dev/null 2>&1
+    [[ -n "$ran" ]] && logrun fallback
     echo "fallback: $1"; exit 3
+}
+ran= minutes=0 rc=
+logrun() {          # the quota helper's usage log; never fails the caller
+    python3 "$here/codex-quota.py" record --repo "$common" --kind review --minutes "$minutes" \
+        --exit "${crc:-}" --result "$1" >/dev/null 2>&1 || true
 }
 q() { local s=${1//\\/\\\\}; s=${s//\"/\\\"}; printf '"%s"' "$s"; }     # TOML string
 
@@ -115,6 +124,8 @@ if [[ -e "$marker" ]]; then
     fi
     rm -f "$marker"
 fi
+
+sol=$(python3 "$here/codex-quota.py" quota --for review --no-log 2>&1) || fallback "sol quota ${sol:-unknown}"
 
 bin="${DEV_CODEX_BIN:-codex}"
 command -v "$bin" >/dev/null 2>&1 || fallback "codex not found ($bin)"
@@ -212,7 +223,7 @@ fs+=', glob_scan_max_depth=3, "/"={"**/.env"="deny", "**/.env.*"="deny"}}'
 run_codex() {
     local dir=$1 log=$2; shift 2
     set -m      # own process group, so the watchdog and the trap reach every Codex child
-    ( cd "$dir" && exec "$bin" exec --ephemeral --ignore-user-config --skip-git-repo-check --color never \
+    ( cd "$dir" && exec "$bin" exec --ignore-user-config --skip-git-repo-check --color never \
         -c 'default_permissions="dev-review"' -c "permissions.dev-review.filesystem=$fs" \
         -c 'permissions.dev-review.network.enabled=false' \
         -c "shell_environment_policy.set={TMPDIR=$(q "$scratch"), XDG_CONFIG_HOME=$(q "$scratch"), GIT_CONFIG_GLOBAL=\"/dev/null\"$xdb}" "${codexargs[@]}" \
@@ -319,6 +330,7 @@ Every finding needs file (relative to the repository root), line, the quoted lin
 concrete failing input. No findings is a valid answer."
 
 run_codex "$wt" "$work/codex.log" --output-schema "$work/schema.json" -o "$work/answer.json" "$text"
+ran=1 minutes=$(awk -v s="$SECONDS" 'BEGIN { printf "%.1f", s / 60 }') crc=$rc
 # Usage for the caller (stderr: stdout stays the one fallback line); the log goes with $work.
 tokens=$(awk 'f { print; exit } /^tokens used$/ { f = 1 }' "$work/codex.log" 2>/dev/null)
 [[ -n "$tokens" ]] && echo "tokens used: $tokens" >&2
@@ -329,6 +341,6 @@ tokens=$(awk 'f { print; exit } /^tokens used$/ { f = 1 }' "$work/codex.log" 2>/
 res=$(python3 "$here/codex-result.py" check --schema "$schema" --result "$work/answer.json" --role "$role" \
     --checkout "$wt" --out "$out" --log "$work/codex.log")
 rc=$?
-(( rc == 0 )) && exit 0
+(( rc == 0 )) && { logrun done; exit 0; }
 (( rc == 3 )) && fallback "$(sed -n 's/^fallback: //p' <<<"$res" | head -n 1 | grep . || echo "result check gave no reason")"
 fallback "result check failed ($rc)"

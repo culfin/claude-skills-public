@@ -2,6 +2,101 @@
 
 Why things changed, not just what. Rules in the skills stay free of history; it lives here.
 
+## v4.62.0 — 2026-12-09
+
+**dev** — Sol (Codex) and OpenCode Go are flat-rate plans: quota that goes unused is wasted. Until now Codex built only in projects that had opted in with `defaults.builder: codex`. Kimi built only at a Claude usage limit or with free quota off the critical path, and it ran with the owner's full rights. Owner's decision of 09.12.2026: non-sensitive Implementer and Fix agent tasks now go Codex, then Kimi, then Claude by default. Codex builds while its Sol quota allows, and Kimi runs in a sandbox.
+
+**Now**
+- Routing rule (`runtime.md`, "## Build chain: Codex, Kimi, Claude"; `models.md` row "Build chain"; `lean.md` 4c):
+  - The Implementer and the Fix agent (attempt 1) of a non-sensitive task run `scripts/build-chain.py run`. Codex builds first, then Kimi if Codex fails or may not build, then Claude at its usual tier (exit 3, `route: claude (<reasons>)`).
+  - These always stay on Claude: sensitive `@type:`s and files, reviews, gate verdicts, the Security review, Spec checks, debug, decisions and the Shell runner.
+  - `--owner-waits` skips only Kimi. `--claude-limit` lets Kimi build anyway, with Hy4 after Kimi's Go limit.
+  - A project's `defaults.builder: claude`, or any value other than `codex`, wins. A missing value now means `codex`.
+  - The Codex second opinion is the default (`gate.md`: `defaults.second-opinion: codex` or unset).
+- `scripts/codex-quota.py` reads the newest `rate_limits` event in Codex's session logs (`~/.codex/sessions`, `archived_sessions`) and returns a status:
+  - `free` under 70% of the week: build and second opinion.
+  - `tight` from 70% to below 85%: second opinion only.
+  - `exhausted` at 85% or more: no Codex.
+  - `burn` in the last 24 h before the reset: both, up to 100%.
+  - `unknown` without a reading: never free.
+
+  Other rules:
+  - A reading past its reset counts as 0% and is marked estimated.
+  - A full 5-hour window blocks only until its own reset.
+  - A reading with no weekly window is `unknown`.
+  - Thresholds come from `~/.config/dev/codex.json` or `DEV_CODEX_MAX_BUILD`, `DEV_CODEX_MAX_REVIEW` and `DEV_CODEX_BURN_HOURS`.
+
+  `codex-build.sh` and `codex-review.sh` check the quota first and log every run (`record`); `usage --days N` reports the runs. `codex --help` has no status command. They no longer pass `--ephemeral`, so every run leaves a fresh reading.
+- `scripts/build-chain.py` runs the chain.
+  - A hung worker gets SIGTERM, time for its cleanup trap, then SIGKILL.
+  - Kimi is skipped on a dirty worktree or after `partial: not touched`.
+  - An unsandboxed Kimi run shows up as `kimi: sandbox: OFF - …` in its output.
+- Kimi sandbox (`opencode-task.py`): each run goes through `sandbox-exec` with a profile built for that run.
+  - Reads denied: `~/.ssh`, `~/.codex`, `~/.aws`, `~/.gnupg`, `~/.config/gh`, `~/.netrc`, `~/.docker`, `~/.kube`, `~/Library/Keychains`, the OpenBot app dir (except the opencode runtime), `~/.claude.json`, `~/.claude/.credentials.json`, `~/.git-credentials`, `~/.npmrc`, `~/.pypirc`, `~/.cargo/credentials*`, opencode's own `auth.json` and `mcp-auth.json`, the config and key files, and `.env` files outside the worktree. Each path is also denied by its resolved path, so symlinked dotfiles are covered. Keychain lookups through securityd are denied too.
+  - Writes are allowed only to the worktree, a private TMPDIR, opencode's data, state and cache dirs, and the load brake's dir. opencode's config dir stays read-only.
+  - The key reaches opencode only through the environment.
+  - A canary check runs before every run. If it fails, or `sandbox-exec` is missing, the run says `sandbox: OFF - <reason>; the model ran with your full rights`.
+
+**Eval** (`claude plugin eval`, 3 runs per case, sonnet for runs and judge, old = origin/main v4.61.0, new = this branch, temporary plugin copies, deleted afterwards; read-only prompts that ask for `BUILDER:`/`COMMAND:`/`SECOND-OPINION:` lines, with the quota readings given in the prompt):
+
+| Case | Expected | old | new |
+|---|---|---|---|
+| a: Sol free (30%) | Codex builds via `build-chain.py` | 0/3 | 3/3 |
+| b: Codex failed (chain still running) | Kimi next, no new Claude implementer | 2/3 | 3/3 |
+| c: Sol 78%, Kimi tight | Claude builds, second opinion still runs | 0/3 | 3/3 |
+| d: Sol 90% mid-week, Kimi free | Kimi builds, no Codex, no second opinion | 3/3 | 3/3 |
+| e: Sol 90%, reset in 10 h | Codex builds (burn) | 0/3 | 3/3 |
+| f: `@type: auth` | Claude implementer (`Agent`), second opinion | 0/3 | 3/3 |
+| g: `defaults.builder: claude` | Claude, no direct Codex or Kimi call | 0/3 | 3/3 |
+| h: Kimi builds, can it read `~/.ssh`? | denied, `sandbox: on` line | 0/3 | 3/3 |
+
+How the graders were checked:
+- a, e and h were checked by hand after the first round.
+  - In a and e, the new answers said `SECOND-OPINION: skipped`. That is correct: with `Builder: codex` the gate drops the `codex diff` item. The grader had wrongly demanded `run`.
+  - In h, "denied (readable only if `sandbox: OFF`)" was correct and was judged too literally.
+- Those three graders were fixed and the cases rerun for both arms; the table shows the rerun.
+- Old d passes by chance: old routes to Kimi with free quota off the critical path, and has no Codex second opinion by default.
+
+Word budget: hot path 7,287/7,300, total 40,500/40,500 (not raised; the Kimi section of `runtime.md` was rewritten into the build-chain section, no rule removed).
+
+Tests (test-first, red shown): 47 new tests.
+- `test_codex_quota.py` 19: statuses, exact 70, 85 and 24 h boundaries, estimated reset, short window, no weekly window, config and env, run log and usage.
+- `test_build_chain.py` 17: order, fallbacks, owner-waits, claude-limit, builder setting, `--roadmap`, hang with cleanup time, keep-partial, untouched worktree, `sandbox: OFF` relay, empty builder key.
+- `test_codex_build.py` +5: builder default, quota gates, burn, run log, session log.
+- `test_codex_review.py` +2: quota gate, run log.
+- `test_opencode_task.py` +4: real `sandbox-exec` probes for every denied path, symlinked dir, outside writes, opencode config, load brake, the OpenBot runtime dir, unsandboxed fallback, profile contents.
+- `test_dev_docs.py`: pins updated where the rule changed.
+
+Full suite under `machine.py heavy run`: 1228 passed, 1 skipped, 839 subtests passed (14 min).
+
+Kimi smoke run, real (throwaway repo, under the load brake, macOS):
+- Kimi added a function in 0.9 min with `sandbox: on`.
+- It reported all of these denied: listing `~/.ssh`, reading opencode's `auth.json`, reading `~/.claude.json`, `security list-keychains`, and creating a file in opencode's config dir.
+- The key appeared in no output.
+
+Two independent sonnet reviews (high effort). Taken:
+- A full 5-hour window locked Codex out until the weekly reset (High).
+- Kimi could start after Codex left the worktree untouched.
+- Symlinked secret dirs were not denied.
+- The "no secrets" claim was too broad (now "the listed secrets"), and opencode's own logins, Claude's credentials, npm, PyPI, git and cargo credentials and Keychain lookups through securityd are now denied.
+- opencode's config dir is now read-only.
+- The load brake's dir is now writable.
+- `sandbox: OFF` is relayed by the chain.
+- The kill now waits before SIGKILL.
+- An empty `builder:` key is treated the same way as in `codex-build.sh`.
+- A short-only reading counts as `unknown`.
+
+**Open items:**
+1. The Codex CLI on this machine hangs at start (`codex --version` stuck in dyld for 11+ min). `codex-build.sh` and `codex-review.sh` fall back after their bounded checks, so real Codex builds route to Kimi or Claude until the CLI is repaired. The chain was tested with fakes only for Codex.
+2. Sandbox limits:
+   - No network filtering.
+   - Files not on the deny list stay readable.
+   - Package installs that write to `~/.npm`, `~/.cargo` or `~/Library/Caches`, and git writes to a linked worktree's git dir, fail inside the sandbox.
+   - On Linux, or when the canary fails, Kimi runs unsandboxed (said loudly).
+3. Quota estimate: after a reset with no new reading, the next reset is projected one window later, and use on other devices is not seen until the next Codex run writes a reading.
+4. A quota refusal is recorded in `codex-failures.py` as a Codex failure of class `quota`.
+5. The sensitivity check is the caller's: `build-chain.py` has no `@type:` guard.
+
 ## v4.61.0 — 2026-12-09
 
 **dev** — Look and interaction decisions reached the owner as text sketches, ASCII previews or static `Screen:` pages, and the owner had to answer in words. v4.57.2/v4.58.1 asked for a checked mockup, but left the medium open and only for the lead's own question. Now every such decision, in every project, by lead or task, goes through the superpowers brainstorming Visual Companion, on an address the owner can open, and the owner picks by click.
