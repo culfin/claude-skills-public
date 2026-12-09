@@ -1,6 +1,6 @@
 # Screens — procedure and triggers
 
-Read before the first screen of a session; the look is in `companion-screens.md`.
+Read before the first screen of a session; the look: `companion-screens.md`.
 
 Screens are self-contained HTML pages shown with the host's own tools — no server, no port, no URL —
 used **without asking**.
@@ -10,10 +10,10 @@ triage, before a draft, prototype or built view reaches the user.
 ### Ground Rule: Screens Show the User Interface — Nothing Else
 
 Screens show the **user interface of the product being built**. Every screen is **visual first** — a mockup, a wireframe or a real screenshot of the running app.
-Text on a screen is limited to captions and labels (one or two sentences per block).
+Text is limited to captions and labels (one or two sentences per block).
 
 **Never on a screen or prototype — always in the chat:** roadmaps, milestone overviews, plans, specs,
-strategy, trade-offs, architecture diagrams, findings, decision lists, legal reasoning — whatever could be chat text.
+strategy, trade-offs, architecture diagrams, findings, decision lists, legal reasoning.
 
 | Content | Medium |
 |--------|--------|
@@ -24,7 +24,7 @@ strategy, trade-offs, architecture diagrams, findings, decision lists, legal rea
 
 | Step | What is shown | Format |
 |---------|-----------------|--------|
-| **Interview / brainstorming — question with a UI/UX side** (any phase size) | Large draft: the prototype (below). Else the options as mockups side by side, with the states of each option; desktop/mobile and light/dark where the project has both. Answer via `AskUserQuestion`, with the options named identically there | Building blocks "UI decision", "State grid", "Responsive/Dark" |
+| **Interview / brainstorming — question with a UI/UX side** (any phase size) | Large draft: the prototype (below). Else the options as mockups side by side, with the states of each option; desktop/mobile and light/dark where the project has both. Answer via `AskUserQuestion` | Building blocks "UI decision", "State grid", "Responsive/Dark" |
 | **Review or acceptance of views with real data** | Screenshots of the running app, annotated with markers where something is wrong | Building block "Real screen" |
 | **Visual fix or UI change done** | The view before and after, side by side | Building block "Before/After" |
 
@@ -32,7 +32,7 @@ strategy, trade-offs, architecture diagrams, findings, decision lists, legal rea
 
 ### Show screen — the Procedure
 
-**"Show screen"** anywhere in this skill means exactly this, without asking:
+**"Show screen"** anywhere in this skill means this, without asking:
 
 1. **Write the fragment** (a building block from `companion-screens.md`, no `<html>`/`<head>`) with the `Write`
    tool into `${TMPDIR:-/tmp}/dev-screens/<repo name>/src/<name>.html` — outside the repo, a new name per

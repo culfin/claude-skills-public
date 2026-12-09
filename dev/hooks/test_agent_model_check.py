@@ -112,6 +112,58 @@ class AgentModelCheck(unittest.TestCase):
                 with self.subTest(d=d, m=m):
                     self.assertAllowed(call(description=d, prompt="x", model=m))
 
+    # v4.58.0: shell work the main session hands off (runner.md) is cheap tier, log triage standard.
+    RUNNERS = ("Shell runner (full suite)", "Shell runner (merge PR 12)", "Suite runner", "Test runner (Phase 4 gate)",
+               "CI runner (log of run 123)", "Merge runner (PR 12)", "4.4 Shell runner (lint, build)",
+               "shell-runner (base run)",
+               # exempt words next to the role never lift the cap: a re-run after a fix is no Fix agent attempt 2
+               "Shell runner (attempt 2: re-run after fix)", "Shell runner (fix round 2 tests)",
+               "Shell runner (security review of the diff: run its tests)", "Shell runner (milestone full suite)",
+               "Merge runner (critical: sign-in phase)", "Shell runner (debug logs)",
+               # a prefix a model adds, spacing, plural, the other runner kinds (review of v4.58.0)
+               "Phase 4: Shell runner (gate)", "Gate Step D: Shell runner", "Step 3 Shell runner (lint)",
+               "Shell  runner (x)", "Shell runners (lint, build)", "Lint runner (phase 4)", "E2E runner (full suite)",
+               "Build runner (production build)", "Phase 5 - Shell runner (CI run 9)")
+
+    def test_runner_roles_on_opus_or_fable_are_denied_with_haiku_as_the_way_out(self):
+        for d in self.RUNNERS:
+            for m in ("opus", "fable", "claude-opus-5-5"):
+                with self.subTest(d=d, m=m):
+                    code, out = run(call(description=d, prompt="x", subagent_type="general-purpose", model=m))
+                    spec = out["hookSpecificOutput"]
+                    self.assertEqual(spec["permissionDecision"], "deny")
+                    why = spec["permissionDecisionReason"]
+                    self.assertIn("models.md", why)
+                    self.assertIn("cheap = haiku/low", why)
+                    self.assertIn("`model: haiku`", why)
+                    self.assertIn("Shell runner", why)
+                    self.assertNotIn("critical: <reason>", why)  # not the Fable-reason message
+
+    def test_runner_roles_on_haiku_or_sonnet_pass(self):
+        for d in self.RUNNERS:
+            for m in ("haiku", "sonnet", "claude-haiku-5-1"):
+                with self.subTest(d=d, m=m):
+                    self.assertAllowed(call(description=d, prompt="x", model=m))
+
+    def test_log_triage_is_standard(self):
+        for d in ("Log triage (CI run 123)", "Log triage (failing job: build)", "Log triage (security finding)",
+                  # exempt words never lift it (review of v4.58.0)
+                  "Log triage (CI run 9, fix attempt 2)", "Log triage (security scan of CI log)",
+                  "Phase 4: Log triage (CI run 9)", "Log-triage (milestone full run)"):
+            for m in ("opus", "fable"):
+                with self.subTest(d=d, m=m):
+                    self.assertCapped(call(description=d, prompt="x", model=m))
+            for m in ("sonnet", "haiku"):
+                with self.subTest(d=d, m=m):
+                    self.assertAllowed(call(description=d, prompt="x", model=m))
+
+    def test_a_runner_word_elsewhere_in_the_description_is_no_runner(self):
+        # Only a description that starts with the role is a runner: a capable role may mention a CI runner.
+        for d in ("Security review of the CI runner config", "Security review (critical: self-hosted runner)",
+                  "Plan phase 12: shell runner for the gate", "Spec checker with Domain model (merge runner)"):
+            with self.subTest(d=d):
+                self.assertAllowed(call(description=d, prompt="x", model="opus"))
+
     def test_capable_roles_keep_opus(self):
         # Fix agent: capable at attempt 2, critical at attempt 3 (v4.55.0, was round 3 / round 4); the security
         # review itself, debug, spec check with a domain model, milestone and pre-release scans, plans.

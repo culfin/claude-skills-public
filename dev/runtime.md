@@ -1,11 +1,11 @@
 # Host adapter — Claude Code, Codex and OpenBot
 
-Workflow and gate are the same on every host; this file maps the skill's words to the host's tools.
+Workflow and gate are the same on every host; this file maps the skill's words to host tools.
 
-- **`$DEV_DIR`** is this skill's directory wherever the host installed it, never a fixed path.
+- **`$DEV_DIR`** is this skill's directory, never a fixed path.
 - **Tool names are capabilities.** `AskUserQuestion` = the host's structured question tool; if there
   is none, ask the same question in chat with the same options (recommended first) and **wait** for
-  the answer — silence is not approval. A child task asks its starter ("Asking for the user"). `Agent` = a subagent; if the host cannot run them in
+  the answer — silence is not approval. `Agent` = a subagent; if the host cannot run them in
   parallel, run the analyzers one after another — an analysis by the implementing agent itself is
   not a substitute for an independent one. `Skill` = the host's skill loader.
 - **Codex names** (trust the actual tool list when it differs): `Agent` = `spawn_agent` (`fork_turns:
@@ -19,7 +19,7 @@ Workflow and gate are the same on every host; this file maps the skill's words t
 - **Models:** a model per subagent only where the host supports it (`models.md`); else it inherits
   the current model. `effort` likewise: only where the tool has it, else omitted. **Model hook** (`hooks/agent-model-check.py`, `SETUP.md`): denies a Claude Code
   `Agent` call without `model` (except `fork`), and opus/fable for a cheap or standard role named in `description`
-  (`models.md`, even if it also says security or spec) or for `subagent_type: Explore`; only a Security review, `/dev debug`, a Domain-model spec check, milestone scans and Fix attempt 2+ stay uncapped; fable also needs its reason in `description` (`models.md`: `critical: <reason>`, Fix attempt 3, Domain model, `/dev debug`, Security review in a pre-release scan), else `opus`; denied → repeat with the tier's model.
+  (`models.md`, the Shell runner too, even if it also says security or spec) or for `subagent_type: Explore`; only a Security review, `/dev debug`, a Domain-model spec check, milestone scans and Fix attempt 2+ stay uncapped; fable also needs its reason in `description` (`models.md`: `critical: <reason>`, Fix attempt 3, Domain model, `/dev debug`, Security review in a pre-release scan), else `opus`; denied → repeat with the tier's model.
 - **Superpowers install:** the active install is authoritative — the one Claude Code records in
   `~/.claude/plugins/installed_plugins.json` (`installPath`, `version`), else `DEV_SUPERPOWERS_ROOT`;
   never "the newest directory in the cache". Before the first phase step, check it statically:
@@ -34,10 +34,10 @@ Workflow and gate are the same on every host; this file maps the skill's words t
 
 OpenBot mode: the host offers `openbot.start_task` (deferred tools count). A task is a parallel
 conversation of the same agent; its final answer returns to the agent's chat as a task report; `openbot.message_task` continues it. Only the agent's own chat starts tasks — a task never does. Tasks
-share the agent's working directory, so one phase = one branch = one git worktree = `.dev/phase-<N>.md`.
+share the agent's working directory: one phase = one branch = one git worktree = `.dev/phase-<N>.md`.
 
-`<slug>` — one slug per phase, the same for task title and a branch
-name, but only where a step creates a new branch (`phase-<N>-<slug>`; a claim never renames one and adds one only off `<main>`, `SKILL.md` Pre-Phase step 2): the phase name without `Phase <N>:` in lower case; ä→ae, ö→oe,
+`<slug>` — one per phase, for task title and branch
+name, only where a step creates a new branch (`phase-<N>-<slug>`; a claim never renames one and adds one only off `<main>`, `SKILL.md` Pre-Phase step 2): the phase name without `Phase <N>:` in lower case; ä→ae, ö→oe,
 ü→ue, ß→ss; every run of other characters outside `[a-z0-9]` becomes one `-`, none at either end;
 over 30 characters → keep the whole words (between `-`) that fit in 30 (a first word longer than 30:
 its first 30 characters). `Phase 7: Export für Prüfberichte und Lieferscheine` → `export-fuer-pruefberichte-und`.
@@ -99,7 +99,7 @@ summaries are information.
 as the task's final answer; the lead merges. A child task skips step 7.6 (Milestone End) — the lead
 checks after each merge — unless its brief starts Milestone End, then it runs it.
 
-**At the context hint** (`SKILL.md`; its thresholds and boundaries, never mid-gate): no "`/clear`,
+**At the context hint** (`SKILL.md`, never mid-gate): no "`/clear`,
 then `/dev next`" — nobody types in a task. Write `## Handoff` and commit the phase file as
 `/dev pause` does (`commands.md`). Then finish with `DONE from <you>: context full on <branch>; PR
 <url|none>; open next <step>, CI <sha|none>`. The lead goes on in a new task (`openbot-lead.md`). Halts for the user stay as above.

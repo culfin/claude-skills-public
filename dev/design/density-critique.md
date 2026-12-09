@@ -89,14 +89,6 @@ Finish with one line: the single change with the largest effect. Fixes must be
 specific enough to implement without another question; "simplify the layout"
 is not a fix.
 
-## Typical findings and their usual fix
-
-| Symptom on screen | Usual fix |
-|---|---|
-| A status page with twelve KPI tiles of equal size | keep the two or three that trigger a decision, link the rest |
-| An order view listing every invoice, shipment, and note in full | show counts or the latest entry, open the rest on demand |
-| A settings page where rare switches sit next to daily ones | move rare switches under an "Advanced" heading |
-
 ## Checklist
 
 - [ ] The screen's primary task fits in one sentence

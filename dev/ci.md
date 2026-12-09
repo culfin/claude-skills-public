@@ -10,8 +10,7 @@ If `.github/workflows/` exists, CI checks the gate commit while `/dev` goes on. 
    note the answer (a route, or `no CI this run`) under the phase file's (or check file's; old
    format: STATE.md) `## CI` and follow it.
    CI runs only on `pull_request` (the workflows' `on:`) and the project takes PRs → the route is a
-   PR from the phase branch to `<main>` (`gh pr create`), opened once, never merged here; the push of
-   each later commit updates it. Name its URL in your answer at once. Never push to a protected or production branch for this. **One push, one CI run per phase:** a
+   PR from the phase branch to `<main>` (`gh pr create`), opened once, never merged here; later pushes update it. Name its URL in your answer at once. Never push to a protected or production branch for this. **One push, one CI run per phase:** a
    phase's gate commit goes out together with its completion commit (`SKILL.md` 7.5), which carries
    the gate SHA's `## CI` line into `docs/gates/`. A CI repair or a `/dev check` round (review findings) goes
    out once, when its checks are green — never commit by commit: every push to an open PR cancels the run of
@@ -45,11 +44,10 @@ If `.github/workflows/` exists, CI checks the gate commit while `/dev` goes on. 
    Milestone End and Pre-Release Review (one session; Milestone End also starts on its own after the
    last phase) repair every `red`/`timeout` SHA of the milestone or release.
    - `green <ids>`, or the line says `→ repaired in` → done.
-   - `red …` or `timeout` → the repairer halts after the current step: show the failing run(s)
-     (`gh run view <id> --log-failed`) and repair (below). A `timeout` from missing `jq` or failing
+   - `red …` or `timeout` → the repairer halts after the current step: a Log triage runner
+     reads the failing run(s) (`runner.md`: you see its verdict, never the raw log) and you repair (below). A `timeout` from missing `jq` or failing
      `gh` (`gh auth status`) is a tooling problem: report it, never repair.
-   - `none` → no run of this SHA appeared, or every run was skipped (a `paths`/`on:` filter or a job's `if:` can
-     exclude a commit on purpose).
+   - `none` → no run of this SHA appeared, or every run was skipped.
      Not a halt and never green: add a line `- CI: none` to `docs/gates/phase-<N>.md`.
    - `pending` → go on between phases; at Milestone End, wait for it.
 

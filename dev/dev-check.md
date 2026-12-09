@@ -1,16 +1,16 @@
 # `/dev check` — Standalone Quality Gate
 
 Outside the phase lifecycle: **the same** gate steps (A–D, tier, evidence, commit, CI) as the phase gate,
-with `$CHECK_SCOPE` in place of the phase-changed files; the step definitions are in `gate.md`.
+with `$CHECK_SCOPE` in place of the phase-changed files (`gate.md`).
 
 ## Procedure
 
 **Precondition:** No active phase.
-- If ROADMAP.md exists and contains a phase with `[~]` or `[!]` claimed by the current branch: stop with "Phase N is still active (`[~]`/`[!]`). Use `/dev next` to complete the quality gate of the running phase."
+- ROADMAP.md has a phase `[~]` or `[!]` claimed by the current branch: stop with "Phase N is still active (`[~]`/`[!]`). Use `/dev next` to complete the quality gate of the running phase."
 - All phases `[x]` or `[—]`: proceed.
 - If no ROADMAP.md: proceed, but write no Check summary file. Check-Commit is still created.
 
-**1. Snapshot scope** — before ANY skill runs, capture changed files:
+**1. Snapshot scope** — before ANY skill runs:
 
 ```bash
 git diff --name-only HEAD
@@ -18,21 +18,21 @@ git diff --name-only --cached
 git ls-files --others --exclude-standard   # new, untracked files
 ```
 
-Deduplicated, they are `$CHECK_SCOPE`, fixed for the whole run.
+Deduplicated, they are `$CHECK_SCOPE`, fixed for the run.
 
 **After a merge of `<main>`** (`ci.md`, step 1; the phase is `[x]`): `$CHECK_SCOPE` = the code files the merge
 commit changed against both parents (`comm -12 <(git diff --name-only HEAD^1 HEAD | sort) <(git diff
 --name-only HEAD^2 HEAD | sort)`), no question; tier `gate-tier.py --base HEAD^1`.
 
 If `$CHECK_SCOPE` is empty: AskUserQuestion — "No changes found since the last commit. Continue anyway?" (Yes / No).
-- **Yes**: all scope-dependent steps run in full-codebase mode.
-- **No**: stop, no action.
+- **Yes**: scope-dependent steps run in full-codebase mode.
+- **No**: stop.
 
 **2. Run the Quality Gate:**
 
 | Step | What | Notes |
 |------|------|-------|
-| Tier | `gate-tier.py --base HEAD` | Decides small/large for `$CHECK_SCOPE` (uncommitted and untracked changes); full-codebase mode is always large |
+| Tier | `gate-tier.py --base HEAD` | Small/large for `$CHECK_SCOPE` (uncommitted and untracked changes); full-codebase mode is always large |
 | A | Diff review | `analyzers/diff-review.md`, scope `$CHECK_SCOPE` |
 | A | Spec checker | Only if the user names a spec; otherwise skipped with the note "no spec" |
 | A | Security review | Either tier, when the security trigger matrix matches `$CHECK_SCOPE` |
@@ -60,17 +60,17 @@ Any step failure stops the run — no Check-Commit is created.
 
 In full-codebase mode `entire codebase` replaces `N files` (here and in step 4). A second check that day on that branch appends to the file. Permanent — never removed.
 
-**4. Post-check summary** — after the check commit, show what ran:
+**4. Post-check summary** — after the check commit:
 
-- **≥ 3 findings across all checks:** a findings table in the chat — grouped by category (critical / notice), tools that ran, what was fixed. Runs regardless of whether ROADMAP.md exists.
-- **< 3 findings:** chat only, without repeating the check summary — two lines:
+- **≥ 3 findings across all checks:** a findings table in the chat — grouped by category (critical / notice), tools that ran, what was fixed — also without ROADMAP.md.
+- **< 3 findings:** chat only, two lines:
 
 ```
 ✓ All checks green — [N critical + M notices fixed]
 Scope: N files | Commit: chore: dev check [gate-pass]
 ```
 
-**5. Post-check action** — AskUserQuestion after the summary:
+**5. Post-check action** — AskUserQuestion:
 
 | ROADMAP.md status | Options |
 |-------------------|---------|

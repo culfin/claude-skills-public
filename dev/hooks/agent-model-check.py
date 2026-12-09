@@ -26,6 +26,10 @@ triage, research subagents) that it is enforced here instead of only written dow
   a Milestone End Security review is capable too. A fable dispatch without `description` is denied too. Otherwise
   it is denied with the accepted wording and `model: opus` as the way out. Opus is unaffected. A `subagent_type` of `Explore` is capped at sonnet like the Explore
   description (read-only search; the type is in `tool_input`, whatever the description says).
+- v4.58.0: a description that starts with the Shell runner role (`Shell runner (full suite)`, also `Suite`, `Test`,
+  `CI`, `Merge`, `Lint`, `Build` or `E2E runner`, after an optional `4.4`/`Phase 4:`/`Step D:` prefix; `runner.md`) is cheap tier and capped like a standard role, with `model: haiku` as the way
+  out, and no exemption word lifts the cap (a re-run "after the fix" is no Fix agent attempt 2). `Log triage` at the start is
+  standard whatever else is named. A capable role that only mentions a CI runner later in its description is unaffected.
 - `effort` is not required: the hook input has no tool schema or host version, and hosts without the
   parameter (Claude Code before 2.1.292, Codex) could never satisfy it. The deny reason names the tier's effort.
 - `subagent_type: "fork"` passes: a fork always runs on the parent's model and ignores `model`.
@@ -55,6 +59,9 @@ EXPLORE_REASON = ("`subagent_type: Explore` is standard tier at most (read-only 
                   + TIERS.split(", ")[1] + "), whatever `description` says: retry the same call with `model: sonnet` "
                   "(haiku for a pure lookup). A role that needs opus/fable is not an Explore agent: dispatch it as "
                   "`general-purpose` and name its role and reason in `description`.")
+RUNNER_REASON = ("Shell runner (runner.md) is cheap tier (models.md; " + TIERS.split(", ")[0] + "), never opus/fable: it only "
+                 "runs the commands it is given and returns a verdict, whatever else `description` says. Retry the same "
+                 "call with `model: haiku` (sonnet only for log triage).")
 FIX_REASON = (" Fix agent: the tier follows the attempts on the same finding, not the round: attempt 1 standard "
               "(sonnet); attempt 2 capable (opus), attempt 3 critical (fable), named in `description`: "
               "`Fix agent (attempt 2: F3)`; a round takes its highest attempt.")
@@ -69,6 +76,10 @@ SPEC_CHECK = re.compile(r"\bspec[-\s]?check", re.I)
 DOMAIN_MODEL = re.compile(r"domain[-\s]?model", re.I)
 # Milestone End and pre-release full scans lift only the soft standard roles (performance, stack, a11y reviews …).
 MILESTONE = re.compile(r"milestone|\bM\d+\b|\bfull\b|pre-?release", re.I)
+# The Shell runner role (runner.md), read from the start of the description: cheap whatever else is named.
+_ROLE_PREFIX = r"^\W*(?:(?:\d+(?:\.\d+)*|phase\s*\w+|step\s*\w+|gate)\W+)*"   # "4.4 ", "Phase 4: ", "Gate Step D: "
+RUNNER_ROLE = re.compile(_ROLE_PREFIX + r"(?:shell|suite|test|ci|merge|lint|build|e2e)[-\s_]+runners?\b", re.I)
+TRIAGE_ROLE = re.compile(_ROLE_PREFIX + r"log[-\s_]*triage\b", re.I)  # standard tier, no exemption word lifts it either
 # Standard whatever else the description says: no exemption word reaches them (v4.55.0).
 ALWAYS_CAPPED = re.compile(
     r"\bfix(?:es)?[-\s]?review(?:er)?\b|\breview\s+fix\b"    # Fix review, every round
@@ -96,6 +107,10 @@ PRE_RELEASE = re.compile(r"pre-?release", re.I)
 
 def capped_reason(desc):
     """The deny reason when `desc` names a role of at most standard tier, else None."""
+    if RUNNER_ROLE.search(desc):
+        return RUNNER_REASON
+    if TRIAGE_ROLE.search(desc):
+        return CEILING_REASON
     if ALWAYS_CAPPED.search(desc):
         return CEILING_REASON
     if DEBUG_ROLE.search(desc) or SECURITY_ROLE.search(desc):

@@ -4,11 +4,10 @@ No flow touched → the `E2E Tests` item is left out of the checklist, not ticke
 
 **What this step must prove:** the user flows this phase touched work end to end on the candidate, through the real UI or public interface, with the assertions a user cares about.
 
-**Step 1: Name the flows and assertions.** From the spec (or the acceptance criteria in the phase file), list the
-user flows the phase changed or added and, per flow, the assertions that prove it works (e.g.
-"invalid field shows its message").
+**Step 1: Name the flows and assertions.** From the spec (or the phase file's acceptance criteria), list each
+user flow the phase changed or added and the assertions that prove it works.
 
-**Step 2: Pick the level that can actually exercise them.**
+**Step 2: Pick the level that can exercise them.**
 
 | Technology | Proves UI flows | Does **not** prove UI flows on its own |
 |---|---|---|
@@ -21,8 +20,8 @@ user flows the phase changed or added and, per flow, the assertions that prove i
 | Hybrid (web app + API) | browser tests for UI parts, integration tests for API parts | — |
 
 A **substitute** for the preferred tool counts only if it runs the same flows with the same
-assertions against the same candidate. Record which substitute ran and which flows/assertions it covered. A unit
-suite, a build or a screenshot is never a substitute for a UI flow.
+assertions against the same candidate. Record the substitute and the flows/assertions it covered. A unit
+suite, build or screenshot is never a substitute for a UI flow.
 
 **Step 3: Find the project's infrastructure.**
 - `playwright.config.*` → Playwright; `cypress.config.*` → Cypress; `vitest.config.*` with browser
@@ -35,14 +34,13 @@ suite, a build or a screenshot is never a substitute for a UI flow.
 **Step 5: Missing coverage.** A changed flow without a test gets one now — written from the
 requirement, seen failing once against a deliberately broken implementation, then green.
 
-**Locators** (the deploy E2E is the last gate): role and accessible name first (`getByRole('button', { name:
-'Save' })`, `getByLabel`); `getByText` only with `exact: true` inside a narrowed region (a landmark, dialog or
+**Locators** (the deploy E2E is the last gate): role and accessible name first; `getByText` only with `exact: true` inside a narrowed region (a landmark, dialog or
 test id).
 **Red only under load** (CI, parallel workers): reproduce with CI's worker count and `--repeat-each`; wait on
 what the user sees (web-first `expect`), never a fixed timeout.
 
-**No infrastructure for the needed level** (no browser runner, no UI test target): that is not a
-pass and not a skip. Either set up the smallest runner that can cover the flows (with the user's
+**No infrastructure for the needed level** (no browser runner, no UI test target): neither a
+pass nor a skip. Either set up the smallest runner that can cover the flows (with the user's
 agreement if it adds dependencies), or the E2E checkbox stays open and the phase stays `[!]` —
 record in the phase file which flows are unverified and why.
 

@@ -45,15 +45,15 @@ mention of the phase once `curl` gives 200 (else the task restarts it, `companio
 UI files but no checked `Design check` in the gate record → back to the task.
 
 `python3 "$DEV_DIR/scripts/merge-when-green.py" --repo <main checkout path> --pr <n> --follow-deploy`, its
-default limits, `run_in_background`, `timeout` 7200000. Never `gh pr merge`, not after an abort either:
-start the helper again. Exit **0** → `openbot.close_task`, `--status closed`, stop its link's server (`kill $(lsof -ti tcp:<port>)`), clean-up (below), start a
+default limits, `run_in_background`, `timeout` 7200000, output to a log. Never `gh pr merge`, not after an abort either:
+start the helper again. At its end a Shell runner, given the log and the exit code you got, verifies it (`runner.md`, "Merge"); act on its verdict, not on the raw log. Exit **0** with `on origin/<main>: yes` → `openbot.close_task`, `--status closed`, stop its link's server (`kill $(lsof -ti tcp:<port>)`), clean-up (below), start a
 queued phase; all phases of the milestone `[x]`/`[—]` on `origin/<main>` → a `milestone-end` task: "append
 `Milestone End pending: <milestone>` to STATE.md, then `/dev`". **3** (conflict) → `message_task` "conflict
 with <main>: bring in origin/<main>, resolve it (ci.md, step 1), then DONE", `--status repair`. **4** → `message_task` "CI red on <sha>:
 repair per ci.md, then DONE", `--status repair`. **5** → again; twice → tell the owner what blocks.
 **6** → `message_task` with its lines. **8** → close the task, `--status deploy-red`, a task `/dev debug
 <run url>`. **9** → `ci-watch.sh <merge sha>` with `DEV_CI_BRANCH=<main>` in the background; red → as 8.
-Others → its last lines to the owner. `close_task` only after exit 0 or a phase the owner drops.
+Others, and exit 0 with `on origin/<main>: no` → its last lines to the owner. `close_task` only after exit 0 or a phase the owner drops.
 
 ## Approvals beyond dev
 

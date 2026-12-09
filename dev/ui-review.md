@@ -23,14 +23,13 @@ Standalone mode like `/dev check`: reviews one part of the running product, writ
 
 ## 2. Screenshots of the running app
 
-Capture every view in scope. **Web:** prefer build + preview; on a dev server hide its overlays first (Astro toolbar, Next.js indicator, Vite error overlay).
-Read the port from the server's start log; check page title and URL before capturing. Playwright at 1440×900 and 390×844, light,
+Capture every view in scope. **Web:** prefer build + preview; on a dev server hide its overlays first.
+Read the port from the server's start log; check title and URL before capturing. Playwright at 1440×900 and 390×844, light,
 and dark via `prefers-color-scheme` if supported. **Native:** simulator shots. **Sub-states:** with a
 forms or states row or the ux subagent in scope (step 3), trigger error, success, empty and loading with throwaway
 input (never against production) and capture them — else the finding's evidence says "judged from code, not captured".
 
-Save into the screen's `src/` folder (`companion.md`) as `ui-<view>[-<state>]-<viewport>-<theme>.png` — the "before" set. Capture
-all views first, then **Show screen** once: "Real screen" (markers: step 4). App not
+Save into the screen's `src/` folder (`companion.md`) as `ui-<view>[-<state>]-<viewport>-<theme>.png` — the "before" set. Capture all views first, then **Show screen** once: "Real screen" (markers: step 4). App not
 startable → say why; screenshot-based analyses report `skipped: app not running`, the rest still run.
 
 ## 3. Analyses — parallel read-only subagents
@@ -59,12 +58,12 @@ whole codebase), requirement "the view serves its primary task for its primary u
 - **density** — `design/density-critique.md` applied to each screenshot, plus the rows above.
 - **design, ux** — the full design check (`design/INDEX.md`; ux: `ux-ui-design` Review mode) on the screenshots and `$UI_SCOPE`; ux severity 4/3/1–2 → critical/major/minor.
 
-Wait for all (15 minutes, retry once, as in the gate's review wave). Missing source under `$DEV_DESIGN_DIR`,
+Wait for all (15 minutes, retry once, as in the gate). Missing source under `$DEV_DESIGN_DIR`,
 unbuilt detector, no screenshot → `skipped: <reason>` in `UI-REVIEW.md` and step 6, never "no findings".
 
 ## 4. Findings, `UI-REVIEW.md`, decision
 
-Merge and deduplicate (same element, same problem = one finding). Analyzers report critical/note
+Merge duplicates (same element, same problem = one finding). Analyzers report critical/note
 (`CONTRACT.md`); map them once, here (guideline-checklist findings too):
 
 - **critical** — analyzer critical: the task cannot be completed, content is lost or unreadable.
@@ -81,7 +80,6 @@ Kind: ui | landing · Platform: web · Screenshots: desktop/mobile × light/dark
 | Analysis | Result |
 |---|---|
 | accessibility | 0 critical, 3 notes |
-| motion | skipped: animation standards not found |
 
 | ID | Severity | Where | Finding | Evidence | Acceptance criterion | Status |
 |---|---|---|---|---|---|---|
@@ -114,5 +112,5 @@ per finding: `fixed` or `not fixed: <reason>`.
 2. **Show screen**: building block "Before/After" per changed view, from the two screenshot sets.
 3. `/dev check` (`dev-check.md`) over the rework's files, `UI-REVIEW.md` and any pre-existing changes
    kept from the start (name those files). Its commit closes the run; commits not authorized → same
-   steps without committing, name the open ones. If it fails, stop as `dev-check.md` says.
-4. End in the chat: findings fixed / open, skipped analyses, and the gate result.
+   steps without committing, name the open ones.
+4. End in the chat: findings fixed / open, skipped analyses, gate result.

@@ -4,8 +4,8 @@ The gate cannot be skipped or configured away; its tier scales with risk.
 
 ## Project Commands per Stack
 
-Step D runs the project's typecheck, lint, test and build commands. **Run only what the project configures** — a missing linter or type checker is "not configured", not a failure; everything that runs must be green.
-Order: the CI workflow, then `Makefile`/`justfile` targets, then package scripts
+Step D runs typecheck, lint, test and build. **Run only what the project configures** — a missing linter or type checker is "not configured", not a failure; everything that runs must be green.
+Order: the CI workflow, `Makefile`/`justfile` targets, package scripts
 (`package.json`, `pyproject.toml`, `composer.json`), then the standard command of each tool the
 project configures or its stack always has (`cargo check`/`clippy`/`test`, `go vet`/`test`, `ruff check`,
 `mypy`, `pytest`, `swift test`, `dotnet test`; TypeScript without a typecheck script: `$PM tsc --noEmit`). `$PM` from the lock file: `pnpm-lock.yaml`, `bun.lock(b)`, `yarn.lock`; else `npm`.
@@ -32,7 +32,7 @@ At gate entry, `gate-tier.py` decides the tier:
 python3 "$DEV_DIR/scripts/gate-tier.py" --base <phase base> --type <@type> --tasks <n> [--gate full]
 ```
 
-`<phase base>` is the phase file's `Phase base:` line; a CI repair never changes it (none recorded →
+`<phase base>` is the phase file's `Phase base:` line, never changed by a CI repair (none recorded →
 the parent of its `roadmap: claim` commit; a `Phase head:` line: `state-old-format.md`). `*.md` files count only towards sensitive paths,
 not size. Line 1 is `small` or `large`, the `- …` lines are the reasons; copy both into the checklist
 header. Exit 2: git failed — fix the base ref, never guess a tier. `@gate: full` forces large (`--gate full`).
@@ -54,13 +54,13 @@ In planning a type only steers 4a.
 | `landing` | Taste pre-flight in either tier |
 | `refactor` | Similar-bugs scan also when code moved (Step C) |
 
-The rollback check and the smoke test also apply whenever `gate-tier.py` names `DB change:`.
+The rollback check and smoke test also apply whenever `gate-tier.py` names `DB change:`.
 
 ---
 
 ## Gate Checklist
 
-Appended to the phase file (`state.md`) at `[~]` → `[!]`.
+Appended to the phase file at `[~]` → `[!]`.
 
 ```markdown
 ## Quality Gate — Phase N: <Name>
@@ -108,20 +108,20 @@ Appended to the phase file (`state.md`) at `[~]` → `[!]`.
   opinion items without substitute:
   `- [x] Polish review — skipped: vibepolish not installed`. Such an item does not block the phase, never
   counts as "no findings", and is listed under "Skipped checks" in the gate summary.
-- **Evidence belongs to one state of the code.** After a fix, the review items (Step A) stay valid
-  as long as a checked `Fix review` carries the current state.
+- **Evidence belongs to one state of the code.** After a fix, the Step A review items stay valid
+  while a checked `Fix review` carries the current state.
   Typecheck + lint + tests, Base run, Production Build, E2E Tests, Similar-bugs scan, Fix
   review and their Second opinion items are always rerun on the final state. If the scope or the acceptance criteria
   change, rerun the affected reviews.
 - **A command whose output was not read has not run.** A pipe (`| tail`, `2>/dev/null`) can
-  swallow the exit status; in doubt, rerun without it.
+  swallow the exit status; in doubt, rerun without it. A Shell runner's verdict counts as read (`runner.md`).
 
 ---
 
 ## Step A — Review wave
 
 Dispatch every Step A item **in one message** as parallel foreground Agent subagents ("Analyzer
-dispatch" below). Record the wave's `@state` — Step B diffs against it. Rows tagged `5c` (`--triggers --step gate`)
+dispatch"). Record the wave's `@state` — Step B diffs against it. Rows tagged `5c` (`--triggers --step gate`)
 belong to this wave, `5g` to E2E.
 
 | Item | Analyzer / source | When |
@@ -147,8 +147,7 @@ prompt names both by absolute path (`$DEV_DIR/analyzers/…`) for the subagent t
 mode (`phase`; `fix` = Step B's fix diff only; `full`), the file list and, for `phase`/`fix`, the diff
 as a file, untracked files included (`git ls-files --others --exclude-standard`), the requirement,
 `$TECH_STACKS`, the page kind (`landing` or app UI), the settled decisions (the phase's `Decisions:`,
-do-not-propose-again ADRs, the threat model; verbatim or by path — a finding against one is FP, in the Design check a question) and its model (`models.md`). Ask for refutation;
-never hand over why the change is right. Its `Result:` line is the item's evidence; a
+do-not-propose-again ADRs, the threat model; verbatim or by path — a finding against one is FP, in the Design check a question) and its model (`models.md`). Ask for refutation; never hand over why the change is right. Its `Result:` line is the item's evidence; a
 finding without file:line, quoted line and failing input is an open question, not a finding. Spec
 checker and Second opinion too.
 
@@ -171,7 +170,7 @@ checked code, test red, restore, test green) and returns the test as a patch wit
 Dispatch it with `isolation: "worktree"` (an OpenBot task: `runtime.md`, "Subagent worktrees"), the phase HEAD sha and, as a second file, `git diff HEAD` plus untracked files: its
 worktree may start from `<main>` or in another checkout, so it first runs `git checkout --detach <sha>`,
 then applies only that second file.
-Its patch saved: `git worktree remove --force <path>`, `git branch -D` its own agent branch only. Simplicity never removes a
+Patch saved: `git worktree remove --force <path>`, `git branch -D` its own agent branch only. Simplicity never removes a
 requirement: a dropped criterion, error handling, trust-boundary validation, or security or
 data-integrity behaviour is critical.
 
@@ -182,7 +181,7 @@ test → invalid, not passed.
 
 **Timeouts.** A subagent running over 15 minutes: cancel, restart once (scope split if useful).
 Still no report → item open with "timeout", phase `[!]`, Step D may go on. Only an independent
-substitute counts (same analyzer file in another subagent, or an equivalent tool), never the implementer on its own change.
+substitute counts (same analyzer file in another subagent, or an equivalent tool), never the implementer.
 
 ## Step B — Fix
 
@@ -212,8 +211,7 @@ substitute counts (same analyzer file in another subagent, or an equivalent tool
 - A Fix review with a new critical finding starts the next round. Two analyses disagree → the
   requirement's wording decides; it does not → ask the user (once per run). **The limit counts attempts per
   finding, not rounds:** halt and report when the same critical finding — or a regression caused by
-  an earlier fix — is still open after 3 attempts. New, different findings neither reset nor use up
-  a count; rounds that only implement a user decision, only change test code, or only take along
+  an earlier fix — is still open after 3 attempts. New, different findings neither reset nor use up a count; rounds that only implement a user decision, only change test code, or only take along
   notes do not count. Backstop: halt after 6 counted rounds.
 
 ## Step C — Similar-bugs
@@ -223,8 +221,10 @@ input, whole codebase. A confirmed twin goes back through Step B; complex ones: 
 
 ## Step D — Verify
 
-1. **Typecheck + lint + tests and Production Build** per "Local or CI"; local full runs in parallel — two background commands
-   (their end wakes you; an OpenBot task: `runtime.md`); sequential only if both write the same output directory.
+1. **Typecheck + lint + tests and Production Build** per "Local or CI", in parallel (sequential only if both write the same output dir).
+   **Each run is a Shell runner's** (`runner.md`), all in one message: a `heavy run` (`runtime.md`) you start in the background and
+   a runner reads its log and exit code at the end, never you; any other command it runs in the foreground. Tick from its `CMD`
+   counts if its `STATE` equals your `check-evidence.py id` now; red: its `FAILED` and `ERRORS` go into the fix dispatch.
    Before `[gate-pass]` also run `python3 "$DEV_DIR/scripts/floor-guard.py" --base <phase base>` (`--root` as for the tier); its result
    (`floor-guard: 0 critical` or the list) joins that evidence. A critical finding blocks: undo it (`guard-…`: add the self-test or glob instead),
    or record it in `.floor-guard-allow` with the reason after the user's explicit approval. Notes
@@ -266,7 +266,7 @@ Permanent, in `docs/gates/phase-<N>.md` before the gate commit:
 
 **Evidence check:** `python3 "$DEV_DIR/scripts/check-evidence.py" check --before-commit` must
 exit 0. It lists open, evidence-less or stale items; rerun those (`covered:`
-items: only the Fix review). It checks consistency, not truth: reading the evidence stays your job.
+items: only the Fix review). It checks consistency, not truth: read the evidence yourself.
 
 **Gate commit** — once every other item is `[x]`, before any post-phase skill:
 `chore: quality gate — Phase N <name> [gate-pass]`.

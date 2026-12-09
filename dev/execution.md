@@ -9,11 +9,9 @@ The main session dispatches every implementer and reviewer itself.
   once per session with `python3 "$DEV_DIR/scripts/check-superpowers.py" --root <root>` (`blocked` → the
   steps needing it are blocked; `runtime.md`). Its prompts and scripts are used directly, its skill is
   not invoked (`sources.md` O1, O16).
-- **Phase branch** = the branch the session is on when the phase starts. Task branches merge into it;
-  nothing else is merged or pushed here.
+- **Phase branch** = the branch the session is on when the phase starts. Task branches merge into it; nothing else is merged or pushed here.
 - **Workspace:** `bash "$SDD/scripts/sdd-workspace" <plan file>` prints the git-ignored directory for
-  this phase. Ledger, briefs, reports and review packages live there as files;
-  the chat gets one status line per task (`Task 3: complete — 2 commits, review clean`).
+  this phase. Ledger, briefs, reports and review packages live there as files; the chat gets one status line per task (`Task 3: complete — 2 commits, review clean`).
 - **UI tasks** (the task creates or changes UI files, `gate.md`, whatever the phase `@type:`): pass the
   `design/INDEX.md` and `stack/INDEX.md` rows marked `4c` whose trigger the task meets (`--triggers --step 4c`,
   `SKILL.md` router). `ux-ui-design` among the available skills → whoever writes the UI code invokes
@@ -23,7 +21,7 @@ The main session dispatches every implementer and reviewer itself.
   (`gate.md`, "Local or CI").
 - **Before the first dispatch,** scan the plan for tasks that contradict each other or the spec. Rule
   on each (the spec is binding, the plan argues from it) and write `Ruling: <what> — <why>` to the
-  ledger; ask the user only if the answer changes what gets built and no reading of the spec decides it.
+  ledger; ask the user only if the answer changes what gets built and no reading of the spec decides.
 
 ## Small phase (no plan)
 

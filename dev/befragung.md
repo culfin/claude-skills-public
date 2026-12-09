@@ -1,6 +1,6 @@
 # Clarification — bundled round at run start, interview in rounds for architectural phases
 
-The interview replaces only the conversation of `superpowers:brainstorming`; sizing, the written design and its builder check stay there.
+The interview replaces only the conversation of `superpowers:brainstorming`; sizing, written design and builder check stay there.
 
 ## Procedure
 
@@ -9,9 +9,9 @@ The interview replaces only the conversation of `superpowers:brainstorming`; siz
    the phase file's `## Interview`. Whatever is decided there is not asked again; an interrupted
    interview resumes at its recorded frontier.
 2. **Gather facts yourself.** Anything code, configuration or documentation can answer is looked up, never asked. A running search is an open prerequisite: only
-   the questions that depend on it wait.
-3. **Decision tree.** First list the phase's decisions as a tree of dependent decisions. The **frontier** is every open decision whose prerequisites are
-   settled. Each round asks the whole frontier, then recompute it.
+   questions that depend on it wait.
+3. **Decision tree.** List the phase's decisions as a tree of dependent decisions. The **frontier** is every open decision whose prerequisites are
+   settled. Each round asks the whole frontier, then recomputes it.
    The tree visits each **checklist area** that applies — a decision from the user, a looked-up fact
    with its source, or "n/a: <why>":
    - roles and permissions; another account, organization or tenant; ids a caller supplies
@@ -34,7 +34,7 @@ The interview replaces only the conversation of `superpowers:brainstorming`; siz
      in plain text, no tool call; wait, the next `AskUserQuestion` comes after their answer.
    - The call right after an area's last answers opens with "More on <that area>, or next area?".
      Before it, update the checkpoint: the phase file's `## Interview` lists each settled area with
-     its decisions (delegated ones marked) and the open frontier.
+     its decisions (delegated marked) and the open frontier.
    - A new capability raised in the interview is not discussed: it goes to the spec's "Later" list
      and is offered as a ROADMAP.md backlog entry.
    A question with a UI/UX side shows its screen or prototype **before the `AskUserQuestion` call** (`companion.md`).
@@ -62,12 +62,12 @@ The interview replaces only the conversation of `superpowers:brainstorming`; siz
 ## Bundled round at run start
 
 1. Read only the remaining phases' lines in ROADMAP.md, their `Decisions:` lines included —
-   never their specs or plans. Collect the decisions that will clearly be needed and that only
-   the user can make; facts are looked up (step 2 above).
+   never their specs or plans. Collect the clearly needed decisions only
+   the user can make; look up facts (step 2).
 2. Ask them in one round as in procedure step 4 (up to four per call), each labelled with its phase,
    all calls before the first phase starts.
-3. Record each answer in ROADMAP.md on the phase's `Decisions:` line (`state.md`) — unclaimed phases
-   and the own only; phases another session claimed get no question and no line.
+3. Record each answer in ROADMAP.md on the phase's `Decisions:` line (`state.md`) — unclaimed and own
+   phases only; one another session claimed gets no question and no line.
 4. Nothing foreseeable → no round. Later questions are asked when they
    appear; an architectural phase still gets its interview, minus what is decided.
 5. **A `Quality:` phase** (also via `/dev next <N>`) starts 4a with one such round of every open owner question
@@ -82,6 +82,5 @@ The interview replaces only the conversation of `superpowers:brainstorming`; siz
   ("Record as ADR?").
 - **Format:** `docs/adr/NNNN-title.md`, numbered (highest existing + 1);
   create the directory only with the first ADR. Content: heading and one to three sentences
-  (context, decision, reason). "Rejected alternatives" only if the rejection is not
-  obvious.
-- The spec references the ADRs that came out of its interview.
+  (context, decision, reason); "Rejected alternatives" only if not obvious.
+- The spec references the ADRs from its interview.
