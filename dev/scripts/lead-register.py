@@ -20,7 +20,8 @@ kind: phase | roadmap (add, skip, reorder, init, archive) | milestone-end | debu
 status: queued | running | question | wait | done (DONE, merge pending) | merging | repair | merged |
 deploy-red | closed | dropped. `slots` counts phase tasks in running, question, wait or repair; exit 5 when
 --max (default 3) of them work at once in <repo>, or when phase_max (machine.py: $DEV_PHASE_MAX, else
-$DEV_MACHINE_HOME/config.json, default 8) of them work at once in all registers together. The machine count skips
+$DEV_MACHINE_HOME/config.json, default 6) of them work at once in all registers together, or when that count has reached phase_max minus the slots still
+unused of other repos' `phase_reserve` (machine.py: that repo keeps them free; its own lead may use them). The machine count skips
 `question` (the session waits for the owner and costs no CPU or tokens) and a task untouched for 12 h or without a
 valid `updated` (it died without a report: the lead updates the register at every report, so a live one is younger);
 both still count for the project cap. An unreadable register of another project is skipped. `worktrees` prints per
@@ -83,8 +84,8 @@ def save(path, d):
 
 
 def machine_working(own_path, own_tasks):
-    """Phase tasks that run now in every register: working, not waiting for the owner, touched within PHASE_TTL
-    (a task without a time-zone-aware `updated` is not counted)."""
+    """(all, {repo name in lower case: its own}) phase tasks that run now in every register: working, not waiting for
+    the owner, touched within PHASE_TTL (a task without a time-zone-aware `updated` is not counted)."""
     cutoff = datetime.datetime.now(datetime.timezone.utc) - datetime.timedelta(seconds=PHASE_TTL)
 
     def live(t):
@@ -98,15 +99,15 @@ def machine_working(own_path, own_tasks):
             return False
         return at.tzinfo is not None and at >= cutoff
 
-    n = sum(1 for t in own_tasks if live(t))
+    per = {own_path.stem.casefold(): sum(1 for t in own_tasks if live(t))}
     for f in home().glob("*.json"):
         if own_path.exists() and os.path.samefile(f, own_path):
             continue  # the own register (also on a case-insensitive disk): counted from the locked data
         try:
-            n += sum(1 for t in json.loads(f.read_text())["tasks"] if live(t))
+            per[f.stem.casefold()] = per.get(f.stem.casefold(), 0) + sum(1 for t in json.loads(f.read_text())["tasks"] if live(t))
         except (OSError, ValueError, KeyError, TypeError, AttributeError):
             continue  # another project's broken register blocks nobody
-    return n
+    return sum(per.values()), per
 
 
 def run(*cmd, cwd=None):
@@ -208,9 +209,12 @@ def main():
                 return 0
             if a.cmd == "slots":
                 n = sum(1 for t in tasks if t.get("kind") == "phase" and t.get("status") in WORKING)
-                total, cap = machine_working(path, tasks), machine.phase_max()
-                print(f"phase tasks working: {n} of {a.max} in {a.repo}, {total} of {cap} on the machine")
-                if n >= a.max or total >= cap:
+                (total, per), cap = machine_working(path, tasks), machine.phase_max()
+                # Unused slots reserved for other repos: this repo may not take them (its own reserve is free to it).
+                held = {r: k - per.get(r, 0) for r, k in machine.phase_reserve().items() if r != a.repo.casefold() and k > per.get(r, 0)}
+                kept = f", {sum(held.values())} kept free for {', '.join(sorted(held))}" if held else ""
+                print(f"phase tasks working: {n} of {a.max} in {a.repo}, {total} of {cap} on the machine{kept}")
+                if n >= a.max or total >= cap - sum(held.values()):
                     print("no free slot: " + ("project" if n >= a.max else "machine") + " cap reached")
                     return 5
                 return 0

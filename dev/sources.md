@@ -2,8 +2,7 @@
 
 `/dev` reads or invokes skills it does not own; each update is checked against this contract **before** it
 becomes active: `fits` → applied by an update watcher; `unclear` or `conflict` → held back, old version stays
-active, the user decides with `/dev updates`. Data for `scripts/check-source-update.py` (`--list-sources`,
-`--help`), the watcher and its review agent — not read during phase work. **Not covered:** `vibepolish` (in
+active, the user decides with `/dev updates`. **Not covered:** `vibepolish` (in
 this repository, own review) and every skill `/dev` does not reference.
 
 ## Sources

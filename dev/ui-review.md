@@ -24,7 +24,7 @@ Standalone mode like `/dev check`: reviews one part of the running product, writ
 ## 2. Screenshots of the running app
 
 Capture every view in scope. **Web:** prefer build + preview; on a dev server hide its overlays first.
-Read the port from the server's start log; check title and URL before capturing. Playwright at 1440×900 and 390×844, light,
+Start it on a `port take` port (`runtime.md`); check title and URL before capturing. Playwright at 1440×900 and 390×844, light,
 and dark via `prefers-color-scheme` if supported. **Native:** simulator shots. **Sub-states:** with a
 forms or states row or the ux subagent in scope (step 3), trigger error, success, empty and loading with throwaway
 input (never against production) and capture them — else the finding's evidence says "judged from code, not captured".

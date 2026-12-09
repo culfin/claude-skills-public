@@ -9,4 +9,6 @@ A step that is only a command and its outcome goes to a **Shell runner** (cheap,
 
 **Merge:** the helper runs in the background as before; the runner never merges. At its end it gets log and your exit code and adds `MERGE: PR <n> <state>; commit <sha>; on origin/<main>: yes|no` (`git fetch -q`, `gh pr view <n> --json state,mergeCommit`, `git merge-base --is-ancestor`); exit ≠ 0: the log's last 15 lines.
 
+**Servers:** a check that started a server or throwaway container ends with its stop (`runtime.md`) and `port check --holder <branch>` last; a port it lists → `fail`, naming it.
+
 **You:** act on the verdict, never rerun the same step to read why it failed. Test command without counts, `pass` without `STATE`, or a `STATE` that is not your `check-evidence.py id` now: no evidence, dispatch again. ERRORS too thin to pick a fix: `Read` a window of `LOG`. The fix dispatch gets `FAILED` and `ERRORS` verbatim.

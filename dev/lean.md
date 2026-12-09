@@ -1,7 +1,6 @@
 # Lean flow
 
-Read only with `defaults.flow: lean` in the ROADMAP.md frontmatter (the standard, `roadmap-creation.md`). It adds
-to `SKILL.md`, `commands.md` and `next.md`; the rest runs as usual.
+Read only with `defaults.flow: lean` in the ROADMAP.md frontmatter (the standard, `roadmap-creation.md`).
 
 `defaults.builder: codex|claude` builds a normal phase in 4c (missing or any other value → `claude`). Each phase's `@type:` and 4a decide first; sensitive wins over UI:
 

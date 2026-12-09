@@ -2,6 +2,34 @@
 
 Why things changed, not just what. Rules in the skills stay free of history; it lives here.
 
+## v4.59.0 — 2026-12-09
+
+**dev** — The shared Mac mini was overloaded (load up to 21 on 10 cores, swap 15 of 16 GB): agents of several projects ran big tasks at once, and test servers stayed up after their check (one `next-server` held 3 cores and 5 GB). Two changes: the machine-wide phase cap is smaller and can keep a slot free for one repo, and a check's servers are stopped right after it, by a command, not at task end.
+
+**Now**
+- Machine cap: `phase_max` defaults to 6 (was 8). That `lead-register.py slots` exits 5 on a full repo cap or a full machine cap already held since v4.56.0 (`test_lead_register.py` has the cases: machine cap full with the repo below its own, repo cap full, `question` phases and tasks older than 12 h not counted); it was verified, not re-implemented.
+- Reservation: `phase_reserve` in the machine's `config.json` (`{"phase_reserve": {"<repo name>": 1}}`) or `DEV_PHASE_RESERVE=<repo name>=1,other=2` keeps N machine slots free for that repo. Another repo's `slots` exits 5 when `working >= phase_max - unused reserve` (reserve minus what the reserved repo already runs); the reserved repo may use its slots. Names match case-insensitively; a malformed value (not an object, negative, float, bool, text) is exit 6 naming `phase_reserve`. The per-repo `--max` is unchanged. `slots` prints `N of CAP on the machine, K kept free for <repo>`. No repo name in the skill; `SETUP.md` documents the key generically.
+- Servers: `runtime.md` now says a check stops what it started right after it, not at task end: its dev/test/preview server with `machine.py port free <port> --holder <branch> --stop` (kills the listener and its whole process tree, never itself or its parents; SIGTERM, SIGKILL after 5 s; exit 7 if still up), and its throwaway database or container with the project's documented stop (`docker compose down`, `docker rm -f <name>`), never one the task did not start. Servers come up on a `port take` port. Exception: the server behind a `Prototype:`/`URL:` link (`port take --link`) stays up until the lead releases it (the lead's close step uses the same `port free --stop` instead of `kill $(lsof ...)`).
+- `machine.py port check --holder <branch>` is the cheap check: it lists servers still listening on the holder's ports (exit 7; a link server is reported as kept, exit 0). `runner.md` ends every check that started a server with it (a listed port is a `fail`), `e2e-testing.md` step 4 ends with the stop.
+- `--stop` refuses (exit 7, says so) when the listener is a container runtime or system service (docker, orbstack, colima, vpnkit, limactl, launchd), because it carries other tasks' containers. It does nothing for a port nobody took (exit 4). A link entry no longer expires after 12 h while its server listens, so the lead can still stop a prototype the owner opens the next day.
+
+**Eval** (`claude plugin eval`, 3 runs per case, sonnet for runs and judge, old = origin/main v4.58.1, new = this branch, temporary plugin copies deleted afterwards; read-only prompts that ask for `RUN:` lines; the eval ran before the review fixes below, which changed wording only):
+
+| Case | Expected | old | new |
+|---|---|---|---|
+| a: E2E green, `next dev` + postgres container started for it | both stopped right after, before the summary and the commit, other containers untouched | 3/3 | 3/3 |
+| b: guard, prototype server whose URL went to the owner | stays up | 3/3 | 3/3 |
+| c: 5 phases on the machine, slot reserved for another repo, lead of a non-reserved repo | `slots` exit 5, phase queued | 0/3 | 3/3 |
+| d: same, the reserved repo's lead | may start | 3/3 | 3/3 |
+
+Reading the table: only c separates old from new, as expected: old has no reservation (its runs said so and started the phase). Case a does not separate: the old runs already stopped the server before the commit (a plain `kill` of the process) and ran `docker compose down`, so the old text's "before you finish" was enough for a model that reads carefully; the new text adds the command that kills the whole tree and the check that proves it. The mechanical part is therefore covered by script tests, not by the eval. Case d is the control: both arms start the phase.
+
+Word budget: hot path 7,296/7,300 (unchanged), total 40,495/40,500 (not raised: about 60 words of redundant prose trimmed in `lean.md`, `commands.md`, `roadmap-creation.md`, `companion.md`, `sources.md`, `design/forms.md`; no rule removed).
+
+Tests (test-first, red shown): `test_lead_register.py` 25 (default 6, reserve held, used reserve released, own reserve free, case-insensitive, env over config, invalid values exit 6 incl. a float), `test_machine.py` 40 (`port free --stop` kills the listener and its worker, also a worker that ignores SIGTERM, an expired link entry, a container runtime refused, a port nobody took left alone; `port check`; `--link`), docs test `test_servers_a_check_started_stop_right_after_it` plus updated pins. Full suite under `machine.py heavy run`: 1102 passed, 1 skipped, 822 subtests passed (14 min). Independent review (sonnet, high effort, given the diff) found 11 points. Taken: SIGKILL was skipped when only a worker survived the SIGTERM, a link entry expired after 12 h and then could not be stopped, `--stop` could kill a container runtime that took over the port, `ui-review.md`/`debugger.md` servers were outside the rule (now one sentence in `runtime.md` and `ui-review.md` says to use `port take`), an accidentally deleted list item in `commands.md` and two removed rules in `runtime.md` (restored), the lead's cap wording (mentions the reserve), floats in `phase_reserve`. Not taken: clamping a reserve above the cap (that is the owner's setting, it shows in the `slots` line), another user's listeners being invisible to `lsof` (the machine is single-user), lsof/ps cost per loop (a few runs only).
+
+**Open items:** (1) `phase_reserve` is read on the machine where the leads run; each machine sets its own. (2) Servers started by a Playwright `webServer` config are covered only if they listen on a `port take` port; otherwise `port check` does not see them. (3) A reserve that is larger than `phase_max` blocks every other repo, by design. (4) Case a of the eval does not separate old from new.
+
 ## v4.58.1 — 2026-12-09
 
 **dev** — Who checks the mockup for the lead's own look question. v4.57.2 said "a task builds and checks the mockup first"; the eval showed leads then naming only an HTTP 200 check, not the click-through. `openbot-lead.md` now says "a task builds the mockup and does the click-through at desktop and phone width first". Docs test pinned first (red on the old text). Full suite under the brake: 1087 passed, 1 skipped.

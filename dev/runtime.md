@@ -60,7 +60,8 @@ its first 30 characters). `Phase 7: Export für Prüfberichte und Lieferscheine`
   <command>` in the background: it waits while the machine runs 2 (one per project) or its 1-minute load is
   above 2.5 × cores, frees the slot at the command's end and exits with its code. Exit 5 = not started: never
   run it unbraked; start it again later (`WAIT`). `heavy lock`/`heavy unlock` hold a slot across commands.
-  `machine.py` commands: `port take`, `port free`, `heavy run`, `heavy lock`, `heavy unlock`, `heavy status`, `status` — no others. Stop your dev servers and free their ports before you finish — not one behind a `Prototype:`/`URL:` link.
+  `machine.py` commands: `port take`, `port free`, `port check`, `heavy run`, `heavy lock`, `heavy unlock`, `heavy status`, `status` — no others.
+  Stop what a check started right after it, not at task end: its dev, test or preview server with `port free <port> --holder <branch> --stop`, its throwaway database or container with the project's documented stop (`docker compose down`, `docker rm -f <name>`); never one you did not start. Start servers on a `port take` port; `port check --holder <branch>` lists those still listening (exit 7). Exception: the server behind a `Prototype:`/`URL:` link (`port take <repo> --holder <branch> --link`, left alone by `port check`) stays up until the lead releases it.
 - **Screens:** `openbot.html_render` with the page's content; files with `openbot.attach_files_to_response` (`companion.md`).
 
 **The agent's own chat** (the lead: starts, relays, merges, closes): `openbot-lead.md`. Outside OpenBot
