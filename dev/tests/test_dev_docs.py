@@ -87,6 +87,11 @@ class DevDocsTests(unittest.TestCase):
         self.assertIn("| Spec checker with `Domain model:`; `/dev debug` with the cause unproven after a capable "
                       "pass | **critical** |", m)
         self.assertIn("Security review: critical", " ".join(text("commands.md").split()))
+        # v4.57.0: the hook enforces what models.md says (a fable dispatch names its reason; Explore is standard).
+        r = " ".join(text("runtime.md").split())
+        self.assertIn("or for `subagent_type: Explore`", r)
+        self.assertIn("fable also needs its reason in `description` (`models.md`: `critical: <reason>`, Fix attempt 3, "
+                      "Domain model, `/dev debug`, milestone/pre-release scan), else `opus`", r)
 
     def test_effort_follows_the_tier(self):
         # v4.48.0 (owner 2026-12-08: /dev picks model and effort per task): without a rule the agents left

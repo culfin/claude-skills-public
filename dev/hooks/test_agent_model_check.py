@@ -47,8 +47,9 @@ class AgentModelCheck(unittest.TestCase):
         self.assertDenied(call(tool="Task", description="d", prompt="x"))
 
     def test_named_model_passes(self):
-        for m in ("haiku", "sonnet", "opus", "fable"):
-            self.assertAllowed(call(description="d", prompt="x", subagent_type="Explore", model=m))
+        for m in ("haiku", "sonnet", "opus"):
+            self.assertAllowed(call(description="d", prompt="x", subagent_type="general-purpose", model=m))
+        self.assertAllowed(call(description="Security review (critical: sign-in)", prompt="x", model="fable"))
 
     def test_missing_effort_is_not_enforced(self):
         # The hook input carries no tool schema or host version: older Claude Code and other hosts have no
@@ -111,7 +112,7 @@ class AgentModelCheck(unittest.TestCase):
                 with self.subTest(d=d, m=m):
                     self.assertAllowed(call(description=d, prompt="x", model=m))
 
-    def test_capable_and_critical_roles_keep_opus_and_fable(self):
+    def test_capable_roles_keep_opus(self):
         # Fix agent: capable at attempt 2, critical at attempt 3 (v4.55.0, was round 3 / round 4); the security
         # review itself, debug, spec check with a domain model, milestone and pre-release scans, plans.
         for d in ("Fix agent (attempt 2: F3)", "Gate fix agent (attempt 3: F3)", "Fix agent (attempt 2: F3, F7)",
@@ -124,10 +125,119 @@ class AgentModelCheck(unittest.TestCase):
                   "/dev debug triage of crash", "Debug (critical: cause unproven)",
                   "Spec checker (critical: Domain model)", "Spec checker domain model",
                   "Milestone End full scan", "M3 performance review full", "Pre-release full scan",
-                  "Plan phase 12", "Write Phase 9 implementation plan"):
-            for m in ("opus", "fable"):
+                  "Plan phase 12", "Write Phase 9 implementation plan",
+                  "Pre-release Security review (fixes)", "Milestone End Security review (bug fixes)"):
+            with self.subTest(d=d):
+                self.assertAllowed(call(description=d, prompt="x", model="opus"))
+
+    # v4.57.0: critical tier (fable) must name its reason in `description`, as models.md says.
+    def assertNoReason(self, payload):
+        code, out = run(payload)
+        self.assertEqual(code, 0)
+        spec = out["hookSpecificOutput"]
+        self.assertEqual(spec["permissionDecision"], "deny")
+        why = spec["permissionDecisionReason"]
+        self.assertIn("models.md", why)
+        self.assertIn("critical = fable/xhigh", why)
+        # the deny names the accepted wording and the way out (opus)
+        for wording in ("critical: <reason>", "Security review (critical: sign-in)", "Fix agent (attempt 3: F3)",
+                        "Domain model", "dev debug", "milestone", "pre-release", "`model: opus`"):
+            self.assertIn(wording, why)
+
+    def test_fable_without_a_named_reason_is_denied(self):
+        for d in ("Security review", "Gate: Security review", "Security review phase 12", "Security review of implement auth",
+                  "Fix agent (attempt 2: F3)", "Fix agent (attempt 2: F3, F7)", "Fix agent (attempt 1: F7; attempt 2: F3)",
+                  "Fix agent (Versuch 2: F3)", "Fix agent (2nd attempt: F3)", "Fix agent (attempt 2: F3) milestone",
+                  "Plan phase 12", "Write Phase 9 implementation plan",
+                  "Review the auth module", "Analyze the crash", "d", "", "Security review (capable: api change)",
+                  "Critical review of auth", "Security review (critical)", "Security review (critical: )",
+                  # review points: a dishonest or loose marker or scope word is not a reason
+                  "Security review (non-critical: docs only)", "Security review (not critical: docs)",
+                  "Security review (non critical: docs)", "M3 performance review full",
+                  "Milestone End Performance review (full)", "Analyze milestone report", "Review full diff",
+                  "Plan phase 12 pre-release", "Review the whole thing, full audit"):
+            for m in ("fable", "claude-fable-5-2"):
+                with self.subTest(d=d, m=m):
+                    self.assertNoReason(call(description=d, prompt="x", model=m))
+
+    def test_fable_without_a_description_is_denied(self):
+        self.assertNoReason(call(prompt="x", model="fable"))
+        self.assertNoReason(call(description=123, prompt="x", model="fable"))
+
+    def test_task_tool_name_is_checked_for_the_reason_too(self):
+        self.assertNoReason(call(tool="Task", description="Security review", prompt="x", model="fable"))
+        self.assertAllowed(call(tool="Task", description="Security review (critical: sign-in)", prompt="x", model="fable"))
+
+    def test_fable_with_a_documented_reason_passes(self):
+        # Every critical-tier role of models.md / gate.md / commands.md / execution-waves.md with its wording.
+        for d in ("Security review (critical: sign-in)", "Security review (critical: payments, secrets)",
+                  "Gate: Security review (critical: personal data)", "Security review (critical:sign-in)",
+                  "Fix agent (attempt 3: F3)", "Gate fix agent (attempt 3: F3)", "Fix agent (attempt 3: F3, F9)",
+                  "Fix agent (attempt 1: F9; attempt 3: F3)", "Fix agent (Versuch 3: F3)", "Fix agent (3rd attempt: F3)",
+                  "Fix agent (attempt #3: F3)", "Fix (attempt 4: Task 3)", "Fix agent (attempt 2: F3, critical: cause unproven)",
+                  "Spec checker with Domain model", "Spec checker (Domain-model)", "Spec check domain model",
+                  "Spec checker phase 4 (Domain model: Invoice)",
+                  "/dev debug", "Debug the crash", "dev debug: cause unproven", "Debug (critical: cause unproven)",
+                  "Security review milestone full scan", "Milestone End full scan", "Pre-release full scan",
+                  "Security review (pre-release)", "Security review (full, milestone M3)",
+                  "Security review full scan of the codebase", "Review (critical: payments)",
+                  "Pre-release Security review (fixes)", "Gate: Security review (critical: secrets)",
+                  "Mandatory full scan", "Milestone M3 scan"):
+            for m in ("fable", "claude-fable-5-2"):
                 with self.subTest(d=d, m=m):
                     self.assertAllowed(call(description=d, prompt="x", model=m))
+
+    def test_reason_rule_does_not_touch_opus_sonnet_haiku(self):
+        for d in ("Security review", "Plan phase 12", "Fix agent (attempt 2: F3)", "d"):
+            for m in ("opus", "sonnet", "haiku", "claude-opus-5-5"):
+                with self.subTest(d=d, m=m):
+                    self.assertAllowed(call(description=d, prompt="x", model=m))
+
+    def test_ceiling_still_wins_over_a_named_reason_on_fable(self):
+        # A standard role on fable gets the ceiling deny (retry with sonnet), not the reason deny.
+        for d in ("Fix review (critical: sign-in)", "Implement Phase 4 (critical: sign-in)", "Explore auth (critical: sign-in)"):
+            with self.subTest(d=d):
+                self.assertCapped(call(description=d, prompt="x", model="fable"))
+
+    # v4.57.0: the Explore agent type is standard whatever its description says.
+    def test_explore_subagent_type_is_capped_at_sonnet(self):
+        for d in ("Find the auth flow", "Security review (critical: sign-in)", "Debug the crash", "Milestone End full scan",
+                  "Spec checker with Domain model", "Plan phase 12", "d", ""):
+            for t in ("Explore", "explore"):
+                for m in ("opus", "fable", "claude-opus-5-5"):
+                    with self.subTest(d=d, t=t, m=m):
+                        self.assertCapped(call(description=d, prompt="x", subagent_type=t, model=m))
+
+    def test_explore_deny_names_the_subagent_type_not_the_description(self):
+        # Review point: the generic ceiling text told an agent that had already named its reason to name it again.
+        code, out = run(call(description="Security review (critical: sign-in)", prompt="x", subagent_type="Explore",
+                             model="fable"))
+        why = out["hookSpecificOutput"]["permissionDecisionReason"]
+        for part in ("subagent_type: Explore", "`model: sonnet`", "general-purpose", "standard = sonnet/medium", "models.md"):
+            self.assertIn(part, why)
+
+    def test_explore_with_plugin_prefix_or_padding_is_capped(self):
+        for t in ("plugin:Explore", " Explore ", "EXPLORE", "agents:explore"):
+            with self.subTest(t=t):
+                self.assertCapped(call(description="Find it", prompt="x", subagent_type=t, model="opus"))
+
+    def test_non_string_subagent_type_fails_open(self):
+        for t in (["Explore"], 7, None, {"a": 1}):
+            with self.subTest(t=t):
+                self.assertAllowed(call(description="Find it", prompt="x", subagent_type=t, model="opus"))
+
+    def test_explore_subagent_type_without_description_is_capped(self):
+        self.assertCapped(call(prompt="x", subagent_type="Explore", model="opus"))
+
+    def test_explore_subagent_type_on_sonnet_or_haiku_passes(self):
+        for m in ("sonnet", "haiku", "claude-sonnet-5-5"):
+            with self.subTest(m=m):
+                self.assertAllowed(call(description="Find the auth flow", prompt="x", subagent_type="Explore", model=m))
+
+    def test_other_subagent_types_are_not_capped_as_explore(self):
+        for t in ("general-purpose", "feature-dev:code-explorer", "Plan", "feature-dev:code-reviewer"):
+            with self.subTest(t=t):
+                self.assertAllowed(call(description="Plan phase 12", prompt="x", subagent_type=t, model="opus"))
 
     def test_other_tools_pass(self):
         self.assertAllowed(call(tool="Bash", command="ls"))
