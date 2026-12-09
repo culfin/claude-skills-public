@@ -9,7 +9,7 @@ this repository, own review) and every skill `/dev` does not reference.
 
 `reads` are paths relative to the source root. `design/INDEX.md`, `stack/INDEX.md` and
 `scripts/check-superpowers.py` there are references the checker resolves to their rows or required paths;
-they belong to `/dev` — a reviewer must not expect them inside a candidate. A new use
+they belong to `/dev`, not to a candidate. A new use
 of a source adds its paths here in the same commit.
 
 | id | kind | location | reads | overrides |
@@ -38,8 +38,7 @@ of a source adds its paths here in the same commit.
 
 ## Overrides — where `/dev` deliberately departs from a source
 
-An update that strengthens the overridden behaviour is fine; one that makes the override impossible
-(the source enforces it, or `/dev`'s instruction no longer applies) is a contradiction.
+An update that strengthens the overridden behaviour is fine; one that makes the override impossible is a contradiction.
 
 - **O1** `subagent-driven-development` stops after tasks and per-task reviews: no
   `finishing-a-development-branch`, no nested worktree, no final whole-branch review (`execution.md`).
@@ -87,7 +86,7 @@ An update that strengthens the overridden behaviour is fine; one that makes the 
 
 ## Invariants — must hold after every update
 
-An update that would flip one of these is a contradiction (verdict `conflict`), whatever else it improves.
+An update that would flip one of these is a contradiction (verdict `conflict`).
 
 - **I1 Restrained `ui`, bold `landing`.** Product UI stays restrained and follows the project's component
   library; bold, expressive design is for `@type: landing` only.

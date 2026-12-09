@@ -40,11 +40,9 @@ A screen that only has "success" plus a spinner is unfinished.
 
 ## Empty
 
-- First use: say what will appear here and offer the one action that fills it
-  ("Create your first project"). A small preview or illustration is optional,
+- First use: say what will appear here and offer the one action that fills it. A small preview or illustration is optional,
   never required.
-- No results: name the filter or query that caused it and offer a way out
-  (clear filters, check spelling, broaden the search).
+- No results: name the filter or query that caused it and offer a way out.
 - Cleared ("all done"): confirm the good news briefly; no call to action is
   needed.
 - Never show a bare table header with no rows and no explanation.

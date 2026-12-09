@@ -7,7 +7,7 @@ little in the way as possible — not to teach the product. Empty states themsel
 ## Define the first useful moment
 
 - Name one concrete action or result that shows the product's value (the
-  first report generated, the first item synced, the first invoice sent).
+  first report generated).
 - Design the first run as the shortest path to that moment. Anything not
   needed for it is deferred.
 - Write the moment down in the phase plan so it can be measured later.
@@ -25,7 +25,7 @@ little in the way as possible — not to teach the product. Empty states themsel
 |---|---|---|
 | Contextual hints | many features, people learn by doing | show a hint once, at the moment the feature becomes relevant; dismissable |
 | Setup steps | the product cannot work without configuration | as few steps as possible, progress visible, optional steps skippable |
-| Sample content | an empty product is meaningless (dashboards, boards) | labelled as sample, realistic, removable in one action |
+| Sample content | an empty product is meaningless | labelled as sample, realistic, removable in one action |
 | Short guided tour | three to five core concepts | skippable at any point, highlights what to do, not everything that exists |
 
 Mixing is fine; a long tour plus a long wizard is not. Avoid tours that start
@@ -42,7 +42,7 @@ before the person has any context for them.
   right before the feature that needs them, with one sentence explaining why.
   Never batch them at launch.
 - Every non-essential step has "skip" or "later", and skipped items resurface
-  in the product (a checklist, a settings badge), not as nagging modals.
+  in the product, not as nagging modals.
 
 ## Mobile specifics
 

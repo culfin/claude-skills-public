@@ -16,7 +16,7 @@ The matrices below list what the index does not cover (skills, design, analyzers
 its own item and fallback ("Next.js" below); its bundled-docs index row is the same source, not a second review.
 
 **Next.js — where the knowledge comes from** (`nextjs` in `$TECH_STACKS`). Next.js 16.3+ ships
-version-matched docs in the package. A subagent reads
+version-matched docs. A subagent reads
 `node_modules/next/dist/docs/index.md` of the `next` the project resolves (in a monorepo: the
 app's own) and from there only the pages that match the changed files or planned routes; it
 returns findings or a ≤ 40-line digest, never the docs. No bundled docs (older Next.js,
@@ -78,7 +78,7 @@ ops and dependency row reads the tier script's reasons, not a path list here.
 
 **Analyzers:** each analysis is a subagent with its file from `analyzers/` (dispatch: `gate.md`,
 "Analyzer dispatch"), for every stack. Extra stack-specific
-analyses go into `defaults.phase-types` in ROADMAP.md; `/dev` depends on none. Former skill names in those lists (`bug-prospector`, `security-audit`, `performance-check`, `review-changes`, `scan-similar-bugs`, `dead-code-scanner`, `ui-scan`) mean the matching analyzer.
+analyses go into `defaults.phase-types`; `/dev` depends on none. Former skill names in those lists (`bug-prospector`, `security-audit`, `performance-check`, `review-changes`, `scan-similar-bugs`, `dead-code-scanner`, `ui-scan`) mean the matching analyzer.
 
 **Rules:**
 - Tech-Stack Reviews and Security Review are **read-only**: they flag, never fix.

@@ -1,6 +1,6 @@
 # `/dev ui [scope]` — Analyse a UI and rework it
 
-Standalone mode like `/dev check`: reviews one part of the running product, writes `UI-REVIEW.md`
+Standalone like `/dev check`: reviews one part of the running product, writes `UI-REVIEW.md`
 (project root), changes code for uncertain findings only after approval. Screens: `companion.md`.
 
 ## Precondition
@@ -113,4 +113,4 @@ per finding: `fixed` or `not fixed: <reason>`.
 3. `/dev check` (`dev-check.md`) over the rework's files, `UI-REVIEW.md` and any pre-existing changes
    kept from the start (name those files). Its commit closes the run; commits not authorized → same
    steps without committing, name the open ones.
-4. End in the chat: findings fixed / open, skipped analyses, gate result.
+4. End in the chat: findings fixed/open, skipped analyses, gate result.

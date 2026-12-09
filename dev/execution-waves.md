@@ -4,7 +4,7 @@ With a plan (`@plan:`); `execution.md` Setup applies.
 
 ## Ledger
 
-`<workspace>/progress.md`, first line `# SDD ledger — plan: <plan file>`. Every task transition gets a line:
+`<workspace>/progress.md`, first line `# SDD ledger — plan: <plan file>`. Each task transition gets a line:
 
 ```
 Task 2: dispatched (worktree /abs/path, branch task-2, BASE 3f9c2a1)
@@ -74,6 +74,6 @@ behavior-changing task's report → `base-run.py --base <its BASE>`; a test gree
 phase branch one by one in plan order (`git merge --no-ff <task branch>`, or cherry-pick its commits)
 and have a Shell runner (`runner.md`) run the merged task's tests after each merge; a task whose merge turns them red goes
 back into its fix loop. A conflict → `git merge --abort`, and run that task again serially on top of
-the merged state (same brief, same review loop). Then remove the task worktrees (`git worktree remove
+the merged state (same brief and review loop). Then remove the task worktrees (`git worktree remove
 <path>`) and delete merged task branches with `git branch -d`; an unmerged
 branch stays and is named in the ledger.

@@ -10,7 +10,7 @@ If `.github/workflows/` exists, CI checks the gate commit while `/dev` goes on. 
    note the answer (a route, or `no CI this run`) under the phase file's (or check file's; old
    format: STATE.md) `## CI` and follow it.
    CI runs only on `pull_request` (the workflows' `on:`) and the project takes PRs → the route is a
-   PR from the phase branch to `<main>` (`gh pr create`), opened once, never merged here; later pushes update it. Name its URL in your answer. Never push to a protected or production branch for this. **One push, one CI run per phase:** a
+   PR from the phase branch to `<main>` (`gh pr create`), opened once, never merged here; later pushes update it. Name its URL in your answer. Never push to a protected or production branch for it. **One push, one CI run per phase:** a
    phase's gate commit goes out together with its completion commit (`SKILL.md` 7.5), which carries
    the gate SHA's `## CI` line into `docs/gates/`. A CI repair or a `/dev check` round (review findings) goes
    out once, when its checks are green, never commit by commit: every push to an open PR cancels the run of
@@ -55,7 +55,7 @@ If `.github/workflows/` exists, CI checks the gate commit while `/dev` goes on. 
 
 **Repairing a red CI SHA of a phase, closed or not.** A deleted phase file comes back first,
 unchanged (`git checkout <gate sha> -- .dev/phase-<N>.md`): its fix reviews, Codex's too, read the requirement there;
-the commit closing the repair deletes it again. Open a short checklist in
+the commit closing the repair deletes it again. Open a checklist in
 `docs/gates/phase-<N>.md` (in the phase file before completion) and let `check-evidence.py check
 <that file> --before-commit --repair` check it like a gate:
 

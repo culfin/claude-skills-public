@@ -22,7 +22,7 @@ phases of at most ~500 lines, each mergeable alone:
 - Name each `Phase N.<k> — <capability>` under the original number, with its own `@type:`.
 - Only `[ ]` phases are cut; `[~]`, `[!]`, `[x]` and `[—]` stay as they are.
 
-One `AskUserQuestion`: the cut (Recommended), with the phase list and their size estimates, or keep
+One `AskUserQuestion`: the cut (Recommended), with the phase list and sizes, or keep
 it as one phase. The user's choice stands; record it on the phase's `  - Decisions:` line.
 
 ## Acceptance criteria

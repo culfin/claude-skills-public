@@ -1,6 +1,6 @@
 # Clarification — bundled round at run start, interview in rounds for architectural phases
 
-The interview replaces only the conversation of `superpowers:brainstorming`; sizing, written design and builder check stay there.
+The interview replaces only the conversation of `superpowers:brainstorming`; sizing, design and builder check stay there.
 
 ## Procedure
 
@@ -9,7 +9,7 @@ The interview replaces only the conversation of `superpowers:brainstorming`; siz
    the phase file's `## Interview`. Whatever is decided there is not asked again; an interrupted
    interview resumes at its frontier.
 2. **Gather facts yourself.** Anything code, configuration or documentation can answer is looked up, never asked. A running search is an open prerequisite: only questions that depend on it wait.
-3. **Decision tree.** List the phase's decisions as a tree of dependent decisions. The **frontier** is every open decision whose prerequisites are
+3. **Decision tree.** List the phase's decisions as a tree. The **frontier** is every open decision whose prerequisites are
    settled. Each round asks the whole frontier, then recomputes it.
    The tree visits each **checklist area** that applies — a decision from the user, a looked-up fact
    with its source, or "n/a: <why>":
@@ -23,7 +23,7 @@ The interview replaces only the conversation of `superpowers:brainstorming`; siz
    **Domain probes:** for each domain in `probes/domains.md` the phase touches (and the project's
    `.dev/probes.md`, if present), add its two or three most relevant probes to the tree.
 4. **Decisions in rounds** via `AskUserQuestion`: up to four mutually **independent**
-   questions per call (more → further calls in the round). Each question
+   questions per call (more → further calls). Each question
    changes what gets built, names the fact it rests on (`file:line`, doc or "today: …"),
    and offers 2–4 concrete options, each with its trade-off, the recommended one first with
    "(Recommended)". **Never as free text** with (a)/(b)/(c) — not even in the first round.

@@ -61,7 +61,7 @@ In full-codebase mode `entire codebase` replaces `N files` (here and in step 4).
 **4. Post-check summary** — after the check commit:
 
 - **≥ 3 findings across all checks:** a findings table in the chat — grouped by category (critical / notice), tools that ran, what was fixed — also without ROADMAP.md.
-- **< 3 findings:** chat only, two lines:
+- **< 3 findings:** chat only:
 
 ```
 ✓ All checks green — [N critical + M notices fixed]

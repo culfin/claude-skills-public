@@ -29,7 +29,7 @@ All phases `[x]` or `[—]`; it starts on its own after the last phase (`SKILL.m
    - **Security review** (full mode) — the whole milestone scope (cross-cutting risks).
    - Critical findings: fix before proceeding. Non-critical: `gate.md` Step B triage, `--by "milestone <name>"`.
 3. **Mandatory: Dead-code scan** (`analyzers/dead-code.md`, quick mode), regardless of configuration.
-   Show the findings; fix the safe ones (unused imports, unreferenced functions), ask before larger removals.
+   Show the findings; fix the safe ones, ask before larger removals.
 4. Re-run typecheck + lint (`gate.md`, "Project Commands per Stack") after any fixes from steps 2–3.
    **Register:** `quality-register.py verify --apply` (entries whose files are gone → `dropped: code removed`);
    read the code of each `check:` entry, `set` it `fixed: <sha>` (`git log -S`) or leave it. Then plan the
@@ -63,7 +63,7 @@ All phases `[x]` or `[—]`; it starts on its own after the last phase (`SKILL.m
 
 **Triggered by:** "drop it", "do something else", "stop", "cancel" or similar during an active `[~]` or `[!]` phase.
 
-1. **Stop current work immediately,** including background implementers (TaskStop or the host's stop); record each as `interrupted` in the ledger (`execution.md`).
+1. **Stop current work,** including background implementers (TaskStop or the host's stop); record each as `interrupted` in the ledger (`execution.md`).
 2. **AskUserQuestion** (single-select):
    - **Pause phase** (Recommended) — Pause Session (above), keep phase `[~]`/`[!]`, resume later with `/dev next`
    - **Skip phase** — mark `[—]` with reason, move to next phase
@@ -89,7 +89,7 @@ made. Otherwise read and follow `debugger.md`, then back to the `[~]` phase.
 2. Update ROADMAP.md: `[—]` + `<!-- skipped: <reason> -->`
 3. A phase file of the skipped phase on this branch: delete it.
 4. Commit.
-5. **Show the updated roadmap in the chat**, the skipped phase marked `[—]` with its reason.
+5. **Show the updated roadmap in the chat**, the skipped phase marked `[—]`.
 6. Return to Session Start.
 
 ---
