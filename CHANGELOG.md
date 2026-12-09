@@ -8,7 +8,9 @@ Why things changed, not just what. Rules in the skills stay free of history; it 
 
 **Now** `hooks/agent-model-check.py` reads the role from `description` and denies opus/fable for: an Implementer (`Implement …`), a Fix agent in round 1 or 2 (`fix round 1`, `Fixrunde 2`), Fix review and Similar-bugs scan in every round, task/diff/performance/tech-stack/accessibility/UX/polish/design reviews, triage, classification, sorting and dedupe. The reason says to retry with `sonnet` (haiku where `models.md` says cheap), or to describe a different role by its name. Never capped: a description naming security, debug, spec checking or a domain model, Milestone End (`M<n>`), `full` or pre-release scans; Fix agent round 3+ keeps opus/fable; research, mapping and planning are not matched. `models.md` is unchanged; `runtime.md` names the ceiling.
 
-**Replay** on the same seven days (787 opus/fable dispatches): 287 denied, ~407 M of ~1,920 M opus tokens (cache reads at 0.1), i.e. about a fifth of opus use moves to sonnet; the 500 kept are security reviews, late fix rounds, milestone scans, research and plans. Tests: hook 11 (3 new, with subtests per description and model, test-first), full suite green.
+**Replay** on the same seven days (787 opus/fable dispatches): 287 denied, ~229 M of ~1,090 M opus tokens (cache reads at 0.1), i.e. about a fifth of opus use moves to sonnet; the 500 kept are security reviews, late fix rounds, milestone scans, research and plans. Tests: hook 11 (3 new, with subtests per description and model, test-first), full suite green.
+
+*Corrected the same day:* the first count read every `usage` line, but the transcripts write the usage of one API response up to three times (same `message.id`). It said ~407 M of ~1,920 M; counted once per `message.id` it is ~229 M of ~1,090 M. The shares (opus 66 %, sonnet 30–31 %) and the fifth hold; the dispatch counts were never affected.
 
 ## v4.53.4 — 2026-12-09
 
