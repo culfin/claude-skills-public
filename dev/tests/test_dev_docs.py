@@ -506,7 +506,7 @@ class DevDocsTests(unittest.TestCase):
         self.assertIn("A `Prototype:`/`URL:` link → `--note`; name it at each mention of the phase once `curl` gives 200", lead)
         self.assertIn("stop its link's server", lead)
         self.assertIn("stays up until the lead releases it", " ".join(text("runtime.md").split()))
-        self.assertIn("screen or prototype **before the `AskUserQuestion` call** (`companion.md`)",
+        self.assertIn("shows its Visual Companion page (`runtime.md`) or prototype **before the `AskUserQuestion` call** (`companion.md`)",
                       " ".join(text("befragung.md").split()))
 
     def test_child_task_followups(self):
@@ -663,23 +663,33 @@ class DevDocsTests(unittest.TestCase):
     def test_look_decisions_are_checked_mockups(self):
         # Owner 2026-12-09: a decision about look or interaction (variants, layout, tab shape, icons) is never a
         # text sketch or ASCII preview in a card, but a clickable browser mockup on a checked URL.
+        # Owner 2026-12-09 (v4.59): "bitte diese dinge immer im browser als Vorschau zeigen" and "zeig die dinge
+        # im visual companion": the mockup is the superpowers Visual Companion, also for behaviour questions.
         r = " ".join(text("runtime.md").split())
         lead = " ".join(text("openbot-lead.md").split())
-        for needle in ("**A decision about look or interaction** (variants, layout, tab shape, icons): never a text sketch or ASCII preview",
-                       "a clickable browser mockup with all variants (switchable or side by side)",
-                       "the URL the owner opens (not localhost) answers 200 and a browser click-through over that exact URL shows "
-                       "each variant and its controls react, at desktop and phone width",
-                       "(the project's own prototype-check skill, if it has one)",
-                       "The question links that URL; a `QUESTION` carries it as `URL: <link>`"):
+        for needle in ("**A decision about look or interaction** (variants, layout, flow, behaviour e.g. on overlap)",
+                       "goes to the Visual Companion, never a text sketch, ASCII preview or `Screen:` page; factual or legal questions stay text",
+                       "Every project, lead and task, no consent offer: read `<superpowers root>/skills/brainstorming/visual-companion.md` (active install)",
+                       "and write the page into its `screen_dir`: all options side by side or as clickable mini flows, one plain sentence each, the recommendation marked, chosen by click",
+                       "Click through its `url` first (unresolvable here: `127.0.0.1:<port>` instead, say so): each option reacts, at desktop and phone width",
+                       "a `QUESTION` carries `URL: <link>` (owner only); dead before a relay → `start` again",
+                       "Outside a task the session asks.",
+                       "The pick: the last `choice` in `state_dir/events` (read before the next page clears it) or the chat answer; then `… stop`",
+                       "A large draft: its prototype (`companion.md`), variants chosen here"):
             self.assertIn(needle, r)
-        self.assertIn("a `QUESTION` about a look or interaction variant without a checked `Prototype:`/`URL:` link (a `Screen:` page is none) "
+        self.assertIn("a `QUESTION` about look or behaviour without a checked Visual Companion `URL:` link "
+                      "(not a `Screen:` page; a `Prototype:` link only to accept a large draft) "
                       "goes back with `openbot.message_task`, the owner is not asked", lead)
-        self.assertIn("a task builds the mockup and does the click-through at desktop and phone width first", lead)
-        self.assertIn("(an owner decision on look: `runtime.md`)", " ".join(text("companion.md").split()))
+        self.assertIn("a task builds and clicks through the page at desktop and phone width first", lead)
+        comp = " ".join(text("companion.md").split())
+        self.assertIn("(an owner decision on look: `runtime.md`)", comp)
+        self.assertIn("The options in the Visual Companion (`runtime.md`)", comp)
+        self.assertNotIn("Answer via `AskUserQuestion` |", comp)
         self.assertIn("`runtime.md`, \"Asking for the user\"", lead)
-        for f in DEV.rglob("*.md"):  # /dev stays generic: no project skill by name
+        for f in DEV.rglob("*.md"):  # /dev stays generic: no project skill or host by name
             if "tests" not in f.relative_to(DEV).parts:
                 self.assertNotIn("prototyp-vorschau", f.read_text(), f.name)
+                self.assertNotIn(".ts.net", f.read_text(), f.name)
 
     def test_openbot_lead(self):
         # Package B 2026-12-06: a lead merged by hand after aborting the helper (`--max-min 9`, then

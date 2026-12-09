@@ -10,33 +10,30 @@ with the styles below). Write it with the `Write` tool, never via `cat`/heredoc.
 - **Colors only via these variables** (they follow the host theme): `var(--success)` done/good,
   `var(--warning)` notice/in progress, `var(--error)` critical/blocker, `var(--accent)`
   current/recommended; surfaces `var(--bg-secondary)`, lines `var(--border)`.
-- **The recommended option** visibly carries "Recommended" and **the same label** as the option in
-  `AskUserQuestion`.
+- **The recommended option** visibly carries "Recommended" and **the same label** as in the question.
 - **Real content** instead of placeholders wherever it changes the decision: the project's field names,
   values, texts.
 
 ### Building block: UI decision
 
-Every question with a UI/UX side: options as cards with a mockup. In an `@type: ui` phase, generate the variants per `design/INDEX.md`'s
+A choice's Visual Companion page (`runtime.md`): options as cards with a mockup. In an `@type: ui` phase, generate the variants per `design/INDEX.md`'s
 "4a ui: show variants" row, not ad hoc layouts.
 
 ```html
 <h2>Where does the PDF export live?</h2>
-<p class="subtitle">Answer in the chat.</p>
 <div class="cards">
-  <div class="card" style="border:2px solid var(--accent)">
+  <div class="card" data-choice="a" onclick="toggleSelect(this)" style="border:2px solid var(--accent)">
     <div class="card-image"><div class="mockup"><div class="mockup-header">Result header</div><div class="mockup-body">
-      <div style="display:flex;justify-content:space-between;align-items:center;gap:16px"><strong>Soft lens OD/OS</strong><span class="mock-button">PDF</span></div>
-      <div class="mock-content" style="height:60px"></div></div></div></div>
+      <div style="display:flex;justify-content:space-between;align-items:center;gap:16px"><strong>Soft lens OD/OS</strong><span class="mock-button">PDF</span></div></div></div></div>
     <div class="card-body"><h3>Button in the result header <span style="color:var(--accent)">· Recommended</span></h3><p>Visible right where the result is.</p></div>
   </div>
-  <div class="card"><div class="card-body"><h3>Menu entry</h3><p>Tidy, but hidden.</p></div></div>
+  <div class="card" data-choice="b" onclick="toggleSelect(this)"><div class="card-body"><h3>Menu entry</h3><p>Tidy, but hidden.</p></div></div>
 </div>
 ```
 
 ### Building block: State grid
 
-For every UI option shown: the view when empty, loading, error, success.
+For every UI option shown: empty, failed, done (loading where it lasts).
 
 ```html
 <h2>Export button: states (excerpt)</h2>
