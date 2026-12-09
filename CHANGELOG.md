@@ -2,6 +2,18 @@
 
 Why things changed, not just what. Rules in the skills stay free of history; it lives here.
 
+## v4.57.1 — 2026-12-09
+
+**dev** — The Fable reason rule follows `models.md` for scans. **The gap:** v4.57.0 accepted a milestone / pre-release / full scan on Fable (the word `scan`, or a Security review, with `milestone`, `pre-release` or `full`), because the brief said so. `models.md` (rows "Security review" and "Milestone End and pre-release full scans") says otherwise: only the Security review of a pre-release full scan is critical; Milestone End scans and every other pre-release full scan are capable (Opus). So "Milestone End full scan", "Pre-release full scan" or "Bug hunt full scan" ran on Fable without any reason. The docs win.
+
+**Now** `hooks/agent-model-check.py`: a scan counts as a reason only for a Security review that says `pre-release`. Denied on Fable unless it carries `critical: <reason>` or is that Security review: `Milestone End full scan`, `Pre-release full scan`, `Milestone End Security review` and `Security review (full mode)`. A bare "full" is no reason, because `commands.md` calls the Milestone End Security review "full mode" as well. The deny message says so and still names `model: opus`. Opus is unaffected. `runtime.md` names the rule; `models.md` unchanged.
+
+**Note on v4.57.0:** its squash commit title on main kept a placeholder, "(#PR) (#110)": the branch commit was written before the PR number existed. Not corrected, no force-push on main. The v4.57.0 entry below is history; the scan wording there is superseded by this entry.
+
+Word budget: hot path unchanged 7,300/7,300, total 40,400 → 40,404/40,500. No eval: `models.md` and the other docs the model reads are unchanged, only the hook and its description in `runtime.md`.
+
+Tests (test-first): hook 26 tests (unchanged count), 424 subtests (was 399): scan descriptions moved from the allowed to the denied list (18 failures before the change), plus the review's bare "full" cases. Full suite (`dev/hooks dev/tests deps/tests`, under `machine.py heavy run`): 1081 passed, 1 skipped. Independent review (sonnet, high effort) found: a bare "Security review (full mode)" / "(full)" still passed on Fable although it is also the wording of the Milestone End Security review (fixed: only `pre-release` counts; the brief's "pre-release/full" was narrowed because the docs cannot tell the two apart), a stale CHANGELOG (this entry), a long docstring line (wrapped); left open: "Pre-release review security", "Pre-release Security-review" and "Sicherheitsreview Pre-Release" are denied on Fable because the Security review role is matched as "security review/audit/scan/analysis"; the deny names the accepted wording and `critical:` works.
+
 ## v4.57.0 — 2026-12-09
 
 **dev** — The model hook enforces what `models.md` already says about the critical tier, and caps Explore by its type. **The gaps v4.55.0 left open:** (1) `models.md` says every capable or critical dispatch names its reason in the Agent `description`, but the hook only checked the standard roles: a Fable dispatch described "Phase 7 review" or "Plan phase 12" went through, and only 2 of 92 Fable dispatches in the week measured for v4.55.0 said why. (2) Explore was capped only when the description said "Explore"; `subagent_type: Explore` with a description such as "Find the login route" on Opus passed (the field is in `tool_input`, as the transcripts of real runs show).

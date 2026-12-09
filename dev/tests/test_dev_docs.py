@@ -91,7 +91,7 @@ class DevDocsTests(unittest.TestCase):
         r = " ".join(text("runtime.md").split())
         self.assertIn("or for `subagent_type: Explore`", r)
         self.assertIn("fable also needs its reason in `description` (`models.md`: `critical: <reason>`, Fix attempt 3, "
-                      "Domain model, `/dev debug`, milestone/pre-release scan), else `opus`", r)
+                      "Domain model, `/dev debug`, Security review in a pre-release scan), else `opus`", r)
 
     def test_effort_follows_the_tier(self):
         # v4.48.0 (owner 2026-12-08: /dev picks model and effort per task): without a rule the agents left

@@ -141,7 +141,7 @@ class AgentModelCheck(unittest.TestCase):
         self.assertIn("critical = fable/xhigh", why)
         # the deny names the accepted wording and the way out (opus)
         for wording in ("critical: <reason>", "Security review (critical: sign-in)", "Fix agent (attempt 3: F3)",
-                        "Domain model", "dev debug", "milestone", "pre-release", "`model: opus`"):
+                        "Domain model", "dev debug", "Security review in a pre-release scan", "Milestone End", "`model: opus`"):
             self.assertIn(wording, why)
 
     def test_fable_without_a_named_reason_is_denied(self):
@@ -155,7 +155,14 @@ class AgentModelCheck(unittest.TestCase):
                   "Security review (non-critical: docs only)", "Security review (not critical: docs)",
                   "Security review (non critical: docs)", "M3 performance review full",
                   "Milestone End Performance review (full)", "Analyze milestone report", "Review full diff",
-                  "Plan phase 12 pre-release", "Review the whole thing, full audit"):
+                  "Plan phase 12 pre-release", "Review the whole thing, full audit",
+                  # v4.57.1 (models.md:9 and :14): Milestone End scans and non-security pre-release scans are capable
+                  "Milestone End full scan", "Pre-release full scan", "Mandatory full scan", "Milestone M3 scan",
+                  "Security review milestone full scan", "Security review (full, milestone M3)",
+                  "Milestone End Security review (bug fixes)", "Bug hunt full scan",
+                  # a bare "full" is the Milestone End Security review's "full mode" too (commands.md): capable
+                  "Security review (full mode)", "Security review (full)", "Security review of full diff, phase 3",
+                  "Security review full scan of the codebase", "Security review (full mode, entire codebase)", "Performance review pre-release scan"):
             for m in ("fable", "claude-fable-5-2"):
                 with self.subTest(d=d, m=m):
                     self.assertNoReason(call(description=d, prompt="x", model=m))
@@ -178,11 +185,11 @@ class AgentModelCheck(unittest.TestCase):
                   "Spec checker with Domain model", "Spec checker (Domain-model)", "Spec check domain model",
                   "Spec checker phase 4 (Domain model: Invoice)",
                   "/dev debug", "Debug the crash", "dev debug: cause unproven", "Debug (critical: cause unproven)",
-                  "Security review milestone full scan", "Milestone End full scan", "Pre-release full scan",
-                  "Security review (pre-release)", "Security review (full, milestone M3)",
-                  "Security review full scan of the codebase", "Review (critical: payments)",
-                  "Pre-release Security review (fixes)", "Gate: Security review (critical: secrets)",
-                  "Mandatory full scan", "Milestone M3 scan"):
+                  # models.md: only a Security review in a pre-release full scan is critical (v4.57.1)
+                  "Security review (pre-release)", "Pre-release Security review (full scan)",
+                  "Pre-release Security review (fixes)", "Security review pre-release full scan",
+                  "Review (critical: payments)", "Gate: Security review (critical: secrets)",
+                  "Milestone End full scan (critical: payments)"):
             for m in ("fable", "claude-fable-5-2"):
                 with self.subTest(d=d, m=m):
                     self.assertAllowed(call(description=d, prompt="x", model=m))
