@@ -506,7 +506,7 @@ class DevDocsTests(unittest.TestCase):
         self.assertIn("A `Prototype:`/`URL:` link → `--note`; name it at each mention of the phase once `curl` gives 200", lead)
         self.assertIn("stop its link's server", lead)
         self.assertIn("stays up until the lead releases it", " ".join(text("runtime.md").split()))
-        self.assertIn("shows its Visual Companion page (`runtime.md`) or prototype **before the `AskUserQuestion` call** (`companion.md`)",
+        self.assertIn("is asked in its Visual Companion page (`runtime.md`), **not** via `AskUserQuestion`",
                       " ".join(text("befragung.md").split()))
 
     def test_child_task_followups(self):
@@ -676,7 +676,7 @@ class DevDocsTests(unittest.TestCase):
                        "The pick: the last `choice` in `state_dir/events` (read before the next page clears it) or the chat answer; then `… stop`",
                        "A large draft: its prototype (`companion.md`), variants chosen here"):
             self.assertIn(needle, r)
-        self.assertIn("a `QUESTION` about look or behaviour without a checked Visual Companion `URL:` "
+        self.assertIn("a `QUESTION` about a look or behaviour variant without a checked Visual Companion `URL:` "
                       "(a `Prototype:` only to accept a large draft) "
                       "goes back with `openbot.message_task`, the owner is not asked", lead)
         self.assertIn("a task builds and clicks through the page at desktop and phone width first", lead)

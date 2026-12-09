@@ -163,6 +163,32 @@ class VisualCompanionTests(unittest.TestCase):
         self.assertEqual(r.returncode, 0, r.stderr)
         self.assertNotIn(port, self.ports())
 
+    def test_stop_frees_the_registered_port_without_any_session_file(self):
+        # start-server.sh failed after `port take`, or the server fell back to a random port: no server-info,
+        # no .last-port, but the link port is still registered for the branch.
+        port = subprocess.run([sys.executable, str(SCRIPT.with_name('machine.py')), 'port', 'take', 'app-vc',
+                               '--holder', 'feat/x', '--link'], capture_output=True, text=True, env=self.env).stdout.strip()
+        m.base_dir('app', 'feat/x').mkdir(parents=True)
+        r = self.run_cli('stop', '--branch', 'feat/x')
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertNotIn(port, self.ports())
+
+    def test_a_loopback_host_from_agents_md_is_no_address(self):
+        with mock.patch.object(m, 'machine') as machine, mock.patch.object(m.os, 'execvpe') as execvpe, \
+             contextlib.redirect_stderr(io.StringIO()):
+            self.assertEqual(self.main('start', '--branch', 'b', '--host', 'localhost'), 3)
+        machine.assert_not_called()
+        execvpe.assert_not_called()
+
+    def test_a_hanging_stop_keeps_the_files(self):
+        self.session('feat/x', '1-1')
+        err = io.StringIO()
+        with mock.patch.object(m.subprocess, 'run', side_effect=subprocess.TimeoutExpired('bash', 60)), \
+             mock.patch.object(m, 'machine', return_value=(0, '3', '')), contextlib.redirect_stderr(err):
+            self.assertEqual(self.main('stop', '--branch', 'feat/x'), 7)
+        self.assertTrue(m.base_dir('app', 'feat/x').exists())
+        self.assertIn('not stopped', err.getvalue())
+
     def test_no_port_is_not_exit_3(self):
         # Exit 3 means "no owner-reachable address"; a full port range must not look like it.
         err = io.StringIO()

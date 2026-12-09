@@ -15,7 +15,8 @@ interfaces; the key in the URL guards it) --url-host <--host, else owner-host.py
 localhost; no free port -> exit 5. The script execs start-server.sh, so the server's owner process stays the caller's.
 The JSON names port, url (with ?key=), screen_dir (pages go here) and state_dir (events).
 stop: stop-server.sh for every session, then `port free <port> --holder <branch> --stop` for each session's
-port and the remembered .last-port (a server that ended itself deleted its server-info); only when all of that
+port, the remembered .last-port (a server that ended itself deleted its server-info) and the branch's
+registered link port; only when all of that
 worked are the files deleted (exit 0), else they are kept (exit 7).
 """
 import argparse
@@ -61,7 +62,11 @@ def default_repo():
 
 
 def machine(*args):
-    r = subprocess.run([sys.executable, str(HERE / 'machine.py'), *args], capture_output=True, text=True, timeout=120)
+    try:
+        r = subprocess.run([sys.executable, str(HERE / 'machine.py'), *args], capture_output=True, text=True,
+                           timeout=120)
+    except subprocess.TimeoutExpired:
+        return 124, '', f'machine.py {" ".join(args)}: no answer in 120 s'
     return r.returncode, r.stdout.strip(), r.stderr.strip()
 
 
@@ -98,14 +103,17 @@ def live_session(base):
     return None
 
 
-def stop(base, branch, scripts):
+def stop(base, repo, branch, scripts):
     failed, ports = [], {}
     for d in _sessions(base):
         info = _info(d)  # before stop-server.sh, which deletes a session under /tmp
-        r = subprocess.run(['bash', str(scripts / 'stop-server.sh'), str(d)], capture_output=True, text=True,
-                           timeout=60)
-        if r.returncode or '"failed"' in r.stdout:
-            failed.append(f'{d.name}: {r.stdout.strip() or r.stderr.strip()}')
+        try:
+            r = subprocess.run(['bash', str(scripts / 'stop-server.sh'), str(d)], capture_output=True, text=True,
+                               timeout=60)
+            if r.returncode or '"failed"' in r.stdout:
+                failed.append(f'{d.name}: {r.stdout.strip() or r.stderr.strip()}')
+        except (OSError, subprocess.TimeoutExpired) as e:
+            failed.append(f'{d.name}: {e}')
         if info and info.get('port'):
             ports[str(info['port'])] = True
     try:  # a server that shut itself down (owner gone, idle) deleted its server-info; the port is still taken
@@ -114,6 +122,11 @@ def stop(base, branch, scripts):
         last = ''
     if last.isdigit():
         ports.setdefault(last, False)
+    # The branch's registered link port (the same one again; start-server.sh may have failed or fallen back
+    # to a random port before writing either file).
+    code, port, _ = machine('port', 'take', f'{repo}-vc', '--holder', branch, '--link')
+    if not code and port.isdigit():
+        ports[port] = True
     for port, own in ports.items():
         code, _, err = machine('port', 'free', port, '--holder', branch, '--stop')
         if code and (own or code != 4):  # 4 on a remembered port only: it is somebody else's by now
@@ -137,12 +150,12 @@ def main(argv=None):
     base = base_dir(repo, a.branch)
     scripts = Path(a.root) / 'skills' / 'brainstorming' / 'scripts'
     if a.action == 'stop':
-        return stop(base, a.branch, scripts)
+        return stop(base, repo, a.branch, scripts)
     info = live_session(base)
     if info:
         print(json.dumps(info))
         return 0
-    host = a.host or find_host()
+    host = _owner._ok(a.host) if a.host else find_host()
     if not host:
         print('no owner-reachable address found (no host name in AGENTS.md, no Tailscale, LAN or host name)',
               file=sys.stderr)
