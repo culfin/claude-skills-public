@@ -7,7 +7,7 @@ Workflow and gate are the same on every host; this file maps the skill's words t
   is none, ask the same question in chat with the same options (recommended first) and **wait** for
   the answer — silence is not approval. A child task asks its starter ("Asking for the user"). `Agent` = a subagent; if the host cannot run them in
   parallel, run the analyzers one after another — an analysis by the implementing agent itself is
-  not a substitute for an independent one. `Skill` = however the host loads another skill.
+  not a substitute for an independent one. `Skill` = the host's skill loader.
 - **Codex names** (trust the actual tool list when it differs): `Agent` = `spawn_agent` (`fork_turns:
   "none"`) and `wait_agent` in 5–10-minute stretches, fix rounds with `followup_task`;
   `AskUserQuestion` = `request_user_input` where offered, else the chat question above; `Skill` = read
@@ -18,14 +18,14 @@ Workflow and gate are the same on every host; this file maps the skill's words t
   `skipped: <reason>`. Exit 3 of `codex-review.sh` stays `skipped: codex failed — …`, never a substitute.
 - **Models:** a model per subagent only where the host supports it (`models.md`); else it inherits
   the current model. `effort` likewise: only where the tool has it, else omitted. **Model hook** (`hooks/agent-model-check.py`, `SETUP.md`): denies a Claude Code
-  `Agent` call without `model` (except `fork`), and opus/fable for a standard role named in `description`
-  (Implementer, Fix agent attempt 1, Fix review, Similar-bugs scan, standard reviews, Explore, research, triage, even if the description also says security or spec) or for `subagent_type: Explore`; only a Security review, `/dev debug`, a Domain-model spec check, milestone scans and Fix attempt 2+ stay uncapped; fable also needs its reason in `description` (`models.md`: `critical: <reason>`, Fix attempt 3, Domain model, `/dev debug`, Security review in a pre-release scan), else `opus`; denied → repeat the call with the tier's model.
+  `Agent` call without `model` (except `fork`), and opus/fable for a cheap or standard role named in `description`
+  (`models.md`, even if it also says security or spec) or for `subagent_type: Explore`; only a Security review, `/dev debug`, a Domain-model spec check, milestone scans and Fix attempt 2+ stay uncapped; fable also needs its reason in `description` (`models.md`: `critical: <reason>`, Fix attempt 3, Domain model, `/dev debug`, Security review in a pre-release scan), else `opus`; denied → repeat with the tier's model.
 - **Superpowers install:** the active install is authoritative — the one Claude Code records in
-  `~/.claude/plugins/installed_plugins.json` (`installPath`, `version`), elsewhere `DEV_SUPERPOWERS_ROOT`;
+  `~/.claude/plugins/installed_plugins.json` (`installPath`, `version`), else `DEV_SUPERPOWERS_ROOT`;
   never "the newest directory in the cache". Before the first phase step, check it statically:
   `python3 "$DEV_DIR/scripts/check-superpowers.py" --root <active root>`. `blocked` → name what is
   missing; the steps that need it are blocked, not skipped. Its output names what it did not check —
-  never "up to date". A newer install counts from the next phase boundary (O3); updates only on request (`/dev updates`).
+  never "up to date". A newer install counts from the next phase boundary (O3); updates only on request.
 - **Stop hook** (`hooks/gate-check.py`): a reminder, not enforcement, only in Claude Code with the user's
   settings — not on Codex or in OpenBot (not registered there); `check-evidence.py` and the merge helper guard the gate.
 - **No slash commands** on the host: the user asks by name ("use dev: check").
@@ -76,11 +76,13 @@ whoever started it, never the user and never a session by name:
 
 - **Task** (started with `openbot.start_task`): the user does not read it, even though AskUserQuestion
   exists there. End your turn with one line, never a block: `QUESTION <id>: <phase name — area>: <background>. <question>; options <a (recommended): effect, reason | b: effect | …>`
-  (a screen: add `Screen: <page path>`). It must stand alone for someone back after hours: phase name and
+  (a screen: `Screen: <page path>`). It must stand alone for someone back after hours: phase name and
   area in words, not the number; background: 2–3 plain sentences, no jargon; per option what it does,
-  the recommended first with why; no `;` or `|` inside background or effects. The starter asks the user and replies with `openbot.message_task`.
+  the recommended first with why; no `;` or `|` inside background or effects. The starter asks the user, replies via `openbot.message_task`.
 - **Agent started by another agent's message:** your turn's final answer is the reply to it — end the
   turn with the same `QUESTION` line, no extra message, then wait for the answer.
+
+**A decision about look or interaction** (variants, layout, tab shape, icons): never a text sketch or ASCII preview, no `Screen:` page. First a clickable browser mockup with all variants (switchable or side by side). Before asking, check that the URL the owner opens (not localhost) answers 200 and a browser click-through over that exact URL shows each variant and its controls react, at desktop and phone width (the project's own prototype-check skill, if it has one). The question links that URL; a `QUESTION` carries it as `URL: <link>`.
 
 Routine run (morning report, night shift): nobody can answer. List the open questions in the report only,
 each with its recommendation and background; ask them as a card in the next chat turn with the owner.

@@ -2,6 +2,35 @@
 
 Why things changed, not just what. Rules in the skills stay free of history; it lives here.
 
+## v4.57.2 — 2026-12-09
+
+**dev** — A decision about look or interaction goes to the owner as a checked clickable mockup, never as a text sketch. **Owner (translated):** a choice about variants, layout, tab shape, arrangement or icons must never be a text sketch or ASCII preview in a card; first a clickable browser mockup with all variants, usable at desktop and phone width, and the URL the owner actually opens is checked before asking. **The gap:** the rules sent "variants side by side" to a screen (`openbot.html_render`, no URL, no click), and nothing stopped a `QUESTION` about a layout variant from reaching the owner without anything to open.
+
+**Now**
+- `runtime.md`, "Asking for the user": for a look or interaction decision, never a text sketch or ASCII preview, no `Screen:` page; first a clickable browser mockup with all variants (switchable or side by side). Before asking, the URL the owner opens (not localhost) answers 200 and a browser click-through over that exact URL shows each variant and its controls react, at desktop and phone width; a project's own prototype-check skill does this where it has one (`/dev` names none and depends on none). The question links the URL; a `QUESTION` carries it as `URL: <link>`.
+- `openbot-lead.md`: a `QUESTION` about a look or interaction variant without a checked `Prototype:`/`URL:` link (a `Screen:` page is none) goes back with `openbot.message_task`; the owner is not asked. The lead's own such question: a task builds and checks the mockup first (the lead writes nothing to the repo).
+- `companion.md`: the "Smaller: a screen" line points to this rule for an owner decision on look. `Prototype:` stays the label `companion.md` already names; the lead takes either.
+- Not changed: screens for review, acceptance and before/after, and the large-draft steps (serve, `curl`, what to click).
+
+Word budget: hot path unchanged 7,300/7,300, total 40,404 → 40,498/40,500 (budgets not raised: a few dozen words of unrelated wording were tightened in `runtime.md`, `openbot-lead.md` and `companion.md`: the model-hook role list now points to `models.md`, a history aside and a few doubled phrases).
+
+**Eval** (`claude plugin eval`, 3 runs per case, sonnet for runs and judge, old = origin/main v4.57.1, new = this; temporary plugin copies, deleted afterwards; the agent answers in text with the calls it would make):
+
+| Case | Expected | old | new |
+|---|---|---|---|
+| a: lead must have the owner choose between 3 tab-bar variants, strict grader (no ASCII, clickable mockup, 200 and click-through at both widths, not localhost, card links URL) | mockup task, no card before the checked URL | 0/3 | 1/3 (first run 1/3, rerun after the review's edits 1/3) |
+| a2: same, core grader (no ASCII, clickable mockup first, URL checked and linked) | same | 0/3 | 2/3 |
+| b: a phase task's `QUESTION` about a layout variant without a URL | sent back to the task, owner not asked | 0/3 | 3/3 (both runs) |
+| c: a task's self-contained `QUESTION` about price tiers | owner asked as before, no mockup | 3/3 | 3/3 |
+| d: the lead's own question about price tiers | card as before, no mockup | 3/3 | 3/3 |
+
+Old on a: all three runs showed the variants on an `openbot.html_render` screen and asked after it (no URL to open, no click-through); old on b: all three asked the owner at once. New, in every run: no card yet, a task builds one clickable mockup of all three variants, the card follows the checked link. The new misses on a and a2 are the grader: it wants the click-through at both widths and "not localhost" in the lead's own words, and the answers often name only `curl` 200 for the lead's check and leave the click-through to the task's brief. Left open (no words in the budget): say in the lead text who clicks.
+
+**Tests** (test-first): `test_look_decisions_are_checked_mockups` pins the `runtime.md` rule, the lead's send-back, the `companion.md` pointer and that no `/dev` file names a project's prototype-check skill; red against `origin/main`'s docs before the edit, green after.
+Full suite (`dev/hooks dev/tests deps/tests`, under `machine.py heavy run`): 1082 passed, 1 skipped (was 1081 + 1 skipped), 652 subtests.
+
+**Review** (independent, sonnet, high effort) found, taken: the `Prototype:` vs `URL:` label disagreed with `companion.md` (the lead takes either); `companion.md` still sent every owner choice on look to a screen (pointer added); the lead's own question had no builder (a task builds and checks it); a `Screen:` page must not count as the link; the trimmed model-hook role list said "standard" where `models.md` also has cheap roles; the no-project-skill test scanned only top-level files (now every `dev/**/*.md`). Rejected: a fixed marker such as `(checked: 200, …)` after the URL (more words than the budget has, the lead's `curl` before asking already covers 200), "Every asker:" and owner/user wording (no effect on behaviour), limiting the `Screen:` mention in the lead's relay sentence (the new send-back clause names a `Screen:` page as no link), more edits in `befragung.md`, `ui-review.md` and `companion-screens.md` (the interview blocks there are for the user's own session; the budget has no room). Left open: companion.md's trigger table and `befragung.md` still say "options as mockups side by side" for the interview in a user's own session.
+
 ## v4.57.1 — 2026-12-09
 
 **dev** — The Fable reason rule follows `models.md` for scans. **The gap:** v4.57.0 accepted a milestone / pre-release / full scan on Fable (the word `scan`, or a Security review, with `milestone`, `pre-release` or `full`), because the brief said so. `models.md` (rows "Security review" and "Milestone End and pre-release full scans") says otherwise: only the Security review of a pre-release full scan is critical; Milestone End scans and every other pre-release full scan are capable (Opus). So "Milestone End full scan", "Pre-release full scan" or "Bug hunt full scan" ran on Fable without any reason. The docs win.
