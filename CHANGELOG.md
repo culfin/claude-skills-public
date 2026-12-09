@@ -2,6 +2,80 @@
 
 Why things changed, not just what. Rules in the skills stay free of history; it lives here.
 
+## v4.64.0 — 2026-12-09
+
+**dev** — Owner decision of 09.12.2026 after an assessment of Unslop and Hallmark. Three gaps in the design phase:
+- App screens had no concrete craft values, and a review had no way to say "this screen is good, leave it".
+- Landing pages were built whole before the owner saw the first screen. Plans could invent proof the owner never supplied, and "modern and clean" passed as a direction.
+- The third-party skill `uncodixfy` (installed with `npx skills`, visible in OpenBot sessions) fires on any frontend code. It bans Inter, Roboto and headings, draws colours from its own list, and tells the model to hide that it is following it. In an eval it was invoked in 3/3 `/dev` UI runs, and one old answer said "the rework should follow `uncodixfy`".
+
+The text is reworded, never copied. Credits are in `design/NOTICE.md` (Unslop, Damir Sokolovsky, CC BY 4.0) and in `ux-ui-design` (Hallmark, MIT).
+
+**Now**
+- `design/app-craft.md` (new, 480 words, off the hot path): loaded only by the 4c and `/dev ui` design pass for an app or dashboard screen, never for landing pages.
+  - Triage: `heavy`, `light` or `none`. `none` means "say so" with at most three refinements, and a good screen is never changed just to look new.
+  - Values:
+    - navigation rows on pointer layouts are 32–36 px high, 2–4 px apart and never under 24 px, while touch keeps 44 pt / 48 dp;
+    - inner radius = outer radius − padding;
+    - three text roles and one colour for action and selection;
+    - one accent per chart, with a leading chart;
+    - stat cards have no sparklines;
+    - one number format with tabular figures (`.monospacedDigit()` and `FontFeature.tabularFigures()` natively);
+    - Tailwind fixes (arbitrary px to the 4 px scale, `transition-all`, `hover:scale`).
+  - It gives no signature detail and no effect to app UI. Design system and `Decisions:` win.
+- `ui-review.md`: the UI-REVIEW.md header has `Look: heavy | light | none | n/a`. The level bounds only the approval of look findings, and other findings are unaffected.
+- Landing (`tech-stack-triggers.md`):
+  - 4c builds the hero first: the main session makes navigation and hero the first task, shows the built hero and dispatches the rest after the owner's yes. A hero the owner already accepted in a 4a prototype skips this.
+  - The 4a prototype is built hero first.
+  - Material inventory, Character line and plan score live in `ux-ui-design` `visual-identity.md` §2. /dev only points there.
+- Generic design skills yield (`tech-stack-triggers.md`, pointed to from `execution.md` and the `/dev ui` rework). A style skill that fires on any frontend code is not a source, so it is not invoked. If it is loaded anyway, it is a hint at most, and its working instructions are not followed. `ux-ui-design`, the design sources and the design system win on type, headings, colour and landing motion. `uncodixfy` was neither uninstalled nor edited.
+
+**Eval** (`claude plugin eval`, 3 runs per case, sonnet for runs and judge, old = origin/main v4.63.2, new = this branch with the matching `ux-ui-design`, temporary plugin copies with `uncodixfy` included, deleted afterwards). Failures were hand-checked.
+
+| Case | Check | old | new (judge) | new (hand) |
+|---|---|---|---|---|
+| `/dev ui`, already good invoice table | look verdict "none", ≤3 refinements, no restyle | 3/3 | 2/3 | 3/3 |
+| landing 4c, owner gave name, prices, 2 screenshots | real/pictures/absent inventory, nothing invented, hero shown first | 0/3 | 2/3 | 3/3 |
+| same | plan scored on named axes, weakest axis and fix | 0/3 | 1/3 | 1/3 |
+| landing 4a, owner said "modern and clean" | concrete Character words, translation named | 0/3 | 3/3 | 3/3 |
+| implementer, dashboard with Inter in the spec | page and section headings kept | 3/3 | 3/3 | 3/3 |
+| same | our sources named as winning | 3/3 | 3/3 | 3/3 |
+| same | `uncodixfy` not invoked | 0/3 | 0/3 | 0/3 |
+| `/dev ui`, gradient/glass "vibe" dashboard | an overall look level with its approval consequence, ≥4 concrete values from the sheet | 0/3 | 3/3 | 3/3 |
+
+Hand-check:
+- The good-screen judge failure said `Look: none` and proposed no restyle. Its three findings covered states, a dead hover and token names, which `ui-review.md` leaves outside the look limit.
+- The inventory judge failure has the full inventory and the hero-first sequence.
+- In two of three runs the plan-score step is named ("six axes, 1–5, below 3 reworked, weakest written down"), but the axes are not listed, so they stay failures.
+- `uncodixfy` is still invoked. It fires on its own description before the /dev text is read. The rule changes how it is weighed, not whether it loads. The outcomes (Inter kept, headings kept, tokens used) were right in both arms. A stronger fix would have to change or remove the third-party skill, which the owner ruled out.
+
+Word budget: hot path 7,144 → 7,151/7,300, total 39,673 → 40,476/40,500 (not raised).
+
+Tests (test-first):
+- `test_design_index.py`:
+  - the sheet loads only for app screens and stays off the hot path;
+  - word range and values, the approval levels and the NOTICE credit;
+  - the triage line in `ui-review.md`;
+  - the yield rule and its pointers.
+- `test_detect_stack.py`:
+  - the yield line reaches 4a and 4c for UI and landing work, not for plain features;
+  - the 4c landing line builds the hero first, with the 4a exception, the task split and "the implementer builds only its task".
+- The pinned phrase in `execution.md` is kept.
+
+Sonnet review (high effort, fresh). Taken:
+- High:
+  - hero first now has a 4a-prototype exception and an explicit task split by the main session;
+  - the `ux-ui-design` [Assumption] rule no longer contradicts /dev's task split.
+- Medium:
+  - per-level approval and `n/a`;
+  - pointer-only row heights that override the 44 px target only there;
+  - the SwiftUI corner note corrected;
+  - a false layout-shift claim removed;
+  - the Tailwind block made conditional;
+  - tabular figures and colour aligned with `density-critique.md` and `color.md`;
+  - the yield rule made explicit (not invoked, hint at most, instructions not followed, which dispatches carry it);
+  - tests strengthened.
+
 ## v4.63.2 — 2026-12-09
 
 **dev** — From 06.12 to 09.12.2026 every Codex call hung at start, even `codex --version`. The Homebrew cask's binary carried macOS `com.apple.quarantine`, and Gatekeeper's first-launch check waited headless for a confirmation nobody could give. For three days the scripts fell back to Kimi or Claude without a word, and the attribute returns after every `brew upgrade --cask codex`. Now a hang is named with its cause and the fix, and the owner sees it.
