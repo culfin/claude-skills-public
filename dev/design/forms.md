@@ -7,7 +7,7 @@ wording of error messages lives in `ux-writing.md#error-messages`.
 
 - Before adding a field, ask whether the answer is
   needed now, can be derived, or can be asked later.
-- Pre-fill what is known (account data, last used value, locale). Where one
+- Pre-fill what is known. Where one
   answer dominates, preselect it; a yes/no question should not start empty.
 - High-stakes submissions (payment, legal, irreversible) get a review step.
 
@@ -81,7 +81,7 @@ visible explanation next to the button.
 ## Multi-step forms
 
 - Show where the person is and how much is left: a row of named steps
-  ("Address, Payment, Review") rather than a bare counter.
+  rather than a bare counter.
 - Each step is a coherent unit; validate per step before moving on.
 - Back never discards data. Long flows save progress automatically or offer
   "save and continue later".

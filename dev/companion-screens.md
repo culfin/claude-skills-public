@@ -1,6 +1,6 @@
 # Companion screens — style rules and building blocks for `/dev`
 
-Procedure ("Show screen"): `companion.md`; this file: what a screen looks like. Every
+Procedure ("Show screen"): `companion.md`; this file: what a screen looks like. Each
 building block is a **content fragment** (no `<html>`/`<head>`; `scripts/screen-page.py` wraps it in a page
 with the styles below). Write it with the `Write` tool, never via `cat`/heredoc.
 
@@ -12,17 +12,17 @@ with the styles below). Write it with the `Write` tool, never via `cat`/heredoc.
   current/recommended; surfaces `var(--bg-secondary)`, lines `var(--border)`.
 - **The recommended option** visibly carries "Recommended" and **the same label** as the option in
   `AskUserQuestion`.
-- **Real content** instead of placeholders wherever it changes the decision: real field names,
-  values, texts from the project.
+- **Real content** instead of placeholders wherever it changes the decision: the project's field names,
+  values, texts.
 
 ### Building block: UI decision
 
-Every question with a UI/UX side: options as cards with a mockup. In an `@type: ui` phase, generate the option variants per `design/INDEX.md`'s
-"4a ui: show variants" row instead of inventing layouts ad hoc.
+Every question with a UI/UX side: options as cards with a mockup. In an `@type: ui` phase, generate the variants per `design/INDEX.md`'s
+"4a ui: show variants" row, not ad hoc layouts.
 
 ```html
 <h2>Where does the PDF export live?</h2>
-<p class="subtitle">Answer in the chat — the options have the same names there.</p>
+<p class="subtitle">Answer in the chat.</p>
 <div class="cards">
   <div class="card" style="border:2px solid var(--accent)">
     <div class="card-image"><div class="mockup"><div class="mockup-header">Result header</div><div class="mockup-body">
@@ -30,11 +30,7 @@ Every question with a UI/UX side: options as cards with a mockup. In an `@type: 
       <div class="mock-content" style="height:60px"></div></div></div></div>
     <div class="card-body"><h3>Button in the result header <span style="color:var(--accent)">· Recommended</span></h3><p>Visible right where the result is.</p></div>
   </div>
-  <div class="card">
-    <div class="card-image"><div class="mockup"><div class="mockup-header">Menu</div><div class="mockup-body">
-      <div style="font-size:13px;color:var(--text-secondary);border-bottom:1px solid var(--border);padding:4px 0">File ▸ Export ▸ PDF</div><div class="mock-content" style="height:60px"></div></div></div></div>
-    <div class="card-body"><h3>Menu entry</h3><p>Tidy, but hidden.</p></div>
-  </div>
+  <div class="card"><div class="card-body"><h3>Menu entry</h3><p>Tidy, but hidden.</p></div></div>
 </div>
 ```
 
@@ -43,10 +39,9 @@ Every question with a UI/UX side: options as cards with a mockup. In an `@type: 
 For every UI option shown: the view when empty, loading, error, success.
 
 ```html
-<h2>Export button: four states</h2>
-<div style="display:grid;grid-template-columns:repeat(4,1fr);gap:12px">
+<h2>Export button: states (excerpt)</h2>
+<div style="display:grid;grid-template-columns:repeat(3,1fr);gap:12px">
   <div class="mockup"><div class="mockup-header">Empty</div><div class="mockup-body"><p style="color:var(--text-tertiary)">No calculation yet — export greyed out.</p><span class="mock-button" style="opacity:.4">PDF</span></div></div>
-  <div class="mockup"><div class="mockup-header">Loading</div><div class="mockup-body"><p>Generating PDF …</p><div style="height:6px;background:var(--bg-tertiary)"><div style="width:40%;height:6px;background:var(--accent)"></div></div></div></div>
   <div class="mockup"><div class="mockup-header">Error</div><div class="mockup-body"><p style="color:var(--error)">Export failed: save location not writable.</p><span class="mock-button">Retry</span></div></div>
   <div class="mockup"><div class="mockup-header">Success</div><div class="mockup-body"><p style="color:var(--success)">Saved: soft-lens-2026-09-25.pdf</p><span class="mock-button">Open</span></div></div>
 </div>
@@ -78,7 +73,6 @@ real screenshots, never two box diagrams.
   </div></div>
   <div class="mockup"><div class="mockup-header" style="color:var(--accent)">After</div><div class="mockup-body">
     <div style="display:flex;justify-content:space-between;align-items:center"><strong>Result</strong><span style="padding:4px 10px;border-radius:6px;background:var(--accent);color:white">Export PDF</span></div>
-    <div style="height:80px;background:var(--bg-tertiary);border-radius:6px;margin-top:8px"></div>
   </div></div>
 </div>
 ```

@@ -13,11 +13,11 @@ Technical terms, skill names, paths, YAML keys, commit prefixes (`roadmap:`, `fe
 
 **Code changes only through `/dev`.** Asked to change code in a repo with ROADMAP.md outside a `/dev` run ("quick fix") →
 write no code; offer `/dev debug` for a defect, else `/dev add` then `/dev next` (a task: `QUESTION`
-to its starter). Subagents a `/dev` run dispatches are inside it.
+to its starter). Subagents a `/dev` run dispatches count as inside it.
 
 ## Router — what to read when
 
-`$DEV_DIR` is this `SKILL.md`'s directory; paths are relative to it.
+`$DEV_DIR` is this directory; paths are relative to it.
 
 | Command or step | File | When |
 |---|---|---|
@@ -46,7 +46,7 @@ to its starter). Subagents a `/dev` run dispatches are inside it.
 ## Session Start
 
 **Automatic trigger — one line, nothing else.** A session starts in a project with ROADMAP.md and
-the user has not typed `/dev` or asked to work on the roadmap: read ROADMAP.md, print
+the user has not typed `/dev` or asked for roadmap work: read ROADMAP.md, print
 `Roadmap: <milestone> — next: Phase N <name> [<state>]. Continue with /dev.`, then turn to what
 the user asked. `${DEV_UPDATES_DIR:-$HOME/.claude/dev-updates}/pending/*.json` exist (count, read
 none) → insert `, N skill updates waiting — /dev updates` before the final period; `docs/quality/register.jsonl` has open P1 entries (`quality-register.py list --priority P1 --count`) → `, P1 open: <n>`. No screen,
@@ -55,19 +55,18 @@ no `AskUserQuestion`, no stack detection, no file writes. The steps below run on
 
 1. **Sync, then read ROADMAP.md.** None in the project root: "No ROADMAP.md found. Run `/dev init` to create one." Stop. **Before** reading it or any phase file:
    `git fetch -q` and `python3 "$DEV_DIR/scripts/state-check.py" check`; show its findings;
-   any finding → handle it per `next.md`, "State findings" — `behind:` first, `migrate:` next.
+   any → handle per `next.md`, "State findings" — `behind:` first, `migrate:` next.
 2. **Read the state** (`state.md`): STATE.md (missing → create its shared sections, `roadmap-creation.md` step 7) and, for a `[~]`/`[!]` phase claimed by this branch, its `.dev/phase-<N>.md` — position, handoff and checklist come only from there. No marker `<prefix>.dev/.gitkeep` on `origin/<main>` → old format for every phase (`state.md`, "Old format").
 3. **Detect tech stack** once per session: `python3 "$DEV_DIR/scripts/detect-stack.py"` (project root)
    → `$TECH_STACKS` and the groups **web**/**Apple** (`design/INDEX.md` platform rows). No `python3` or
    exit ≠ 0 → say `detect-stack failed: <error>`, match the root against `stack/INDEX.md` section 1 yourself.
-4. **Parse YAML frontmatter.** Malformed: show the error, ask the user to fix it, stop.
+4. **Parse YAML frontmatter.** Malformed: show the error, ask for a fix, stop.
 5. **Parse phases:** milestones (`##`), goals (`Goal:`, `Done when:`), phases (checkbox items), annotations (`@type:`, `@spec:`, `@plan:`, `@gate:`, `@claim:<branch>@<YYYY-MM-DD>`).
    - States: `[ ]` not started, `[~]` in progress, `[!]` gate pending, `[x]` done, `[—]` skipped
    - `@gate:` values other than `full` are ignored with a warning.
    - A `@type:` that `gate.md` does not name and `defaults.phase-types` lacks → report once per type: `unknown @type: <t> — planning uses no type hints; the gate still reads the diff`.
 6. **Find current position:** a `Milestone End pending:` line in STATE.md → Milestone End first (several: `commands.md`). Else the first milestone with an incomplete phase; all done: "Roadmap complete!", offer `/dev add` or `/dev review`.
-   **Other sessions:** skip phases reported `claimed` unless the user picks one; `stale claim` → ask
-   first; `done on <main>` → mark it, never redo it; `unclaimed` → claim it on resume. Next free phase builds on a skipped
+   **Other sessions:** skip phases reported `claimed` unless the user picks one; `stale claim` → ask first; `done on <main>` → mark it, never redo it; `unclaimed` → claim it on resume. Next free phase builds on a skipped
    one → halt and say so.
 7. **Show summary** in the chat (never a screen):
    ```
@@ -122,10 +121,9 @@ task skip it. **OpenBot task:** each turn end is a report — wait inside the tu
 
 CI `red` or `timeout` halts its repairer (`ci.md`), then the run continues; `none` does not halt.
 
-Everything else goes on without asking: no spec or plan approval, no "continue?" between steps or
-phases.
+Everything else goes on without asking: no spec or plan approval, no "continue?" between steps or phases.
 
-**Context hint.** Note the context size after onboarding (skills, first reads). Stop after 3 completed
+**Context hint.** Note the context size after onboarding. Stop after 3 completed
 phases, ~350k tokens of growth since that note, or ~60% of the model's window — only at a phase end or
 between 4c tasks, never from the end of 4c to the gate commit (a started gate finishes here): "Context is large —
 `/clear`, then `/dev next`; the position is in `## Position` of the phase file." As a child task: `runtime.md`, "Child tasks" instead.
@@ -183,7 +181,7 @@ UI/UX side: "Show screen", plus the hand-off note's screen sentence (`befragung.
 execution — `/dev` does" (`sources.md` O15). `python3 "$DEV_DIR/scripts/check-decisions.py" <spec> <plan>` (every untagged `D-NN`
 cited) exits 0 before you commit the plan, add `@plan:` to ROADMAP.md, go on to 4c — no approval.
 
-**4c. Execution → read `execution.md`.** No separate verification step: gate Step D proves it.
+**4c. Execution → read `execution.md`.**
 
 **4d. Gate Transition (`[~]` → `[!]`):**
 1. Mark phase `[!]` in ROADMAP.md

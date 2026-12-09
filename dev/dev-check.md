@@ -1,14 +1,14 @@
 # `/dev check` — Standalone Quality Gate
 
-Outside the phase lifecycle: **the same** gate steps (A–D, tier, evidence, commit, CI) as the phase gate,
+Outside the phase lifecycle: the same gate steps (A–D, tier, evidence, commit, CI) as the phase gate,
 with `$CHECK_SCOPE` in place of the phase-changed files (`gate.md`).
 
 ## Procedure
 
-**Precondition:** No active phase.
-- ROADMAP.md has a phase `[~]` or `[!]` claimed by the current branch: stop with "Phase N is still active (`[~]`/`[!]`). Use `/dev next` to complete the quality gate of the running phase."
+**Precondition:** no active phase.
+- ROADMAP.md has a phase `[~]` or `[!]` claimed by the current branch: stop with "Phase N is still active (`[~]`/`[!]`). Use `/dev next` to complete its quality gate."
 - All phases `[x]` or `[—]`: proceed.
-- If no ROADMAP.md: proceed, but write no Check summary file. Check-Commit is still created.
+- No ROADMAP.md: proceed, but write no Check summary file; Check-Commit is still created.
 
 **1. Snapshot scope** — before ANY skill runs:
 
@@ -24,9 +24,7 @@ Deduplicated, they are `$CHECK_SCOPE`, fixed for the run.
 commit changed against both parents (`comm -12 <(git diff --name-only HEAD^1 HEAD | sort) <(git diff
 --name-only HEAD^2 HEAD | sort)`), no question; tier `gate-tier.py --base HEAD^1`.
 
-If `$CHECK_SCOPE` is empty: AskUserQuestion — "No changes found since the last commit. Continue anyway?" (Yes / No).
-- **Yes**: scope-dependent steps run in full-codebase mode.
-- **No**: stop.
+`$CHECK_SCOPE` empty: AskUserQuestion — "No changes found since the last commit. Continue anyway?" (Yes / No). **Yes**: scope-dependent steps run in full-codebase mode. **No**: stop.
 
 **2. Run the Quality Gate:**
 
@@ -45,7 +43,7 @@ If `$CHECK_SCOPE` is empty: AskUserQuestion — "No changes found since the last
 | — | Check-Commit | `chore: dev check [gate-pass]` |
 | — | CI | If `.github/workflows/` exists — `ci-watch.sh` on the check commit as in `ci.md`, its SHA under `## CI` in the check file. It waits for the final status and reports it in the post-check summary; `red`/`timeout` → repair as in the gate (own SHA); `none` is reported, not green |
 
-Any step failure stops the run — no Check-Commit is created.
+A step failure stops the run; no Check-Commit.
 
 **3. Check summary format** (`docs/gates/check-<YYYY-MM-DD>-<branch slug>.md`, the slug is the branch name with `/` → `-` — `state.md`):
 
@@ -63,7 +61,7 @@ In full-codebase mode `entire codebase` replaces `N files` (here and in step 4).
 **4. Post-check summary** — after the check commit:
 
 - **≥ 3 findings across all checks:** a findings table in the chat — grouped by category (critical / notice), tools that ran, what was fixed — also without ROADMAP.md.
-- **< 3 findings:** chat only, two lines:
+- **< 3 findings:** chat only:
 
 ```
 ✓ All checks green — [N critical + M notices fixed]

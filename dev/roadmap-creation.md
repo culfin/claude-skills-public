@@ -7,7 +7,7 @@ If ROADMAP.md exists: `/dev init align` runs "Align" (below) without asking; `/d
 
 ### Interactive flow (AskUserQuestion)
 
-**1. Project goal** — free text via Other
+**1. Project goal** — free text
 **2. Phase types** — multiSelect: UI, Landing (landing pages, marketing — bold design), Backend, Auth, Security, Refactor, Data, Migration, Docs + Other
 **3. Milestone count** — single-select by project scope:
   - Small (1-3 phases): 1, 2 (Recommended), 3 + Other
@@ -25,9 +25,9 @@ pre-/post-phase per type. `/dev` installs no new skills.
 
 **Recommended defaults** (marked Recommended in AskUserQuestion):
 
-Not configured here: the gate's checks (`gate.md`) and the mandatory milestone-end and pre-release analyses (`commands.md`). List only additional, optional skills:
+Not configured here: the gate's checks (`gate.md`) and the mandatory milestone-end and pre-release analyses (`commands.md`). List only optional skills:
 
-- Post-phase UI (web): `playwright-cli` (for interactive browser testing beyond E2E)
+- Post-phase UI (web): `playwright-cli` (interactive browser testing beyond E2E)
 - Post-phase UI (native): `writing-clearly-and-concisely`
 
 **Frontmatter — the standard for every project** (Codex builds normal phases and gives a second

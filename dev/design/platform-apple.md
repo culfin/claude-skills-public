@@ -7,13 +7,13 @@ applies everywhere (iPhone is the baseline); device sections add differences.
 
 ## Shared: layout and navigation
 
-- Respect safe areas (status bar, Dynamic Island, home indicator); only
+- Respect safe areas; only
   backgrounds extend into them. Spacing on an 8 pt grid (4 pt fine steps).
 - iPhone: tab bar at the bottom for 3 to 5 top-level sections; no hamburger
   menu. The tab bar stays visible while drilling down within a tab.
 - Hierarchical content uses a navigation stack; the edge swipe back always
   works, also with a custom back button.
-- State (scroll, selection, input) survives switching tabs. Layouts work from
+- State survives switching tabs. Layouts work from
   375 pt to the largest iPhone width; primary actions within thumb reach.
 
 ## Shared: type, colour, accessibility
@@ -27,7 +27,7 @@ applies everywhere (iPhone is the baseline); device sections add differences.
 - VoiceOver labels describe each control's function; reading order is logical.
 - Respect Reduce Motion, Bold Text, Increase Contrast, and Reduce Transparency.
 - Every gesture has a visible alternative (button or menu item); system
-  gestures (edge swipes, home, Control Center) are never overridden.
+  gestures are never overridden.
 - Touch targets 44×44 pt per Apple's guidance; treat smaller as a hint and
   anything below 24×24 pt as a finding (consistent with the web rule).
 
@@ -102,7 +102,7 @@ applies everywhere (iPhone is the baseline); device sections add differences.
 
 - [ ] Content respects safe areas; spacing follows the 8 pt grid
 - [ ] Navigation fits the device: tab bar (iPhone), sidebar (iPad regular, Mac), top tab bar (TV)
-- [ ] Back navigation (edge swipe, Menu button, Escape) always works
+- [ ] Back navigation always works
 - [ ] Built-in text styles with Dynamic Type; layouts reflow at accessibility sizes
 - [ ] Semantic colours with dark and increased-contrast variants
 - [ ] Contrast ≥ 4.5:1 (large ≥ 3:1); no meaning by colour alone

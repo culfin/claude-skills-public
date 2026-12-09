@@ -7,7 +7,7 @@ ones go into the tree as questions or looked-up facts — not a checklist to run
 ## Multi-tenant, organizations, accounts
 - Can one person own or join several organizations, and does a second one inherit or reset anything (a trial,
   limits, settings)?
-- Which fields only the server may set (plan, role, trial dates, tenant id), and what happens when a client sends them?
+- Which fields only the server may set, and what happens when a client sends them?
 - When a request names a tenant or record by id, whose is it checked against — the session's active tenant or the named one?
 - What do operators or support staff create or change on a customer's behalf, and which defaults do those records get?
 - What happens to members, data and links when an organization is closed, downgraded or locked?
@@ -45,7 +45,7 @@ ones go into the tree as questions or looked-up facts — not a checklist to run
 ## Notifications
 - Channel per event (in-app, e-mail, push) and who receives it.
 - Frequency limits, quiet hours, and what happens to a notification whose cause disappeared.
-- Wording rules (words that must not appear, tone, language of the recipient).
+- Wording rules (words that must not appear, tone, language).
 
 ## APIs and pagination
 - Stable order and page size; what a client sees when data changes between pages.

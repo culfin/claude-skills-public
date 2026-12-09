@@ -13,19 +13,18 @@ designing; step 4c → handed to the implementer with the task that meets the tr
 read-only review of the changed files (one "Tech-Stack Review: <stack id>" item per id). `subagent`
 rows come back as findings or a ≤ 40-line digest. Current API facts → `stack/docs.md`, one row.
 The matrices below list what the index does not cover (skills, design, analyzers); Next.js keeps
-its own item and fallback ("Next.js" below) — its bundled-docs index row is the same source, not a second review.
+its own item and fallback ("Next.js" below); its bundled-docs index row is the same source, not a second review.
 
 **Next.js — where the knowledge comes from** (`nextjs` in `$TECH_STACKS`). Next.js 16.3+ ships
-version-matched docs in the package. A subagent reads
+version-matched docs. A subagent reads
 `node_modules/next/dist/docs/index.md` of the `next` the project resolves (in a monorepo: the
 app's own) and from there only the pages that match the changed files or planned routes; it
 returns findings or a ≤ 40-line digest, never the docs. No bundled docs (older Next.js,
-dependencies not installed) → fall back to an installed `next-best-practices` skill if there is
-one; neither → the item is ticked as `skipped: <reason>`.
+dependencies not installed) → fall back to an installed `next-best-practices` skill; neither → the item is ticked as `skipped: <reason>`.
 
 **UI and landing phases (steps 4a and 4c) — phase `@type:` is `ui` or `landing`:**
 - **Design pass** (impeccable, Emil, taste) on every UI draft and build, before the user sees it: `design/INDEX.md`, "Step → skills"
-- **`ux-ui-design` available → the rows `forms`, `states`, `onboarding` and `ux-writing` are not loaded anywhere** (4a, 4c, `landing`, `/dev ui`): it covers them, and reviews use its Review mode instead (`gate.md` UX review, `ui-review.md`); `density-critique`, the platform rows and emil stay. Without `ux-ui-design` everything loads
+- **`ux-ui-design` available → the rows `forms`, `states`, `onboarding` and `ux-writing` are not loaded anywhere** (4a, 4c, `landing`, `/dev ui`): it covers them; reviews use its Review mode instead (`gate.md` UX review, `ui-review.md`); `density-critique`, the platform rows and emil stay. Without `ux-ui-design` everything loads
 - **Motion — which source wins.** On a landing page (`@type: landing`, `/dev ui` kind `landing`) taste's motion rules (how much moves, the hero entrance, the moments it places; `design/INDEX.md`, note "4a landing") win over ux-ui-design's "one eye-catcher", vibepolish's "everything animated on scroll" and Emil's "should this animate at all?"; Emil's easing, duration, interruption, performance and reduced-motion rules still apply. App UI (`ui`, dashboards, settings): motion stays sparse per ux-ui-design and Emil; taste's motion never carries over
 
 **During Brainstorming (step 4a):**
@@ -34,7 +33,7 @@ one; neither → the item is ticked as `skipped: <reason>`.
 - If phase `@type:` is `landing` → the design pass reads taste per the note "4a landing" (`design/INDEX.md`); copy in drafts per the row "4a ui/landing: copy in drafts"
 - If the phase builds or changes UI, whatever its `@type:`, and `ux-ui-design` is among the available skills → invoke it before designing; 4c: `execution.md`, "UI tasks"
 - If phase `@type:` is `backend` and `postgres` is in `$TECH_STACKS` → invoke `pg:design-postgres-tables` when DB changes are planned
-- If phase involves new pages/routes and `nextjs` is in `$TECH_STACKS` → include Next.js context (RSC boundaries, file conventions, data patterns) from the "Next.js" source above
+- If phase involves new pages/routes and `nextjs` is in `$TECH_STACKS` → include Next.js context from the "Next.js" source above
 
 **During Execution (step 4c):**
 - UI tasks in the plan → pass the `design/INDEX.md` rows marked `4c` whose trigger the task meets to the implementer with the task — only those, `subagent` rows as a ≤ 40-line digest; motion per "Motion — which source wins" above
@@ -79,7 +78,7 @@ ops and dependency row reads the tier script's reasons, not a path list here.
 
 **Analyzers:** each analysis is a subagent with its file from `analyzers/` (dispatch: `gate.md`,
 "Analyzer dispatch"), for every stack. Extra stack-specific
-analyses go into `defaults.phase-types` in ROADMAP.md; `/dev` depends on none. Former skill names in those lists (`bug-prospector`, `security-audit`, `performance-check`, `review-changes`, `scan-similar-bugs`, `dead-code-scanner`, `ui-scan`) mean the matching analyzer.
+analyses go into `defaults.phase-types`; `/dev` depends on none. Former skill names in those lists (`bug-prospector`, `security-audit`, `performance-check`, `review-changes`, `scan-similar-bugs`, `dead-code-scanner`, `ui-scan`) mean the matching analyzer.
 
 **Rules:**
 - Tech-Stack Reviews and Security Review are **read-only**: they flag, never fix.

@@ -96,7 +96,7 @@ loading, empty, and error states: `states.md`.
   changes instant or as a fade.
 - Animate `transform` and `opacity` only; avoid animating layout properties.
 - Nothing flashes more than three times per second (SC 2.3.1).
-- Motion explains a change (where something came from or went); no motion
+- Motion explains a change; no motion
   purely for decoration in product UI.
 
 ## Checklist

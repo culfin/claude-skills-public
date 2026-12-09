@@ -5,8 +5,7 @@ well that fits the person's task. It judges information, not visual style; run i
 
 ## Before you start
 
-1. Name the screen and its **primary task** in one sentence ("check whether
-   today's orders shipped"). If you cannot, that is the first finding.
+1. Name the screen and its **primary task** in one sentence. If you cannot, that is the first finding.
 2. Name the **primary user** and how often they use the screen (daily expert
    tools tolerate more density than occasional consumer screens).
 3. Look at the screen at its real size and, for responsive UIs, at the
@@ -33,8 +32,7 @@ Is the most important thing the most visible thing?
   viewport.
 - Primary content outranks supporting content in size, weight, and position;
   context and metadata are visibly secondary.
-- Look for items with equal visual weight but unequal importance (three
-  identical buttons, all-bold tables, many badges).
+- Look for items with equal visual weight but unequal importance.
 - Ask what the person would miss if they never hovered, expanded, or zoomed;
   anything decision-relevant that only appears that way is a finding.
 

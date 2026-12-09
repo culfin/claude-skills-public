@@ -33,8 +33,7 @@ per item, or runs more than once per request, is **critical**, even when the dat
    memory multiplied by the worker count against the container limit.
 6. **Front end.** Re-renders from unstable props or context; large lists without virtualisation;
    blocking scripts; unoptimised images; bundle growth from a heavy import for a small use.
-7. **Concurrency limits.** Pools, worker counts and connection limits that do not match each other
-   (e.g. a proxy keeping more idle keep-alive connections than the backend has workers).
+7. **Concurrency limits.** Pools, worker counts and connection limits that do not match each other.
 
 ## Sweep
 

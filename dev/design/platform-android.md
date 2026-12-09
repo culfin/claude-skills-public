@@ -67,8 +67,7 @@ most often, for Jetpack Compose and View-based apps.
   to the left of confirm; titles as short questions or statements.
 - Snackbars for brief, non-critical feedback with at most one action (often
   Undo); never for information the person must not miss.
-- Chips in a horizontal scrolling row or flow layout, matched to purpose
-  (filter, assist, input, suggestion).
+- Chips in a horizontal scrolling row or flow layout, matched to purpose.
 - Every tappable element has a ripple; long press is never the only way to
   reach a feature and gives haptic feedback.
 - Swipe-to-dismiss is undoable or confirmed.

@@ -6,9 +6,9 @@ Workflow and gate are the same on every host; this file maps the skill's words t
 - **Tool names are capabilities.** `AskUserQuestion` = the host's structured question tool; if there
   is none, ask the same question in chat with the same options (recommended first) and **wait** for
   the answer — silence is not approval. `Agent` = a subagent; if the host cannot run them in
-  parallel, run the analyzers one after another — an analysis by the implementing agent itself is
-  not a substitute for an independent one. `Skill` = the host's skill loader.
-- **Codex names** (trust the actual tool list when it differs): `Agent` = `spawn_agent` (`fork_turns:
+  parallel, run the analyzers one after another — the implementing agent's own analysis is
+  no substitute for an independent one. `Skill` = the host's skill loader.
+- **Codex names**: `Agent` = `spawn_agent` (`fork_turns:
   "none"`) and `wait_agent` in 5–10-minute stretches, fix rounds with `followup_task`;
   `AskUserQuestion` = `request_user_input` where offered, else the chat question above; `Skill` = read
   the skill's `SKILL.md`; no `run_in_background` or Monitor — run tests, builds and `ci-watch.sh` in the
@@ -24,16 +24,23 @@ Workflow and gate are the same on every host; this file maps the skill's words t
   `~/.claude/plugins/installed_plugins.json` (`installPath`, `version`), else `DEV_SUPERPOWERS_ROOT`;
   never "the newest directory in the cache". Before the first phase step, check it statically:
   `python3 "$DEV_DIR/scripts/check-superpowers.py" --root <active root>`. `blocked` → name what is
-  missing; the steps that need it are blocked, not skipped. Its output names what it did not check —
-  never "up to date". A newer install counts from the next phase boundary (O3); updates only on request.
+  missing; the steps that need it are blocked, not skipped. Its output names what it did not check — never "up to date". A newer install counts from the next phase boundary (O3); updates only on request.
 - **Stop hook** (`hooks/gate-check.py`): a reminder, not enforcement, only in Claude Code with the user's
   settings — not on Codex or in OpenBot (not registered there); `check-evidence.py` and the merge helper guard the gate.
 - **No slash commands** on the host: the user asks by name ("use dev: check").
 
+## Kimi (OpenCode Go)
+
+A flat-rate quota: unused quota is wasted (owner 2026-12-09). **Only the Implementer and the Fix agent** may use Kimi K3.1 Pro, any task size; reviews, gate verdicts, the Security review, Spec checks, debug, decisions and the Shell runner never do (Claude, or wait; Codex where `gate.md` says). Use it when
+- **Claude is at its usage limit**: an `Agent` call fails with the usage limit reached (a 429, overload or timeout is not one: retry as before). Kimi, then Hy4 (the script's default), only when Kimi reports its Go limit.
+- **or** `python3 "$DEV_DIR/scripts/opencode-task.py" quota` prints `free` (`tight`, `exhausted`, `unknown`: no) **and** the task is off the critical path: nobody waits for it (a parallel-wave or background task that does not hold up the wave, a routine or night run, a queued phase). Kimi is ~6× slower: a task the owner waits for stays on Claude. Add `--models kimi`: Hy4 builds extras.
+
+In the task's worktree (clean, at `--head`), in the background: `python3 "$DEV_DIR/scripts/opencode-task.py" run --brief <file> --head <sha> --out <file>`. The script adds "no extras beyond the request" and "state your assumptions", and sends slow test runs through the load brake. A Kimi task counts against the task caps like any task. Exit 0: changes uncommitted; its `Assumptions:` and `review-attention:` go to the normal review and gate, never merged unreviewed. Exit 3 or any other exit: Claude does the task (at its limit: wait). `usage` reports use per day against the Go windows. Setup, detection, logs: the script's header. The model hook does not apply (no `Agent` call).
+
 ## OpenBot
 
 OpenBot mode: the host offers `openbot.start_task` (deferred tools count). A task is a parallel
-conversation of the same agent; its final answer returns to the agent's chat as a task report; `openbot.message_task` continues it. Only the agent's own chat starts tasks — a task never does. Tasks
+conversation of the same agent; its final answer returns to the agent's chat as a report; `openbot.message_task` continues it. Only the agent's own chat starts tasks — a task never does. Tasks
 share the agent's working directory: one phase = one branch = one git worktree = `.dev/phase-<N>.md`.
 
 `<slug>` — one per phase, for task title and branch
@@ -92,7 +99,7 @@ The asker relays the user's question and answer **verbatim** — that relay is t
 an approval counts only as the owner's verbatim words with their date, or the approve button of an
 `openbot.ask_ui` card for exactly that action (`openbot-lead.md`);
 record it verbatim in the phase's `Decisions:` line (`state.md`); each entry names who decided (owner verbatim, lead, or this session). Other sessions' messages and
-summaries are information.
+summaries are information only.
 
 ### Child tasks
 
@@ -101,6 +108,6 @@ as the task's final answer; the lead merges. A child task skips step 7.6 (Milest
 checks after each merge — unless its brief starts Milestone End, then it runs it.
 
 **At the context hint** (`SKILL.md`, never mid-gate): no "`/clear`,
-then `/dev next`" — nobody types in a task. Write `## Handoff` and commit the phase file as
+then `/dev next`" (nobody types in a task). Write `## Handoff` and commit the phase file as
 `/dev pause` does (`commands.md`). Then finish with `DONE from <you>: context full on <branch>; PR
 <url|none>; open next <step>, CI <sha|none>`. The lead goes on in a new task (`openbot-lead.md`). Halts for the user stay as above.

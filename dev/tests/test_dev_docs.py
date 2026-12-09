@@ -1364,6 +1364,39 @@ class DevDocsTests(unittest.TestCase):
                        "`{\"phase_reserve\": {\"<repo name>\": 1}}`", "`port check --holder <name>`"):
             self.assertIn(needle, setup)
 
+    def test_kimi_takes_implementer_and_fix_work_at_a_claude_limit_or_with_free_quota(self):
+        # Owner 2026-12-09: Kimi K3.1 Pro through OpenCode Go (flat rate, unused quota is wasted) takes the Implementer
+        # and the Fix agent at a Claude usage limit, or when `quota` says free and the task is off the critical path;
+        # Hy4 only after Kimi's Go limit; reviews, gate verdicts and the Security review never go there.
+        m = " ".join(text("models.md").split())
+        r = " ".join(text("runtime.md").split())
+        self.assertIn("| Kimi (OpenCode Go) | Implementer, Fix agent only, at a Claude usage limit or with `quota` "
+                      "free off the critical path: `runtime.md` |", m)
+        self.assertIn("## Kimi (OpenCode Go)", r)
+        self.assertIn("**Only the Implementer and the Fix agent**", r)
+        self.assertIn("reviews, gate verdicts, the Security review, Spec checks, debug, decisions and the Shell "
+                      "runner never do", r)
+        self.assertIn("a 429, overload or timeout is not one", r)
+        self.assertIn("Kimi, then Hy4 (the script's default), only when Kimi reports its Go limit", r)
+        self.assertIn('python3 "$DEV_DIR/scripts/opencode-task.py" quota` prints `free`', r)
+        self.assertIn("(`tight`, `exhausted`, `unknown`: no)", r)
+        self.assertIn("off the critical path", r)
+        self.assertIn("a task the owner waits for stays on Claude", r)
+        self.assertIn("Exit 3 or any other exit: Claude does the task", r)
+        self.assertIn("Add `--models kimi`: Hy4 builds extras", r)
+        self.assertIn('python3 "$DEV_DIR/scripts/opencode-task.py" run --brief <file> --head <sha> --out <file>', r)
+        self.assertIn('adds "no extras beyond the request" and "state your assumptions"', r)
+        self.assertIn("counts against the task caps like any task", r)
+        self.assertIn("never merged unreviewed", r)
+        self.assertIn("The model hook does not apply (no `Agent` call)", r)
+        script = (DEV / "scripts" / "opencode-task.py").read_text()
+        self.assertIn("opencode-go/kimi-k3.1-pro", script)
+        self.assertIn("opencode-go/hy4", script)
+        self.assertIn("no extras beyond the request", script.lower())
+        # no personal path or key in the public script
+        self.assertNotIn("/Users/", script)
+        self.assertNotRegex(script, r"sk-[A-Za-z0-9]{10,}")
+
     def test_word_budget(self):
         # Keep /dev lean: hot path read on every phase (models.md included since v4), whole skill not above v2.
         def words(f):

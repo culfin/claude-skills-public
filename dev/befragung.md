@@ -1,16 +1,15 @@
 # Clarification — bundled round at run start, interview in rounds for architectural phases
 
-The interview replaces only the conversation of `superpowers:brainstorming`; sizing, written design and builder check stay there.
+The interview replaces only the conversation of `superpowers:brainstorming`; sizing, design and builder check stay there.
 
 ## Procedure
 
 1. **Read what exists:** ADRs under `docs/adr/`, existing specs from the Roadmap, the milestone goal, a `Cause:` phase's entries
    (`quality-register.py list --key <key>`),
    the phase file's `## Interview`. Whatever is decided there is not asked again; an interrupted
-   interview resumes at its recorded frontier.
-2. **Gather facts yourself.** Anything code, configuration or documentation can answer is looked up, never asked. A running search is an open prerequisite: only
-   questions that depend on it wait.
-3. **Decision tree.** List the phase's decisions as a tree of dependent decisions. The **frontier** is every open decision whose prerequisites are
+   interview resumes at its frontier.
+2. **Gather facts yourself.** Anything code, configuration or documentation can answer is looked up, never asked. A running search is an open prerequisite: only questions that depend on it wait.
+3. **Decision tree.** List the phase's decisions as a tree. The **frontier** is every open decision whose prerequisites are
    settled. Each round asks the whole frontier, then recomputes it.
    The tree visits each **checklist area** that applies — a decision from the user, a looked-up fact
    with its source, or "n/a: <why>":
@@ -24,19 +23,19 @@ The interview replaces only the conversation of `superpowers:brainstorming`; siz
    **Domain probes:** for each domain in `probes/domains.md` the phase touches (and the project's
    `.dev/probes.md`, if present), add its two or three most relevant probes to the tree.
 4. **Decisions in rounds** via `AskUserQuestion`: up to four mutually **independent**
-   questions per call (more → further calls in the round). Each question
+   questions per call (more → further calls). Each question
    changes what gets built, names the fact it rests on (`file:line`, doc or "today: …"),
    and offers 2–4 concrete options, each with its trade-off, the recommended one first with
    "(Recommended)". **Never as free text** with (a)/(b)/(c) — not even in the first round.
-   - A pure building choice the user will not see (an internal name, a library detail) also offers
+   - A pure building choice the user will not see also offers
      "You decide"; that answer is recorded as *delegated to the builder*, apart from the Assumptions.
    - The user picks "Other" to explain in their own words → your next message is one open question
      in plain text, no tool call; wait, the next `AskUserQuestion` comes after their answer.
    - The call right after an area's last answers opens with "More on <that area>, or next area?".
      Before it, update the checkpoint: the phase file's `## Interview` lists each settled area with
      its decisions (delegated marked) and the open frontier.
-   - A new capability raised in the interview is not discussed: it goes to the spec's "Later" list
-     and is offered as a ROADMAP.md backlog entry.
+   - A new capability raised in the interview goes to the spec's "Later" list
+     and is offered as a ROADMAP.md backlog entry, not discussed.
    A question with a UI/UX side shows its screen or prototype **before the `AskUserQuestion` call** (`companion.md`).
    **Core-rule phase** (`SKILL.md` 4a): the first question shows the `Domain model:` — Current and
    Intended side by side — and asks whether Intended is what the user means: "matches" or "differs"
@@ -47,7 +46,7 @@ The interview replaces only the conversation of `superpowers:brainstorming`; siz
    Recommend "Keep asking" while any area rests only on an assumption, else "Done". "Keep asking" →
    the next round on that area, else on the weakest-covered ones. A child task asks its starter. If the user only clicked
    through recommendations, the summary names the most far-reaching one that later answers depend on.
-6. **Hand-off to `superpowers:brainstorming`** with this note, followed by the list:
+6. **Hand-off to `superpowers:brainstorming`** with this note, then the list:
 
    > Clarification complete. Classification: architectural, with a written design. Skip the opening message; ask nothing answered below. The understanding is
    > confirmed — no playback. Show screens only with the `/dev` skill's "Show screen" (`companion.md`), only for
@@ -81,6 +80,5 @@ The interview replaces only the conversation of `superpowers:brainstorming`; siz
 - **When:** as soon as a decision from the interview meets the criterion, offer it via `AskUserQuestion`
   ("Record as ADR?").
 - **Format:** `docs/adr/NNNN-title.md`, numbered (highest existing + 1);
-  create the directory only with the first ADR. Content: heading and one to three sentences
-  (context, decision, reason); "Rejected alternatives" only if not obvious.
+  create the directory only with the first ADR. Content: heading and one to three sentences; "Rejected alternatives" only if not obvious.
 - The spec references the ADRs from its interview.
