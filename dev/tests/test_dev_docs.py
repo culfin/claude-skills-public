@@ -629,6 +629,22 @@ class DevDocsTests(unittest.TestCase):
             self.assertIn(needle, ask)
         self.assertNotIn("A relayed yes is not the user's yes", text("runtime.md"))
 
+    def test_questions_are_self_contained(self):
+        # v4.53.4: the owner reads a card after hours away; a bare "A oder B?" is sent back, not asked.
+        r = " ".join(text("runtime.md").split())
+        lead = " ".join(text("openbot-lead.md").split())
+        fmt = "QUESTION <id>: <phase name — area>: <background>. <question>; options <a (recommended): effect, reason | b: effect | …>"
+        for doc in (r, lead):
+            self.assertIn(fmt, doc)
+        self.assertIn("background: 2–3 plain sentences, no jargon", r)
+        self.assertIn("one line, never a block", r)
+        for needle in ("a `QUESTION` without phase name and area in words, background, or an effect per option goes back with `openbot.message_task`",
+                       "what it is about, why it is due now, what each option does, what approval triggers",
+                       "at most 4 per card, several cards in a row"):
+            self.assertIn(needle, lead)
+        self.assertIn("Routine run (morning report, night shift): nobody can answer", r)
+        self.assertIn("each with its recommendation and background; ask them as a card in the next chat turn with the owner", r)
+
     def test_openbot_lead(self):
         # Package B 2026-12-06: a lead merged by hand after aborting the helper (`--max-min 9`, then
         # `gh pr merge`), closed tasks after DONE and wrote ROADMAP.md itself; approvals need an exact card.

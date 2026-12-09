@@ -74,10 +74,15 @@ when repeating or summing up open questions. Everyone else asks
 whoever started it, never the user and never a session by name:
 
 - **Task** (started with `openbot.start_task`): the user does not read it, even though AskUserQuestion
-  exists there. End your turn with one line `QUESTION <id>: <question>; options <a (recommended)|b|…>`
-  (a screen: add `Screen: <page path>`); the starter asks the user and replies with `openbot.message_task`.
+  exists there. End your turn with one line, never a block: `QUESTION <id>: <phase name — area>: <background>. <question>; options <a (recommended): effect, reason | b: effect | …>`
+  (a screen: add `Screen: <page path>`). It must stand alone for someone back after hours: phase name and
+  area in words, not the number; background: 2–3 plain sentences, no jargon; per option what it does,
+  the recommended first with why. The starter asks the user and replies with `openbot.message_task`.
 - **Agent started by another agent's message:** your turn's final answer is the reply to it — end the
   turn with the same `QUESTION` line, no extra message, then wait for the answer.
+
+Routine run (morning report, night shift): nobody can answer. List the open questions in the report only,
+each with its recommendation and background; ask them as a card in the next chat turn with the owner.
 
 The asker relays the user's question and answer **verbatim** — that relay is the user's approval;
 an approval counts only as the owner's verbatim words with their date, or the approve button of an
