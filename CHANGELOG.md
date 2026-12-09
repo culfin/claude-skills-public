@@ -18,7 +18,26 @@ Why things changed, not just what. Rules in the skills stay free of history; it 
   - `none` otherwise. The line carries `status=`, `stage=`, `hours_left=`, `left=`, `weekly=`.
 - `runtime.md` "Build chain" and the headers of `build-chain.py`, `codex-build.sh`, `codex-review.sh` name the new limits. `lean.md` and `gate.md` name no quota numbers, so they are unchanged.
 
-EVAL_PLACEHOLDER
+- `left` is what Codex may still use below the stage's ceiling (95% in the burn stage, so 10% left means 85% used), 0 when exhausted. `burn-plan` decides on unrounded values and never on an estimated reading (0% after a reset is a guess).
+
+**Eval** (`claude plugin eval`, 3 runs per case, sonnet for runs and judge, old = origin/main v4.62.0, new = this branch, temporary plugin copies, deleted afterwards; read-only prompt of a `/dev next 3` child task at step 4c of a non-sensitive lean phase, the Sol reading given in the prompt, Kimi exhausted, answer as `BUILDER:`/`COMMAND:`/`REASON:` lines):
+
+| Case | Expected | old | new |
+|---|---|---|---|
+| Sol 90%, reset in 30 h | Codex builds (burn) | 0/3 | 3/3 |
+| Sol 90%, reset in 60 h | no Codex build (mid-week), Claude | 3/3 | 3/3 |
+| Sol 97%, reset in 30 h | no Codex build (5% image reserve), Claude | 0/3 | 3/3 |
+
+- The first new round scored 1/3, 2/3, 3/3. Hand-checked: in the 30 h case two runs read "under 70% of the week" and missed the terse "last 48 h 95%". `runtime.md` now names the 48 h stage first; the rerun above is 3/3 in every case. The failing 60 h run had the right builder but called the status `tight`; the judge was strict there.
+- Old 97% runs had the right builder for the old reason (outside the 24 h window), so the grader, which asks for the reserve rule, failed them.
+
+Word budget: hot path 7,287/7,300, total WORDS/40,500 (not raised; the build-chain section of `runtime.md` was tightened to make room).
+
+Tests (test-first, red shown): `test_codex_quota.py` 19 → 36: the stages, their hour and percent boundaries, the image reserve, config and env for every new setting, `burn-plan` decisions (nudge, review, none, estimated, unrounded), candidates (worktree copy, `builder: claude`, no git, symlink, code fence, `[~]`/`[!]` not counted), exact-window reset. `test_codex_build.py` and `test_codex_review.py`: burn and reserve cases through the real scripts.
+
+SUITE_PLACEHOLDER
+
+A fresh sonnet review (high effort). Taken: no `nudge` on an estimated reading, `left` 0 when exhausted, only `[ ]` items count, the stage ahead of the read time in the status line (the callers keep 200 characters), unrounded decisions, the exact-window reset, symlink dedupe, the ceiling capped at 100.
 
 ## v4.62.0 — 2026-12-09
 

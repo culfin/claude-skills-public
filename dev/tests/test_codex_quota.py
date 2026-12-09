@@ -252,6 +252,24 @@ class CodexQuotaTests(unittest.TestCase):
         self.assertEqual(self.status(env={"DEV_CODEX_BURN_HOURS": "24"})[1]["stage"], "normal")
         self.assertEqual(self.status(env={"DEV_CODEX_FINAL_HOURS": "x"})[1]["stage"], "burn")
 
+    def test_exhausted_has_nothing_left_and_the_line_leads_with_the_stage(self):
+        self.session(two(NOW - 60, 100.0, NOW + 3600, 30.0, NOW + 30 * 3600, reached="primary"))
+        s = self.status()[1]
+        self.assertEqual((s["status"], s["left"]), ("exhausted", 0.0))
+        line = self.run_q("quota", "--no-log").stdout
+        self.assertLess(line.index("stage burn"), line.index("(read"))
+
+    def test_cap_never_above_100(self):
+        self.cfg.write_text(json.dumps({"burn_max": 120}))
+        self.session(event(NOW - 60, 99.0, NOW + 30 * 3600))
+        s = self.status()[1]
+        self.assertEqual((s["status"], s["cap"], s["left"]), ("burn", 100.0, 1.0))
+
+    def test_reset_exactly_one_window_ago_moves_a_full_window_on(self):
+        self.session(event(NOW - WEEK * 60 - 60, 60.0, NOW - WEEK * 60))
+        s = self.status()[1]
+        self.assertEqual((s["resets_at"], s["hours_left"], s["stage"]), (NOW + WEEK * 60, 168.0, "normal"))
+
     # ---- burn-plan: what a routine should do with the rest of the week ---------------------------------------------
 
     def git(self, cwd, *args):
@@ -263,9 +281,10 @@ class CodexQuotaTests(unittest.TestCase):
         d = root / name
         d.mkdir(parents=True)
         front = "---\ndefaults:\n  flow: lean\n" + (f"  builder: {builder}\n" if builder else "") + "---\n"
-        marks = ["x"] * done_n + [" ", "~", "!"] * (open_n // 3) + [" ", "~", "!"][:open_n % 3]
+        marks = ["x"] * done_n + ["~", "!"] + [" "] * open_n        # only `[ ]` is open for a build
         body = "".join((f"- [{m}] Phase {i + 1}: Thing {i + 1}" if i % 2 else f"- [{m}] Thing {i + 1} @type:ui")
                        + "\n  - [ ] a criterion, not a phase\n" for i, m in enumerate(marks))
+        body += "\n```markdown\n- [ ] an example in a code fence\n```\n"
         (d / "ROADMAP.md").write_text(front + "# Roadmap\n\n" + body)
         if git:
             self.git(d, "init", "-q")
@@ -287,6 +306,7 @@ class CodexQuotaTests(unittest.TestCase):
         self.project("eps", 4, git=False)
         c = self.project("zeta", 2, builder="codex")
         self.git(a, "worktree", "add", "-q", str(a.parent / "alpha-wt"), "-b", "wt")
+        (a.parent / "alpha-link").symlink_to(a)                         # one repo, listed once
         self.session(event(NOW - 60, 80.0, NOW + 30 * 3600))
         p = self.plan()
         self.assertEqual((p["decision"], p["hours_left"], p["left"], p["stage"]), ("nudge", 30.0, 15.0, "burn"))
@@ -300,6 +320,20 @@ class CodexQuotaTests(unittest.TestCase):
         for k in ("hours_left=30", "left=15", "stage=burn", "weekly=80"):
             self.assertIn(k, lines[0])
         self.assertEqual(lines[1].split()[:2], ["candidate", "5"])
+
+    def test_burn_plan_none_on_an_estimated_reading(self):
+        # review Medium: a reading from before the last reset guesses 0% used; never nudge on a guess
+        self.session(event(NOW - 6 * 86400, 60.0, NOW - 5 * 86400 - 30 * 3600))   # next reset in 18 h
+        p = self.plan()
+        self.assertTrue(p["estimated"])
+        self.assertEqual((p["status"], p["decision"]), ("burn", "none"))
+        self.assertIn("read_at", p)
+
+    def test_burn_plan_decides_on_unrounded_values(self):
+        self.session(event(NOW - 60, 85.04, NOW + 30 * 3600))        # 9.96% left, shown as 10
+        self.assertEqual(self.plan()["decision"], "none")
+        self.session(event(NOW - 30, 90.0, NOW + int(3.96 * 3600)))  # 3.96 h, shown as 4.0
+        self.assertEqual(self.plan()["decision"], "review")
 
     def test_burn_plan_root_flag_and_config(self):
         self.project("alpha", 1)

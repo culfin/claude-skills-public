@@ -17,13 +17,13 @@ to the weekly reset. Stages (`stage` in `--json`; the line says `stage <name>` a
             exhausted  at or above max_review (the rest is the image reserve)
   burn    the last burn_hours (48) before the reset, down to final_hours:
             burn       below burn_max (95): Codex builds and reviews
-            exhausted  at or above burn_max: the last 5% stay the image reserve until final_hours
+            exhausted  at or above burn_max: the rest (5%) stays the image reserve until final_hours
   final   the last final_hours (12) before the reset:
             burn       below 100: Codex builds and reviews, nothing is kept back
 In every stage: exhausted at 100, when Codex reported its limit (`rate_limit_reached_type`) or while a full shorter
 window lasts: no Codex in /dev at all. unknown: no readable reading, never free (no builds); reviews still run, and
-each writes a fresh reading. `left` = the stage's ceiling (normal max_review, burn burn_max, final 100) minus the
-weekly percent used, at least 0; `cap` = that ceiling.
+each writes a fresh reading. `cap` = the stage's ceiling (normal max_review, burn burn_max, final 100; never above
+100), `left` = cap minus the weekly percent used (0 when exhausted): what Codex may still use before the reserve.
 quota exits 0 for free and burn (building allowed), else 1. `--for build`: the same. `--for review`: 0 unless
 exhausted.
 
@@ -33,13 +33,15 @@ messages anyone or starts anything; it only decides and lists. First word of the
   review  status burn, fewer than review_hours (4) to the reset and at least review_min_left (5) percent left:
           Codex reviews the week's merged changes read-only (wins over nudge)
   nudge   status burn and at least nudge_min_left (10) percent left: ask the /dev projects to build
-  none    otherwise (also unknown or exhausted)
-The rest of the line: `status=`, `stage=`, `hours_left=` (to the reset, `?` if unknown), `left=`, `weekly=`.
+  none    otherwise (also unknown, exhausted, or an estimated reading: 0% after a reset is a guess)
+Decided on the unrounded values. The rest of the line: `status=`, `stage=`, `hours_left=` (to the reset, `?` if
+unknown), `left=` (as above), `weekly=`, `estimated=`.
 For nudge, one line per candidate, most open items first: `candidate <open phases> <path>`. Candidates are the
 directories directly under the projects root (projects_root, default ~/Projekte; `--root` wins) that are a main
-checkout (git-dir equals git-common-dir, so no worktree copies), whose ROADMAP.md has open phases (top-level
-`- [ ]`, `- [~]` or `- [!]` lines) and whose frontmatter does not set `defaults.builder` to anything but codex (e.g.
-`builder: claude`: skipped). `--json`: {decision, status, stage, hours_left, left, weekly, resets_at, candidates:
+checkout (git-dir equals git-common-dir, so no worktree copies; a symlink to one is listed once), whose ROADMAP.md
+in the working tree has phases not started (top-level `- [ ]` lines outside code fences; `[~]` and `[!]` are being
+built already) and whose frontmatter does not set `defaults.builder` to anything but codex (e.g. `builder: claude`:
+skipped). `--json`: {decision, status, stage, hours_left, left, weekly, estimated, resets_at, read_at, candidates:
 [{path, open}]}. Exits 0.
 
 Settings in $DEV_CODEX_CONFIG (default ${XDG_CONFIG_HOME:-~/.config}/dev/codex.json), each overridden by its
@@ -196,7 +198,7 @@ def newest_reading():
 
 
 def classify(r, now, cfg):
-    """The reading → {status, weekly, estimated, resets_at, hours_left, read_at, plan}."""
+    """The reading → {status, weekly, estimated, resets_at, hours_left, read_at, plan, stage, cap, left}."""
     if r is None:
         return {"status": "unknown"}
     used, resets, estimated = r["used"], r["resets_at"], False
@@ -204,16 +206,16 @@ def classify(r, now, cfg):
         estimated, used = True, 0.0
         if r["window"]:
             step = r["window"] * 60
-            resets = resets + math.ceil((now - resets) / step) * step if now > resets else resets + step
+            resets = resets + (math.floor((now - resets) / step) + 1) * step
         else:
             resets = None
     hours_left = (resets - now) / 3600 if resets is not None else None
     if hours_left is not None and hours_left <= cfg["final_hours"]:
         stage, cap = "final", 100.0
     elif hours_left is not None and hours_left <= cfg["burn_hours"]:
-        stage, cap = "burn", cfg["burn_max"]
+        stage, cap = "burn", min(100.0, cfg["burn_max"])
     else:
-        stage, cap = "normal", cfg["max_review"]
+        stage, cap = "normal", min(100.0, cfg["max_review"])
     short = r.get("short_until")
     if used >= 100 or (not estimated and r["reached"]) or (short is not None and now < short) or used >= cap:
         status = "exhausted"
@@ -225,7 +227,7 @@ def classify(r, now, cfg):
         status = "free"
     return {"status": status, "weekly": used, "estimated": estimated, "resets_at": resets,
             "hours_left": None if hours_left is None else round(hours_left, 1), "read_at": r["t"], "plan": r["plan"],
-            "stage": stage, "cap": cap, "left": round(max(0.0, cap - used), 1)}
+            "stage": stage, "cap": cap, "left": 0.0 if status == "exhausted" else round(max(0.0, cap - used), 1)}
 
 
 def stamp(t):
@@ -246,9 +248,8 @@ def describe(s, cfg, where):
              "final": f"last {cfg['final_hours']:g} h before the reset: up to 100%"}[s["stage"]]
     est = " estimated (the window reset since the reading)" if s["estimated"] else ""
     left = "" if s["hours_left"] is None else f" in {s['hours_left']:g} h"
-    return (f"{s['status']} weekly {s['weekly']:g}%{est} (read {stamp(s['read_at'])}, resets "
-            f"{stamp(s['resets_at'])}{left}; plan {s['plan']}); stage {s['stage']} ({stage}): {s['left']:g}% left"
-            f"{note}")
+    return (f"{s['status']} weekly {s['weekly']:g}%{est}, stage {s['stage']} ({stage}): {s['left']:g}% left{note} "
+            f"(read {stamp(s['read_at'])}, resets {stamp(s['resets_at'])}{left}; plan {s['plan']})")
 
 
 def allowed(status, use):
@@ -366,7 +367,7 @@ def cmd_usage(a):
     return 0
 
 
-OPEN_PHASE = re.compile(r"^- \[[ ~!]\] \S", re.M)          # phases are top-level items; criteria are indented
+OPEN_PHASE = re.compile(r"- \[ \] \S")                      # not started; criteria are indented
 
 
 def roadmap_builder(text):
@@ -383,11 +384,23 @@ def roadmap_builder(text):
     return None
 
 
+def open_phases(text):
+    """Top-level `- [ ]` lines outside the frontmatter and code fences (`[~]`/`[!]` are already being built)."""
+    m = re.match(r"---\n.*?\n---\s*\n", text, re.S)
+    n, fence = 0, False
+    for line in text[m.end() if m else 0:].splitlines():
+        if line.lstrip().startswith(("```", "~~~")):
+            fence = not fence
+        elif not fence and OPEN_PHASE.match(line):
+            n += 1
+    return n
+
+
 def main_checkout(d):
     """True when d is a git work tree whose git dir is the common one (not a linked worktree)."""
     try:
         r = subprocess.run(["git", "-C", d, "rev-parse", "--path-format=absolute", "--show-toplevel", "--git-dir",
-                            "--git-common-dir"], capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=20)
+                            "--git-common-dir"], capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=10)
     except (OSError, subprocess.SubprocessError):
         return False
     parts = r.stdout.splitlines()
@@ -404,43 +417,50 @@ def candidates(root):
         names = sorted(os.listdir(root))
     except OSError:
         return []
-    out = []
+    out, seen = [], set()
     for name in names:
         d = os.path.join(root, name)
+        if os.path.realpath(d) in seen:
+            continue
         try:
             with open(os.path.join(d, "ROADMAP.md"), encoding="utf-8", errors="replace") as fh:
                 text = fh.read()
         except OSError:
             continue
-        n = len(OPEN_PHASE.findall(text))
+        n = open_phases(text)
         b = roadmap_builder(text)
         if n and (b is None or b == "codex") and main_checkout(d):
+            seen.add(os.path.realpath(d))
             out.append({"path": os.path.realpath(d), "open": n})
     return sorted(out, key=lambda c: (-c["open"], c["path"]))
 
 
-def burn_decision(s, cfg):
-    if s["status"] != "burn":
+def burn_decision(s, cfg, now):
+    """On the unrounded values; never on an estimated reading (0% after a reset is a guess)."""
+    if s["status"] != "burn" or s["estimated"] or s["resets_at"] is None:
         return "none"
-    if s["hours_left"] is not None and s["hours_left"] < cfg["review_hours"] and s["left"] >= cfg["review_min_left"]:
+    hours, left = (s["resets_at"] - now) / 3600, s["cap"] - s["weekly"]
+    if hours < cfg["review_hours"] and left >= cfg["review_min_left"]:
         return "review"
-    return "nudge" if s["left"] >= cfg["nudge_min_left"] else "none"
+    return "nudge" if left >= cfg["nudge_min_left"] else "none"
 
 
 def cmd_burn_plan(a):
     now = a.now if a.now is not None else time.time()
     s, cfg, _ = current(now)
-    decision = burn_decision(s, cfg)
+    decision = burn_decision(s, cfg, now)
     plan = {"decision": decision, "status": s["status"], "stage": s.get("stage"), "hours_left": s.get("hours_left"),
-            "left": s.get("left"), "weekly": s.get("weekly"), "resets_at": s.get("resets_at"),
+            "left": s.get("left"), "weekly": s.get("weekly"), "estimated": s.get("estimated"),
+            "resets_at": s.get("resets_at"), "read_at": s.get("read_at"),
             "candidates": candidates(a.root or cfg["projects_root"]) if decision == "nudge" else []}
     if a.json:
         print(json.dumps(plan))
         return 0
 
     def show(v):
-        return "?" if v is None else f"{v:g}" if isinstance(v, float) else str(v)
-    say(" ".join([decision] + [f"{k}={show(plan[k])}" for k in ("status", "stage", "hours_left", "left", "weekly")]))
+        return "?" if v is None else str(v).lower() if isinstance(v, bool) else f"{v:g}" if isinstance(v, float) else str(v)
+    say(" ".join([decision] + [f"{k}={show(plan[k])}" for k in ("status", "stage", "hours_left", "left", "weekly",
+                                                                  "estimated")]))
     for c in plan["candidates"]:
         say(f"candidate {c['open']} {c['path']}")
     return 0
