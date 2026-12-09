@@ -75,7 +75,7 @@ Sort by severity, then reach (users, views), then lowest effort. Write or update
 
 ```markdown
 # UI review — <scope> — YYYY-MM-DD
-Kind: ui | landing · Look: heavy | light | none · Platform: web · Screenshots: desktop/mobile × light/dark
+Kind: ui | landing · Look: heavy | light | none | n/a · Platform: web · Screenshots: desktop/mobile × light/dark
 
 | Analysis | Result |
 |---|---|
@@ -98,9 +98,9 @@ not found` and build them with the plain building block. The user picks in the V
 
 **Approval** — safe findings (triage: `design/INDEX.md`) are fixed without asking. Uncertain ones:
 `AskUserQuestion` "All (Recommended)", "Pick by ID", "None". Nothing to fix → stop, no `/dev check`.
-**Triage** (app or dashboard view, `design/app-craft.md`): the design subagent sets `Look:` and so bounds
-the look findings: `heavy` → one rework, as a larger intervention above; `light` → polish, brand kept;
-`none` → at most three refinements, nothing else. Hard numbers stay findings at every level.
+**Triage** — app or dashboard view: the design subagent sets `Look:` (`heavy`, `light` or `none`) per
+`design/app-craft.md`, which says how each level bounds the approval of look findings (`none`: at most
+three refinements); landing or no existing look: `n/a`. Other findings are unaffected.
 
 ## 5. Rework
 

@@ -17,9 +17,8 @@ The wording in this repo's files is rephrased in our own words; see
 `app-craft.md` adapts ideas (the triage levels and several app-UI values)
 from Damir Sokolovsky, Unslop (https://github.com/heydamir/unslop),
 published under the Creative Commons Attribution 4.0 International License
-(CC BY 4.0, https://creativecommons.org/licenses/by/4.0/). The text is
-rewritten in our own words and changed: values are scoped to app UI, given
-native equivalents and tied to this skill's rules.
+(CC BY 4.0, https://creativecommons.org/licenses/by/4.0/). Changed:
+reworded, scoped to app UI, native equivalents added, tied to this skill.
 
 ## Vendored-at-runtime sources
 

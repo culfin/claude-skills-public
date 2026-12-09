@@ -214,11 +214,21 @@ def test_app_craft_sheet_loads_only_for_app_screens():
     flat = " ".join(sheet.split())
     words = len(sheet.split())
     assert 380 <= words <= 560, words
-    for needle in ("32–36", "2–4", "outer radius − padding", "three text roles", "one accent",
-                   "one accent per chart", "sparklines", "one number format", "tabular",
-                   "`transition-all`", "`hover:scale", "4 px scale", "SwiftUI", "Flutter", "web",
-                   "**Heavy**", "**Light**", "**None**", "never changed just to make it different"):
+    for needle in ("32–36 px high, 2–4 px apart", "never under 24 px", "Touch keeps 44 px",
+                   "outer radius − padding", "three text roles", "one colour carries action and selection",
+                   "one accent per chart", "No sparklines", "one number format", "`.monospacedDigit()`",
+                   "`FontFeature.tabularFigures()`", "`transition-all`", "`hover:scale", "4 px scale",
+                   "@media (pointer: fine)", "**Heavy**", "**Light**", "**None**",
+                   "never changed just to make it look new", "Adapted from Unslop by Damir Sokolovsky, CC BY 4.0"):
         assert needle in flat, needle
+    # each triage level bounds the approval of look findings in `/dev ui`; other findings stay as they are
+    approval = flat[flat.index("Approval in `/dev ui`"):]
+    for needle in ("`heavy` → the look rework is one uncertain finding", "`light` →",
+                   "`none` → at most three refinements", "no other look finding"):
+        assert needle in approval, needle
+    assert "every other finding, and every hard number" in flat
+    # app UI only: no signature detail, hero or effect (I1)
+    assert "never a reason for a hero, a signature detail or an effect (I1)" in flat
     # not on the hot path
     for f in ("SKILL.md", "gate.md", "execution.md", "state.md", "models.md"):
         assert "app-craft" not in (DEV / f).read_text(), f
@@ -231,9 +241,9 @@ def test_app_craft_sheet_loads_only_for_app_screens():
 def test_ui_review_triage_sets_the_approval():
     review = " ".join((DEV / "ui-review.md").read_text().split())
     assert "**Triage**" in review and "`design/app-craft.md`" in review
-    for needle in ("`heavy`", "`light`", "`none`", "Look: heavy | light | none"):
+    for needle in ("`heavy`", "`light`", "`none`", "Look: heavy | light | none | n/a",
+                   "at most three refinements", "Other findings are unaffected"):
         assert needle in review, needle
-    assert "at most three refinements" in review
 
 
 def test_generic_design_skills_yield_in_dev():
@@ -242,6 +252,11 @@ def test_generic_design_skills_yield_in_dev():
     triggers = " ".join((DEV / "tech-stack-triggers.md").read_text().split())
     assert "**Generic design skills yield.**" in triggers
     assert "`uncodixfy`" in triggers
+    rule = triggers[triggers.index("**Generic design skills yield.**"):]
+    rule = rule[:rule.index(" - ")]
+    for needle in ("do not invoke it", "a hint at most", "are not followed", "design system win",
+                   "Inter, Roboto", "keeps its title and section headings", "never one drawn from its list"):
+        assert needle in rule, needle
     execution = " ".join((DEV / "execution.md").read_text().split())
     assert "generic design skills yield (`tech-stack-triggers.md`)" in execution
     review = " ".join((DEV / "ui-review.md").read_text().split())
