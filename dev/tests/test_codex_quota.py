@@ -106,7 +106,7 @@ class CodexQuotaTests(unittest.TestCase):
         self.assertEqual(self.status("--for", "review")[0], 1)
         self.assertIn("reserve", self.run_q("quota", "--no-log").stdout)
 
-    def test_burn_in_last_24h_before_reset(self):
+    def test_final_stage_in_last_12h_before_reset(self):
         self.session(event(NOW - 60, 90.0, NOW + 10 * 3600))
         rc, s = self.status()
         self.assertEqual((rc, s["status"]), (0, "burn"))
@@ -138,9 +138,9 @@ class CodexQuotaTests(unittest.TestCase):
             with self.subTest(used=used):
                 self.session(event(NOW - 60 + self.n, used, NOW + 3 * 86400))
                 self.assertEqual(self.status()[1]["status"], want)
-        self.session(event(NOW - 1, 90.0, NOW + 24 * 3600))
+        self.session(event(NOW - 1, 90.0, NOW + 48 * 3600))
         self.assertEqual(self.status()[1]["status"], "burn")
-        self.session(event(NOW, 90.0, NOW + 24 * 3600 + 60))
+        self.session(event(NOW, 90.0, NOW + 48 * 3600 + 60))
         self.assertEqual(self.status()[1]["status"], "exhausted")
 
     def test_reset_since_reading_is_estimated_zero(self):
@@ -176,19 +176,214 @@ class CodexQuotaTests(unittest.TestCase):
     # ---- thresholds: config file and environment -------------------------------------------------------------------
 
     def test_thresholds_from_config_and_env(self):
-        self.session(event(NOW - 60, 60.0, NOW + 30 * 3600))
+        self.session(event(NOW - 60, 60.0, NOW + 60 * 3600))
         self.assertEqual(self.status()[1]["status"], "free")
         self.cfg.write_text(json.dumps({"max_build": 50, "max_review": 80, "burn_hours": 12}))
         self.assertEqual(self.status()[1]["status"], "tight")
         self.assertEqual(self.status(env={"DEV_CODEX_MAX_REVIEW": "55"})[1]["status"], "exhausted")
-        self.assertEqual(self.status(env={"DEV_CODEX_BURN_HOURS": "36"})[1]["status"], "burn")
+        self.assertEqual(self.status(env={"DEV_CODEX_BURN_HOURS": "72"})[1]["status"], "burn")
         self.assertEqual(self.status(env={"DEV_CODEX_MAX_BUILD": "nonsense"})[1]["status"], "tight")
 
     def test_help_names_defaults(self):
         h = subprocess.run([sys.executable, str(SCRIPT), "--help"], capture_output=True, text=True).stdout
-        for s in ("free", "tight", "exhausted", "burn", "unknown", "70", "85", "24", "DEV_CODEX_MAX_BUILD",
-                  "rate_limits", "usage --days"):
+        for s in ("free", "tight", "exhausted", "burn", "unknown", "70", "85", "48", "12", "95", "DEV_CODEX_MAX_BUILD",
+                  "DEV_CODEX_BURN_MAX", "DEV_CODEX_FINAL_HOURS", "rate_limits", "usage --days", "burn-plan",
+                  "nudge", "review", "none", "DEV_CODEX_NUDGE_MIN_LEFT", "DEV_CODEX_REVIEW_HOURS",
+                  "DEV_CODEX_REVIEW_MIN_LEFT", "DEV_CODEX_PROJECTS_ROOT", "~/Projekte", "builder: claude"):
             self.assertIn(s, h)
+
+    # ---- the sliding reserve (owner 2026-12-09): last 48 h up to 95%, last 12 h up to 100% ---------------------------
+
+    def test_burn_stage_builds_and_reviews_up_to_95_in_the_last_48h(self):
+        self.session(event(NOW - 60, 90.0, NOW + 30 * 3600))
+        rc, s = self.status()
+        self.assertEqual((rc, s["status"], s["stage"], s["cap"], s["left"]), (0, "burn", "burn", 95.0, 5.0))
+        self.assertEqual(self.status("--for", "review")[0], 0)
+        line = self.run_q("quota", "--no-log").stdout
+        self.assertTrue(line.startswith("burn weekly 90%"), line)
+        self.assertIn("stage burn", line)
+        self.assertIn("5% left", line)
+
+    def test_burn_stage_keeps_the_5_percent_image_reserve(self):
+        for used in (95.0, 97.0, 99.9):
+            with self.subTest(used=used):
+                self.session(event(NOW - 60 + self.n, used, NOW + 30 * 3600))
+                rc, s = self.status()
+                self.assertEqual((rc, s["status"], s["stage"], s["left"]), (1, "exhausted", "burn", 0.0))
+                self.assertEqual(self.status("--for", "review")[0], 1)
+        line = self.run_q("quota", "--no-log").stdout
+        self.assertIn("stage burn", line)
+        self.assertIn("reserve", line)
+        self.session(event(NOW, 94.9, NOW + 30 * 3600))
+        self.assertEqual(self.status()[1]["status"], "burn")
+
+    def test_mid_week_unchanged_more_than_48h_before_the_reset(self):
+        for used, want in ((60.0, "free"), (80.0, "tight"), (90.0, "exhausted")):
+            with self.subTest(used=used):
+                self.session(event(NOW - 60 + self.n, used, NOW + 60 * 3600))
+                rc, s = self.status()
+                self.assertEqual((s["status"], s["stage"], s["cap"]), (want, "normal", 85.0))
+                self.assertEqual(s["left"], max(0.0, round(85.0 - used, 1)))
+        self.assertIn("stage normal", self.run_q("quota", "--no-log").stdout)
+
+    def test_final_stage_burns_up_to_100_in_the_last_12h(self):
+        self.session(event(NOW - 60, 97.0, NOW + 10 * 3600))
+        rc, s = self.status()
+        self.assertEqual((rc, s["status"], s["stage"], s["cap"], s["left"]), (0, "burn", "final", 100.0, 3.0))
+        line = self.run_q("quota", "--no-log").stdout
+        self.assertIn("stage final", line)
+        self.assertIn("3% left", line)
+        self.session(event(NOW, 100.0, NOW + 10 * 3600))
+        self.assertEqual(self.status()[1]["status"], "exhausted")
+
+    def test_stage_hour_boundaries(self):
+        for hours, want in ((12 * 3600, "burn"), (12 * 3600 + 60, "exhausted")):
+            with self.subTest(hours=hours):
+                self.session(event(NOW - 60 + self.n, 97.0, NOW + hours))
+                self.assertEqual(self.status()[1]["status"], want)
+
+    def test_sliding_reserve_from_config_and_env(self):
+        self.session(event(NOW - 60, 92.0, NOW + 30 * 3600))
+        self.assertEqual(self.status()[1]["status"], "burn")
+        self.cfg.write_text(json.dumps({"burn_max": 90}))
+        self.assertEqual(self.status()[1]["status"], "exhausted")
+        self.assertEqual(self.status(env={"DEV_CODEX_BURN_MAX": "93"})[1]["status"], "burn")
+        self.assertEqual(self.status(env={"DEV_CODEX_FINAL_HOURS": "36"})[1]["stage"], "final")
+        self.assertEqual(self.status(env={"DEV_CODEX_BURN_HOURS": "24"})[1]["stage"], "normal")
+        self.assertEqual(self.status(env={"DEV_CODEX_FINAL_HOURS": "x"})[1]["stage"], "burn")
+
+    def test_exhausted_has_nothing_left_and_the_line_leads_with_the_stage(self):
+        self.session(two(NOW - 60, 100.0, NOW + 3600, 30.0, NOW + 30 * 3600, reached="primary"))
+        s = self.status()[1]
+        self.assertEqual((s["status"], s["left"]), ("exhausted", 0.0))
+        line = self.run_q("quota", "--no-log").stdout
+        self.assertLess(line.index("stage burn"), line.index("(read"))
+
+    def test_cap_never_above_100(self):
+        self.cfg.write_text(json.dumps({"burn_max": 120}))
+        self.session(event(NOW - 60, 99.0, NOW + 30 * 3600))
+        s = self.status()[1]
+        self.assertEqual((s["status"], s["cap"], s["left"]), ("burn", 100.0, 1.0))
+
+    def test_reset_exactly_one_window_ago_moves_a_full_window_on(self):
+        self.session(event(NOW - WEEK * 60 - 60, 60.0, NOW - WEEK * 60))
+        s = self.status()[1]
+        self.assertEqual((s["resets_at"], s["hours_left"], s["stage"]), (NOW + WEEK * 60, 168.0, "normal"))
+
+    # ---- burn-plan: what a routine should do with the rest of the week ---------------------------------------------
+
+    def git(self, cwd, *args):
+        subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@t", "-c", "init.defaultBranch=main", *args],
+                       cwd=cwd, check=True, capture_output=True)
+
+    def project(self, name, open_n, done_n=1, builder=None, git=True):
+        root = Path(self.tmp.name) / "projects"
+        d = root / name
+        d.mkdir(parents=True)
+        front = "---\ndefaults:\n  flow: lean\n" + (f"  builder: {builder}\n" if builder else "") + "---\n"
+        marks = ["x"] * done_n + ["~", "!"] + [" "] * open_n        # only `[ ]` is open for a build
+        body = "".join((f"- [{m}] Phase {i + 1}: Thing {i + 1}" if i % 2 else f"- [{m}] Thing {i + 1} @type:ui")
+                       + "\n  - [ ] a criterion, not a phase\n" for i, m in enumerate(marks))
+        body += "\n```markdown\n- [ ] an example in a code fence\n```\n"
+        (d / "ROADMAP.md").write_text(front + "# Roadmap\n\n" + body)
+        if git:
+            self.git(d, "init", "-q")
+            self.git(d, "add", "ROADMAP.md")
+            self.git(d, "commit", "-qm", "x")
+        return d
+
+    def plan(self, *extra, env=None):
+        root = str(Path(self.tmp.name) / "projects")
+        r = self.run_q("burn-plan", "--json", *extra, env=dict({"DEV_CODEX_PROJECTS_ROOT": root}, **(env or {})))
+        self.assertEqual(r.returncode, 0, r.stderr)
+        return json.loads(r.stdout)
+
+    def test_burn_plan_nudges_with_candidates_sorted_by_open_items(self):
+        a = self.project("alpha", 2)
+        b = self.project("beta", 5)
+        self.project("gamma", 3, builder="claude")
+        self.project("delta", 0, done_n=3)
+        self.project("eps", 4, git=False)
+        c = self.project("zeta", 2, builder="codex")
+        self.git(a, "worktree", "add", "-q", str(a.parent / "alpha-wt"), "-b", "wt")
+        (a.parent / "alpha-link").symlink_to(a)                         # one repo, listed once
+        self.session(event(NOW - 60, 80.0, NOW + 30 * 3600))
+        p = self.plan()
+        self.assertEqual((p["decision"], p["hours_left"], p["left"], p["stage"]), ("nudge", 30.0, 15.0, "burn"))
+        self.assertEqual([(Path(x["path"]).name, x["open"]) for x in p["candidates"]],
+                         [("beta", 5), ("alpha", 2), ("zeta", 2)])
+        self.assertEqual(Path(p["candidates"][0]["path"]), b.resolve())
+        self.assertTrue(c.exists())
+        r = self.run_q("burn-plan", env={"DEV_CODEX_PROJECTS_ROOT": str(a.parent)})
+        lines = r.stdout.splitlines()
+        self.assertTrue(lines[0].startswith("nudge "), r.stdout)
+        for k in ("hours_left=30", "left=15", "stage=burn", "weekly=80"):
+            self.assertIn(k, lines[0])
+        self.assertEqual(lines[1].split()[:2], ["candidate", "5"])
+
+    def test_burn_plan_none_on_an_estimated_reading(self):
+        # review Medium: a reading from before the last reset guesses 0% used; never nudge on a guess
+        self.session(event(NOW - 6 * 86400, 60.0, NOW - 5 * 86400 - 30 * 3600))   # next reset in 18 h
+        p = self.plan()
+        self.assertTrue(p["estimated"])
+        self.assertEqual((p["status"], p["decision"]), ("burn", "none"))
+        self.assertIn("read_at", p)
+
+    def test_burn_plan_decides_on_unrounded_values(self):
+        self.session(event(NOW - 60, 85.04, NOW + 30 * 3600))        # 9.96% left, shown as 10
+        self.assertEqual(self.plan()["decision"], "none")
+        self.session(event(NOW - 30, 90.0, NOW + int(3.96 * 3600)))  # 3.96 h, shown as 4.0
+        self.assertEqual(self.plan()["decision"], "review")
+
+    def test_burn_plan_root_flag_and_config(self):
+        self.project("alpha", 1)
+        self.session(event(NOW - 60, 50.0, NOW + 30 * 3600))
+        root = str(Path(self.tmp.name) / "projects")
+        self.assertEqual(len(self.plan("--root", root, env={"DEV_CODEX_PROJECTS_ROOT": "/nonexistent"})["candidates"]), 1)
+        self.cfg.write_text(json.dumps({"projects_root": root}))
+        r = self.run_q("burn-plan", "--json")
+        self.assertEqual(len(json.loads(r.stdout)["candidates"]), 1)
+        self.assertEqual(self.plan(env={"DEV_CODEX_PROJECTS_ROOT": "/nonexistent"})["candidates"], [])
+
+    def test_burn_plan_none_unless_burn_with_enough_left(self):
+        for used, hours, why in ((50.0, 60 * 3600, "normal"), (86.0, 30 * 3600, "9% left"),
+                                 (96.0, 30 * 3600, "reserve")):
+            with self.subTest(used=used, hours=hours):
+                self.session(event(NOW - 60 + self.n, used, NOW + hours))
+                p = self.plan()
+                self.assertEqual((p["decision"], p["candidates"]), ("none", []), why)
+        self.session(event(NOW, 85.0, NOW + 30 * 3600))
+        self.assertEqual(self.plan()["decision"], "nudge")              # exactly 10% left
+
+    def test_burn_plan_review_in_the_last_4h(self):
+        self.project("alpha", 2)
+        for used, hours, want in ((90.0, 3.9, "review"), (95.0, 3.9, "review"), (96.0, 3.9, "none"),
+                                  (90.0, 4.0, "nudge"), (91.0, 4.0, "none")):
+            with self.subTest(used=used, hours=hours):
+                self.session(event(NOW - 60 + self.n, used, NOW + hours * 3600))
+                p = self.plan()
+                self.assertEqual(p["decision"], want)
+                self.assertEqual(p["hours_left"], hours)
+                if want == "review":
+                    self.assertEqual(p["candidates"], [])
+
+    def test_burn_plan_thresholds_from_config_and_env(self):
+        self.session(event(NOW - 60, 88.0, NOW + 30 * 3600))
+        self.assertEqual(self.plan()["decision"], "none")
+        self.assertEqual(self.plan(env={"DEV_CODEX_NUDGE_MIN_LEFT": "5"})["decision"], "nudge")
+        self.cfg.write_text(json.dumps({"review_hours": 40, "review_min_left": 7}))
+        self.assertEqual(self.plan()["decision"], "review")
+        self.assertEqual(self.plan(env={"DEV_CODEX_REVIEW_MIN_LEFT": "8"})["decision"], "none")
+        self.assertEqual(self.plan(env={"DEV_CODEX_REVIEW_HOURS": "20"})["decision"], "none")
+
+    def test_burn_plan_none_when_exhausted_or_unknown(self):
+        p = self.plan()
+        self.assertEqual((p["decision"], p["status"], p["hours_left"], p["left"]), ("none", "unknown", None, None))
+        self.assertTrue(self.run_q("burn-plan").stdout.startswith("none "))
+        self.session(two(NOW - 60, 100.0, NOW + 3600, 50.0, NOW + 30 * 3600, reached="primary"))
+        p = self.plan()
+        self.assertEqual((p["decision"], p["status"]), ("none", "exhausted"))
+        self.assertFalse((self.state / "quota.jsonl").exists())            # burn-plan never logs a reading
 
     # ---- the run log --------------------------------------------------------------------------------------------------
 

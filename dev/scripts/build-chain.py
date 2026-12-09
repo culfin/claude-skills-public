@@ -8,7 +8,7 @@ Owner's rule (09.12.2026), for the Implementer and the Fix agent (attempt 1) of 
   1. Codex (codex-build.sh, model Sol) builds, unless the project sets `defaults.builder` to another value than codex
      in the ROADMAP frontmatter at --head (e.g. `builder: claude`: the project's choice wins) or the Sol quota
      says no (codex-build.sh asks `codex-quota.py quota --for build`: free under 70% of the week, burn in the last
-     24 h before the reset; tight, exhausted, unknown: no). Codex fails about one run in six: then step 2.
+     48 h before the reset under 95%, in the last 12 h under 100%; tight, exhausted, unknown: no). Codex fails about one run in six: then step 2.
   2. Kimi (`opencode-task.py run --models kimi`) builds when `opencode-task.py quota` says free, unless the owner
      waits for the task (--owner-waits: Kimi is about 6x slower), and only where Codex was allowed (a project with
      `builder: claude` gets no Kimi), and only on a clean worktree (Codex's partial changes kept with

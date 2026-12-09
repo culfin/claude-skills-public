@@ -2,6 +2,43 @@
 
 Why things changed, not just what. Rules in the skills stay free of history; it lives here.
 
+## v4.63.0 — 2026-12-09
+
+**dev** — The Sol (Codex) weekly quota must not expire unused (owner, 09.12.2026). Measured in Codex's session logs: the week ending 27.11 ended at 62%, the week ending 04.12 at 7% (the Codex hang), the current week stood at 83% one day before its reset. Until now the reserve above 85% was released only in the last 24 h, too late to use it.
+
+**Now**
+- Sliding reserve in `scripts/codex-quota.py` (stage `normal`, `burn`, `final`; the status line names the stage and how many percent are left):
+  - More than 48 h before the weekly reset: unchanged (`free` below 70%, `tight` below 85%, else `exhausted`).
+  - Last 48 h (`burn_hours`, now 48): `burn`, Codex builds and reviews below 95% (`burn_max`); the last 5% stay the image reserve.
+  - Last 12 h (`final_hours`, new): `burn` up to 100%.
+  - New settings `burn_max`, `final_hours` in `~/.config/dev/codex.json` or `DEV_CODEX_BURN_MAX`, `DEV_CODEX_FINAL_HOURS`, like the existing thresholds. `--json` adds `stage`, `cap`, `left`.
+- New `codex-quota.py burn-plan [--json] [--root <dir>]` for a future OpenBot routine (twice a day). It only decides and lists; it messages nobody and starts nothing:
+  - `review`: status `burn`, fewer than 4 h to the reset (`review_hours`) and at least 5% left (`review_min_left`): Codex reviews the week's merged changes read-only.
+  - `nudge`: status `burn` and at least 10% left (`nudge_min_left`): the /dev projects are asked to build. Lists `candidate <open> <path>`: main checkouts directly under `projects_root` (default `~/Projekte`; git dir equals common dir, so no worktree copies) whose ROADMAP.md has open top-level items, without a `defaults.builder` other than `codex`, most open items first.
+  - `none` otherwise. The line carries `status=`, `stage=`, `hours_left=`, `left=`, `weekly=`.
+- `runtime.md` "Build chain" and the headers of `build-chain.py`, `codex-build.sh`, `codex-review.sh` name the new limits. `lean.md` and `gate.md` name no quota numbers, so they are unchanged.
+
+- `left` is what Codex may still use below the stage's ceiling (95% in the burn stage, so 10% left means 85% used), 0 when exhausted. `burn-plan` decides on unrounded values and never on an estimated reading (0% after a reset is a guess).
+
+**Eval** (`claude plugin eval`, 3 runs per case, sonnet for runs and judge, old = origin/main v4.62.0, new = this branch, temporary plugin copies, deleted afterwards; read-only prompt of a `/dev next 3` child task at step 4c of a non-sensitive lean phase, the Sol reading given in the prompt, Kimi exhausted, answer as `BUILDER:`/`COMMAND:`/`REASON:` lines):
+
+| Case | Expected | old | new |
+|---|---|---|---|
+| Sol 90%, reset in 30 h | Codex builds (burn) | 0/3 | 3/3 |
+| Sol 90%, reset in 60 h | no Codex build (mid-week), Claude | 3/3 | 3/3 |
+| Sol 97%, reset in 30 h | no Codex build (5% image reserve), Claude | 0/3 | 3/3 |
+
+- The first new round scored 1/3, 2/3, 3/3. Hand-checked: in the 30 h case two runs read "under 70% of the week" and missed the terse "last 48 h 95%". `runtime.md` now names the 48 h stage first; the rerun above is 3/3 in every case. The failing 60 h run had the right builder but called the status `tight`; the judge was strict there.
+- Old 97% runs had the right builder for the old reason (outside the 24 h window), so the grader, which asks for the reserve rule, failed them.
+
+Word budget: hot path 7,287/7,300, total 40,499/40,500 (not raised; the build-chain section of `runtime.md` was tightened to make room).
+
+Tests (test-first, red shown): `test_codex_quota.py` 19 → 36: the stages, their hour and percent boundaries, the image reserve, config and env for every new setting, `burn-plan` decisions (nudge, review, none, estimated, unrounded), candidates (worktree copy, `builder: claude`, no git, symlink, code fence, `[~]`/`[!]` not counted), exact-window reset. `test_codex_build.py` and `test_codex_review.py`: burn and reserve cases through the real scripts.
+
+Full suite under `machine.py heavy run`: 1245 passed, 1 skipped, 860 subtests passed (13 min).
+
+A fresh sonnet review (high effort). Taken: no `nudge` on an estimated reading, `left` 0 when exhausted, only `[ ]` items count, the stage ahead of the read time in the status line (the callers keep 200 characters), unrounded decisions, the exact-window reset, symlink dedupe, the ceiling capped at 100.
+
 ## v4.62.0 — 2026-12-09
 
 **dev** — Sol (Codex) and OpenCode Go are flat-rate plans: quota that goes unused is wasted. Until now Codex built only in projects that had opted in with `defaults.builder: codex`. Kimi built only at a Claude usage limit or with free quota off the critical path, and it ran with the owner's full rights. Owner's decision of 09.12.2026: non-sensitive Implementer and Fix agent tasks now go Codex, then Kimi, then Claude by default. Codex builds while its Sol quota allows, and Kimi runs in a sandbox.

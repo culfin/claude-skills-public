@@ -1,23 +1,54 @@
 #!/usr/bin/env python3
-"""codex-quota.py — the Sol (Codex) weekly quota: may /dev build or review with Codex now? And a run log.
+"""codex-quota.py — the Sol (Codex) weekly quota: may /dev build or review with Codex now? A run log, and a plan
+for the rest of the week.
 
   codex-quota.py quota [--json] [--no-log] [--for build|review]
   codex-quota.py record --repo <git common dir> --kind <build|task|review> --minutes M --exit N --result <text>
   codex-quota.py usage [--days 30] [--json]
+  codex-quota.py burn-plan [--json] [--root <projects dir>]
 
-Owner decision 2026-12-09: the ChatGPT plan behind Codex is a flat rate, used before any Claude quota, with a
-reserve for image generation. Statuses (first word of the line; `--json` has `status`):
-  free       weekly used below max_build (70): Codex builds (Implementer, Fix agent) and gives the second opinion
-  tight      max_build up to below max_review (85): no Codex builds, the gate's second opinion still runs
-  exhausted  at or above max_review mid-week (the rest is the image reserve), at 100, or Codex reported its
-             limit (`rate_limit_reached_type`): no Codex in /dev at all
-  burn       the last burn_hours (24) before the weekly reset and below 100: the reserve is released, Codex builds
-             and reviews so no paid-for quota expires
-  unknown    no readable reading: never free (no builds); reviews still run, and each writes a fresh reading
+Owner decisions 2026-12-09: the ChatGPT plan behind Codex is a flat rate, used before any Claude quota, with a
+reserve for image generation, and its weekly quota must not expire unused. The reserve slides with the time left
+to the weekly reset. Stages (`stage` in `--json`; the line says `stage <name>` and how many percent are left):
+  normal  more than burn_hours (48) before the reset:
+            free       weekly used below max_build (70): Codex builds (Implementer, Fix agent) and gives the second
+                       opinion
+            tight      max_build up to below max_review (85): no Codex builds, the gate's second opinion still runs
+            exhausted  at or above max_review (the rest is the image reserve)
+  burn    the last burn_hours (48) before the reset, down to final_hours:
+            burn       below burn_max (95): Codex builds and reviews
+            exhausted  at or above burn_max: the rest (5%) stays the image reserve until final_hours
+  final   the last final_hours (12) before the reset:
+            burn       below 100: Codex builds and reviews, nothing is kept back
+In every stage: exhausted at 100, when Codex reported its limit (`rate_limit_reached_type`) or while a full shorter
+window lasts: no Codex in /dev at all. unknown: no readable reading, never free (no builds); reviews still run, and
+each writes a fresh reading. `cap` = the stage's ceiling (normal max_review, burn burn_max, final 100; never above
+100), `left` = cap minus the weekly percent used (0 when exhausted): what Codex may still use before the reserve.
 quota exits 0 for free and burn (building allowed), else 1. `--for build`: the same. `--for review`: 0 unless
-exhausted. Thresholds: `max_build`, `max_review`, `burn_hours` in $DEV_CODEX_CONFIG (default
-${XDG_CONFIG_HOME:-~/.config}/dev/codex.json), overridden by DEV_CODEX_MAX_BUILD, DEV_CODEX_MAX_REVIEW,
-DEV_CODEX_BURN_HOURS; an unreadable value keeps the default.
+exhausted.
+
+burn-plan: what an OpenBot routine (twice a day) should do with the rest of the week. It never logs a reading,
+messages anyone or starts anything; it only decides and lists. First word of the first line (`decision` in
+`--json`):
+  review  status burn, fewer than review_hours (4) to the reset and at least review_min_left (5) percent left:
+          Codex reviews the week's merged changes read-only (wins over nudge)
+  nudge   status burn and at least nudge_min_left (10) percent left: ask the /dev projects to build
+  none    otherwise (also unknown, exhausted, or an estimated reading: 0% after a reset is a guess)
+Decided on the unrounded values. The rest of the line: `status=`, `stage=`, `hours_left=` (to the reset, `?` if
+unknown), `left=` (as above), `weekly=`, `estimated=`.
+For nudge, one line per candidate, most open items first: `candidate <open phases> <path>`. Candidates are the
+directories directly under the projects root (projects_root, default ~/Projekte; `--root` wins) that are a main
+checkout (git-dir equals git-common-dir, so no worktree copies; a symlink to one is listed once), whose ROADMAP.md
+in the working tree has phases not started (top-level `- [ ]` lines outside code fences; `[~]` and `[!]` are being
+built already) and whose frontmatter does not set `defaults.builder` to anything but codex (e.g. `builder: claude`:
+skipped). `--json`: {decision, status, stage, hours_left, left, weekly, estimated, resets_at, read_at, candidates:
+[{path, open}]}. Exits 0.
+
+Settings in $DEV_CODEX_CONFIG (default ${XDG_CONFIG_HOME:-~/.config}/dev/codex.json), each overridden by its
+DEV_CODEX_<NAME in upper case>: max_build (DEV_CODEX_MAX_BUILD), max_review (DEV_CODEX_MAX_REVIEW), burn_hours
+(DEV_CODEX_BURN_HOURS), burn_max (DEV_CODEX_BURN_MAX), final_hours (DEV_CODEX_FINAL_HOURS), nudge_min_left
+(DEV_CODEX_NUDGE_MIN_LEFT), review_hours (DEV_CODEX_REVIEW_HOURS), review_min_left (DEV_CODEX_REVIEW_MIN_LEFT),
+projects_root (DEV_CODEX_PROJECTS_ROOT); an unreadable number keeps the default.
 
 Source: Codex writes `rate_limits` events into its session logs, `$CODEX_HOME/sessions/YYYY/MM/DD/rollout-*.jsonl`
 (and `archived_sessions/`; DEV_CODEX_SESSIONS points elsewhere), e.g. `{"primary": {"used_percent": 12.0,
@@ -41,10 +72,14 @@ import glob
 import json
 import math
 import os
+import re
+import subprocess
 import sys
 import time
 
-DEFAULTS = {"max_build": 70.0, "max_review": 85.0, "burn_hours": 24.0}
+DEFAULTS = {"max_build": 70.0, "max_review": 85.0, "burn_hours": 48.0, "burn_max": 95.0, "final_hours": 12.0,
+            "nudge_min_left": 10.0, "review_hours": 4.0, "review_min_left": 5.0}
+TEXT_DEFAULTS = {"projects_root": "~/Projekte"}
 NEWEST_FILES = 60
 BUILD_OK = ("free", "burn")
 
@@ -71,6 +106,12 @@ def config():
                     val = float(raw)
             except (TypeError, ValueError):
                 pass
+        out[name] = val
+    for name, default in TEXT_DEFAULTS.items():
+        val = default
+        for raw in (data.get(name), os.environ.get(f"DEV_CODEX_{name.upper()}")):
+            if isinstance(raw, str) and raw.strip():
+                val = raw.strip()
         out[name] = val
     return out
 
@@ -157,7 +198,7 @@ def newest_reading():
 
 
 def classify(r, now, cfg):
-    """The reading → {status, weekly, estimated, resets_at, hours_left, read_at, plan}."""
+    """The reading → {status, weekly, estimated, resets_at, hours_left, read_at, plan, stage, cap, left}."""
     if r is None:
         return {"status": "unknown"}
     used, resets, estimated = r["used"], r["resets_at"], False
@@ -165,23 +206,28 @@ def classify(r, now, cfg):
         estimated, used = True, 0.0
         if r["window"]:
             step = r["window"] * 60
-            resets = resets + math.ceil((now - resets) / step) * step if now > resets else resets + step
+            resets = resets + (math.floor((now - resets) / step) + 1) * step
         else:
             resets = None
     hours_left = (resets - now) / 3600 if resets is not None else None
-    short = r.get("short_until")
-    if used >= 100 or (not estimated and r["reached"]) or (short is not None and now < short):
-        status = "exhausted"
+    if hours_left is not None and hours_left <= cfg["final_hours"]:
+        stage, cap = "final", 100.0
     elif hours_left is not None and hours_left <= cfg["burn_hours"]:
-        status = "burn"
-    elif used >= cfg["max_review"]:
+        stage, cap = "burn", min(100.0, cfg["burn_max"])
+    else:
+        stage, cap = "normal", min(100.0, cfg["max_review"])
+    short = r.get("short_until")
+    if used >= 100 or (not estimated and r["reached"]) or (short is not None and now < short) or used >= cap:
         status = "exhausted"
+    elif stage != "normal":
+        status = "burn"
     elif used >= cfg["max_build"]:
         status = "tight"
     else:
         status = "free"
     return {"status": status, "weekly": used, "estimated": estimated, "resets_at": resets,
-            "hours_left": None if hours_left is None else round(hours_left, 1), "read_at": r["t"], "plan": r["plan"]}
+            "hours_left": None if hours_left is None else round(hours_left, 1), "read_at": r["t"], "plan": r["plan"],
+            "stage": stage, "cap": cap, "left": 0.0 if status == "exhausted" else round(max(0.0, cap - used), 1)}
 
 
 def stamp(t):
@@ -193,12 +239,17 @@ def describe(s, cfg, where):
     if s["status"] == "unknown":
         return f"unknown (no Codex rate_limits reading in {where} or archived_sessions)"
     note = {"free": "", "tight": f"; at or above {cfg['max_build']:g}%: no Codex builds, second opinion only",
-            "exhausted": f"; at or above {cfg['max_review']:g}% or at the limit: no Codex, the rest is the reserve",
-            "burn": f"; last {cfg['burn_hours']:g} h before the reset: reserve released"}[s["status"]]
+            "exhausted": "; at the ceiling or the limit: no Codex"
+                         + ("" if s["stage"] == "final" else ", the rest is the image reserve"),
+            "burn": "; reserve released" if s["stage"] == "final" else "; Codex builds and reviews"}[s["status"]]
+    stage = {"normal": f"more than {cfg['burn_hours']:g} h to the reset: builds below {cfg['max_build']:g}%, "
+                       f"reviews below {cfg['max_review']:g}%",
+             "burn": f"last {cfg['burn_hours']:g} h before the reset: up to {cfg['burn_max']:g}%",
+             "final": f"last {cfg['final_hours']:g} h before the reset: up to 100%"}[s["stage"]]
     est = " estimated (the window reset since the reading)" if s["estimated"] else ""
     left = "" if s["hours_left"] is None else f" in {s['hours_left']:g} h"
-    return (f"{s['status']} weekly {s['weekly']:g}%{est} (read {stamp(s['read_at'])}, resets "
-            f"{stamp(s['resets_at'])}{left}; plan {s['plan']}){note}")
+    return (f"{s['status']} weekly {s['weekly']:g}%{est}, stage {s['stage']} ({stage}): {s['left']:g}% left{note} "
+            f"(read {stamp(s['read_at'])}, resets {stamp(s['resets_at'])}{left}; plan {s['plan']})")
 
 
 def allowed(status, use):
@@ -316,6 +367,105 @@ def cmd_usage(a):
     return 0
 
 
+OPEN_PHASE = re.compile(r"- \[ \] \S")                      # not started; criteria are indented
+
+
+def roadmap_builder(text):
+    """`defaults.builder` from the ROADMAP.md frontmatter, or None (same reading as build-chain.py)."""
+    m = re.match(r"---\n(.*?)\n---\s*\n", text, re.S)
+    inside = False
+    for line in (m.group(1) if m else "").splitlines():
+        if re.match(r"\S", line):
+            inside = line.split("#")[0].strip() == "defaults:"
+        elif inside:
+            b = re.fullmatch(r"\s+builder:\s*([^#\s]*)\s*(#.*)?", line)
+            if b:
+                return b.group(1)
+    return None
+
+
+def open_phases(text):
+    """Top-level `- [ ]` lines outside the frontmatter and code fences (`[~]`/`[!]` are already being built)."""
+    m = re.match(r"---\n.*?\n---\s*\n", text, re.S)
+    n, fence = 0, False
+    for line in text[m.end() if m else 0:].splitlines():
+        if line.lstrip().startswith(("```", "~~~")):
+            fence = not fence
+        elif not fence and OPEN_PHASE.match(line):
+            n += 1
+    return n
+
+
+def main_checkout(d):
+    """True when d is a git work tree whose git dir is the common one (not a linked worktree)."""
+    try:
+        r = subprocess.run(["git", "-C", d, "rev-parse", "--path-format=absolute", "--show-toplevel", "--git-dir",
+                            "--git-common-dir"], capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=10)
+    except (OSError, subprocess.SubprocessError):
+        return False
+    parts = r.stdout.splitlines()
+    if r.returncode != 0 or len(parts) != 3:
+        return False
+    top, git_dir, common = (os.path.realpath(x) for x in parts)
+    return top == os.path.realpath(d) and git_dir == common
+
+
+def candidates(root):
+    """[{path, open}] of the main checkouts directly under root with open ROADMAP.md phases, most open first."""
+    root = os.path.expanduser(root)
+    try:
+        names = sorted(os.listdir(root))
+    except OSError:
+        return []
+    out, seen = [], set()
+    for name in names:
+        d = os.path.join(root, name)
+        if os.path.realpath(d) in seen:
+            continue
+        try:
+            with open(os.path.join(d, "ROADMAP.md"), encoding="utf-8", errors="replace") as fh:
+                text = fh.read()
+        except OSError:
+            continue
+        n = open_phases(text)
+        b = roadmap_builder(text)
+        if n and (b is None or b == "codex") and main_checkout(d):
+            seen.add(os.path.realpath(d))
+            out.append({"path": os.path.realpath(d), "open": n})
+    return sorted(out, key=lambda c: (-c["open"], c["path"]))
+
+
+def burn_decision(s, cfg, now):
+    """On the unrounded values; never on an estimated reading (0% after a reset is a guess)."""
+    if s["status"] != "burn" or s["estimated"] or s["resets_at"] is None:
+        return "none"
+    hours, left = (s["resets_at"] - now) / 3600, s["cap"] - s["weekly"]
+    if hours < cfg["review_hours"] and left >= cfg["review_min_left"]:
+        return "review"
+    return "nudge" if left >= cfg["nudge_min_left"] else "none"
+
+
+def cmd_burn_plan(a):
+    now = a.now if a.now is not None else time.time()
+    s, cfg, _ = current(now)
+    decision = burn_decision(s, cfg, now)
+    plan = {"decision": decision, "status": s["status"], "stage": s.get("stage"), "hours_left": s.get("hours_left"),
+            "left": s.get("left"), "weekly": s.get("weekly"), "estimated": s.get("estimated"),
+            "resets_at": s.get("resets_at"), "read_at": s.get("read_at"),
+            "candidates": candidates(a.root or cfg["projects_root"]) if decision == "nudge" else []}
+    if a.json:
+        print(json.dumps(plan))
+        return 0
+
+    def show(v):
+        return "?" if v is None else str(v).lower() if isinstance(v, bool) else f"{v:g}" if isinstance(v, float) else str(v)
+    say(" ".join([decision] + [f"{k}={show(plan[k])}" for k in ("status", "stage", "hours_left", "left", "weekly",
+                                                                  "estimated")]))
+    for c in plan["candidates"]:
+        say(f"candidate {c['open']} {c['path']}")
+    return 0
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = ap.add_subparsers(dest="cmd", required=True)
@@ -327,11 +477,15 @@ def main(argv=None):
     r = sub.add_parser("record")
     for name in ("--repo", "--kind", "--minutes", "--exit", "--result"):
         r.add_argument(name, required=True)
+    b = sub.add_parser("burn-plan")
+    b.add_argument("--json", action="store_true")
+    b.add_argument("--root", help="the projects root (default: projects_root, ~/Projekte)")
+    b.add_argument("--now", type=float, help=argparse.SUPPRESS)
     u = sub.add_parser("usage")
     u.add_argument("--days", type=int, default=30)
     u.add_argument("--json", action="store_true")
     a = ap.parse_args(argv)
-    return {"quota": cmd_quota, "record": cmd_record, "usage": cmd_usage}[a.cmd](a)
+    return {"quota": cmd_quota, "record": cmd_record, "usage": cmd_usage, "burn-plan": cmd_burn_plan}[a.cmd](a)
 
 
 if __name__ == "__main__":

@@ -160,10 +160,10 @@ class CodexReviewTests(unittest.TestCase):
                   "secondary": None, "rate_limit_reached_type": None}}}
         (d / "rollout-x.jsonl").write_text(json.dumps(ev) + "\n")
 
-    # The Sol quota (codex-quota.py --for review): the second opinion runs below 85% or in the last day
+    # The Sol quota (codex-quota.py --for review): below 85%, in the last 48 h below 95%, in the last 12 h below 100%
 
     def test_sol_quota_gates_the_second_opinion(self):
-        for used, hours, runs in ((78, 120, True), (90, 72, False), (95, 10, True)):
+        for used, hours, runs in ((78, 120, True), (90, 72, False), (92, 30, True), (96, 30, False), (97, 10, True)):
             with self.subTest(used=used, hours=hours):
                 self.sol(used, hours)
                 n = len(self.calls())
@@ -194,7 +194,7 @@ class CodexReviewTests(unittest.TestCase):
                    DEV_CODEX_SESSIONS=str(self.sessions), DEV_CODEX_STATE=str(self.state),
                    DEV_CODEX_CONFIG=str(self.tmpdir / "none.json"))
         for k in ("DEV_CODEX_MODEL", "DEV_CODEX_EFFORT", "DEV_CODEX_MAX_BUILD", "DEV_CODEX_MAX_REVIEW",
-                  "DEV_CODEX_BURN_HOURS"):
+                  "DEV_CODEX_BURN_HOURS", "DEV_CODEX_BURN_MAX", "DEV_CODEX_FINAL_HOURS"):
             env.pop(k, None)
         env.update(extra)
         return env

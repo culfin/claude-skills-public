@@ -55,8 +55,8 @@
 # - After a quota error the marker $TMPDIR/dev-codex-<repo hash>.off makes every further call of
 #   the next hour fall back at once instead of waiting for the timeout each time; the reason keeps
 #   Codex's "try again at …". No retry, no waiting: the gate records it as skipped.
-# - Sol quota: `codex-quota.py quota --for review` must not say exhausted (85% of the week or more,
-#   outside the last 24 h before the reset); `unknown` runs, so the session log (no `--ephemeral`)
+# - Sol quota: `codex-quota.py quota --for review` must not say exhausted (85% of the week or more;
+#   95% in the last 48 h before the reset, 100% in the last 12 h); `unknown` runs, so the session log (no `--ephemeral`)
 #   gives the next reading. Every run is logged (`codex-quota.py record`, kind review).
 # Proven on macOS (Seatbelt). On Linux Codex enumerates deny globs only `glob_scan_max_depth`
 # levels deep. DEV_CODEX_BIN selects the Codex binary (default `codex`); DEV_CODEX_TIMEOUT_SEC
