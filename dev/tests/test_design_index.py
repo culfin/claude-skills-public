@@ -181,7 +181,8 @@ def test_design_pass_on_every_ui_step():
     assert loads == {"$DEV_DESIGN_DIR/impeccable/.claude/skills/impeccable/reference/audit.md",
                      "$DEV_DESIGN_DIR/impeccable/.claude/skills/impeccable/reference/polish.md",
                      "$DEV_DESIGN_DIR/emil/skills/emil-design-eng/SKILL.md",
-                     "$DEV_DESIGN_DIR/taste/skills/taste-skill/SKILL.md"}
+                     "$DEV_DESIGN_DIR/taste/skills/taste-skill/SKILL.md",
+                     "design/app-craft.md"}
     for step in ("4a interview, spec", "Draft screen, prototype", "4c build", "Before/After, acceptance screen",
                  "`/dev ui`", "Pre-release web"):
         row = next(l for l in index.splitlines() if l.startswith("| " + step))
@@ -199,3 +200,49 @@ def test_design_pass_on_every_ui_step():
     assert "- **Design pass** (impeccable, Emil, taste) on every UI draft and build" in triggers
     o5 = " ".join((DEV / "sources.md").read_text().split())
     assert "taste is read in every UI draft and build by the design-pass subagent" in o5
+
+
+def test_app_craft_sheet_loads_only_for_app_screens():
+    # v4.64.0 (owner 2026-12-09, from Unslop): concrete app values and the heavy/light/none triage,
+    # read only by the design pass on an app or dashboard screen in 4c and `/dev ui`, never on `landing`.
+    row = [r for r in rows() if r[1] == "design/app-craft.md"]
+    assert len(row) == 1
+    trig, _, how = row[0]
+    assert trig.startswith("4c/ui: design pass") and "app or dashboard" in trig and "not landing" in trig
+    assert how == "read"
+    sheet = (DESIGN / "app-craft.md").read_text()
+    flat = " ".join(sheet.split())
+    words = len(sheet.split())
+    assert 380 <= words <= 560, words
+    for needle in ("32–36", "2–4", "outer radius − padding", "three text roles", "one accent",
+                   "one accent per chart", "sparklines", "one number format", "tabular",
+                   "`transition-all`", "`hover:scale", "4 px scale", "SwiftUI", "Flutter", "web",
+                   "**Heavy**", "**Light**", "**None**", "never changed just to make it different"):
+        assert needle in flat, needle
+    # not on the hot path
+    for f in ("SKILL.md", "gate.md", "execution.md", "state.md", "models.md"):
+        assert "app-craft" not in (DEV / f).read_text(), f
+    # attribution (CC-BY-4.0)
+    notice = " ".join((DESIGN / "NOTICE.md").read_text().split())
+    assert "Damir Sokolovsky, Unslop" in notice and "https://github.com/heydamir/unslop" in notice
+    assert "CC BY 4.0" in notice and "`app-craft.md`" in notice
+
+
+def test_ui_review_triage_sets_the_approval():
+    review = " ".join((DEV / "ui-review.md").read_text().split())
+    assert "**Triage**" in review and "`design/app-craft.md`" in review
+    for needle in ("`heavy`", "`light`", "`none`", "Look: heavy | light | none"):
+        assert needle in review, needle
+    assert "at most three refinements" in review
+
+
+def test_generic_design_skills_yield_in_dev():
+    # v4.64.0: the installed third-party `uncodixfy` fires on any frontend code and bans Inter, Roboto and
+    # headings; in a /dev run our design sources win.
+    triggers = " ".join((DEV / "tech-stack-triggers.md").read_text().split())
+    assert "**Generic design skills yield.**" in triggers
+    assert "`uncodixfy`" in triggers
+    execution = " ".join((DEV / "execution.md").read_text().split())
+    assert "generic design skills yield (`tech-stack-triggers.md`)" in execution
+    review = " ".join((DEV / "ui-review.md").read_text().split())
+    assert "generic design skills yield (`tech-stack-triggers.md`)" in review

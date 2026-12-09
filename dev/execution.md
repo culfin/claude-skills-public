@@ -15,7 +15,7 @@ The main session dispatches every implementer and reviewer itself.
 - **UI tasks** (the task creates or changes UI files, `gate.md`, whatever the phase `@type:`): pass the
   `design/INDEX.md` and `stack/INDEX.md` rows marked `4c` whose trigger the task meets (`--triggers --step 4c`,
   `SKILL.md` router). `ux-ui-design` among the available skills → whoever writes the UI code invokes
-  `ux-ui-design` first; the dispatch says so.
+  `ux-ui-design` first; the dispatch says so, and that generic design skills yield (`tech-stack-triggers.md`).
 - **Tests while building:** every implementer dispatch says: run only the tests your change reaches (new and
   changed test files, tests of changed modules) — not the full suite before committing; the gate runs it
   (`gate.md`, "Local or CI").

@@ -45,7 +45,7 @@ Load only the `design/INDEX.md` rows that match the scope, never the whole index
 | visible copy | "4a ui/landing: copy in drafts" | density subagent |
 | web UI files | "ui: web UI changed" (design detector, `run`) | design-detector subagent |
 | animation (unsure → run `motion.md`'s sweep probes to decide) | "ui: motion changed" | motion subagent |
-| any view | "design pass" (impeccable, Emil, taste; on `landing` note "4a landing") | design subagent |
+| any view | "design pass" (impeccable, Emil, taste; on `landing` note "4a landing"; app or dashboard: `app-craft.md`) | design subagent |
 | `ux-ui-design` available | none — the forms, states and copy rows are then not loaded | ux subagent |
 
 Dispatch per `gate.md`, "Analyzer dispatch" (`analyzers/CONTRACT.md` by path, unread), **mode `full` limited to `$UI_SCOPE`** (no diff, not the
@@ -75,7 +75,7 @@ Sort by severity, then reach (users, views), then lowest effort. Write or update
 
 ```markdown
 # UI review — <scope> — YYYY-MM-DD
-Kind: ui | landing · Platform: web · Screenshots: desktop/mobile × light/dark
+Kind: ui | landing · Look: heavy | light | none · Platform: web · Screenshots: desktop/mobile × light/dark
 
 | Analysis | Result |
 |---|---|
@@ -98,12 +98,14 @@ not found` and build them with the plain building block. The user picks in the V
 
 **Approval** — safe findings (triage: `design/INDEX.md`) are fixed without asking. Uncertain ones:
 `AskUserQuestion` "All (Recommended)", "Pick by ID", "None". Nothing to fix → stop, no `/dev check`.
+**Triage** (app or dashboard view, `design/app-craft.md`): the design subagent sets `Look:` and so bounds
+the look findings: `heavy` → one rework, as a larger intervention above; `light` → polish, brand kept;
+`none` → at most three refinements, nothing else. Hard numbers stay findings at every level.
 
 ## 5. Rework
 
 Fix exactly the approved findings, each to its acceptance criterion, inside `$UI_SCOPE` (shared
-tokens/components it needs: name them), with the stack skills from `tech-stack-triggers.md`. Status
-per finding: `fixed` or `not fixed: <reason>`.
+tokens/components it needs: name them), with the stack skills; generic design skills yield (`tech-stack-triggers.md`). Status per finding: `fixed` or `not fixed: <reason>`.
 
 ## 6. Verify
 
