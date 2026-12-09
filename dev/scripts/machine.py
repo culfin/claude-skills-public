@@ -13,7 +13,9 @@
 A heavy run is a full test suite, a release build, a container build, a base run. The brake: at most one per
 project and heavy_max per machine (default 2), and none starts while the 1-minute load average is above
 heavy_load (default 2.5 x cores). Both come from $DEV_HEAVY_MAX / $DEV_HEAVY_LOAD, else from
-$DEV_MACHINE_HOME/config.json ({"heavy_max": 2, "heavy_load": 25}), else the defaults.
+$DEV_MACHINE_HOME/config.json ({"heavy_max": 2, "heavy_load": 25}), else the defaults. The same file holds
+`phase_max` ($DEV_PHASE_MAX, default 8): phase tasks working at once across all projects, which
+lead-register.py `slots` checks (it keeps no entry here: the register already knows each task's state).
 `heavy run` takes the slot, runs the command, frees the slot when it ends (also on SIGTERM/SIGHUP/SIGINT, passed
 on to the command) and exits with the command's code (killed by signal N: 128+N; not found: 127).
 `heavy lock` takes the slot until `heavy unlock`. Both exit 5 when they did not get the slot ("not started" for
@@ -124,6 +126,14 @@ def limits():
     except (TypeError, ValueError) as exc:
         raise Broken(f"heavy_max/heavy_load invalid ({exc}); fix DEV_HEAVY_MAX, DEV_HEAVY_LOAD or config.json")
     return hmax, hload
+
+
+def phase_max() -> int:
+    """Phase tasks running at once on the machine (`lead-register.py slots`): $DEV_PHASE_MAX, else config.json, else 8."""
+    try:
+        return int(os.environ.get("DEV_PHASE_MAX") or config().get("phase_max", 8))
+    except (TypeError, ValueError) as exc:
+        raise Broken(f"phase_max invalid ({exc}); fix DEV_PHASE_MAX or config.json")
 
 
 def load1() -> float:

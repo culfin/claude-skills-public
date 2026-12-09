@@ -4,7 +4,7 @@
   python3 lead-register.py set <repo> <phase> [--kind phase] [--title T] [--task ID] [--branch B]
       [--worktree PATH] [--pr URL] [--status S] [--question TEXT | --no-question] [--note TEXT]
   python3 lead-register.py list <repo> [--open]
-  python3 lead-register.py slots <repo> [--max 3]
+  python3 lead-register.py slots <repo> [--max 3]       the per-project cap and the machine-wide cap
   python3 lead-register.py worktrees <repo> --path <main checkout> [--main main]
 
 The lead writes nothing to the repo, so its own state lives here, one JSON file per repo:
@@ -19,9 +19,14 @@ It lets a new lead chat find its tasks again and a dashboard read them without a
 kind: phase | roadmap (add, skip, reorder, init, archive) | milestone-end | debug | check | other.
 status: queued | running | question | wait | done (DONE, merge pending) | merging | repair | merged |
 deploy-red | closed | dropped. `slots` counts phase tasks in running, question, wait or repair; exit 5 when
---max (default 3) of them work at once. `worktrees` prints per worktree beside the main checkout
+--max (default 3) of them work at once in <repo>, or when phase_max (machine.py: $DEV_PHASE_MAX, else
+$DEV_MACHINE_HOME/config.json, default 8) of them work at once in all registers together. The machine count skips
+`question` (the session waits for the owner and costs no CPU or tokens) and a task untouched for 12 h or without a
+valid `updated` (it died without a report: the lead updates the register at every report, so a live one is younger);
+both still count for the project cap. An unreadable register of another project is skipped. `worktrees` prints per
+worktree beside the main checkout
 `candidate: <branch> <path>` (PR merged, nothing uncommitted, commits pushed, no open task in it) or
-`not removable: <branch> (task running|uncommitted|unpushed|PR not merged)`; it removes nothing. Exit codes: 0 ok, 2 usage, 5 no free slot, 6 file unreadable.
+`not removable: <branch> (task running|uncommitted|unpushed|PR not merged)`; it removes nothing. Exit codes: 0 ok, 2 usage, 5 no free slot, 6 register or machine config.json unreadable.
 """
 import argparse
 import contextlib
@@ -34,11 +39,15 @@ import subprocess
 import sys
 from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import machine  # noqa: E402  (phase_max and its config.json, shared with the heavy limits)
+
 KINDS = ("phase", "roadmap", "milestone-end", "debug", "check", "other")
 STATUSES = ("queued", "running", "question", "wait", "done", "merging", "repair", "merged", "deploy-red",
             "closed", "dropped")
 WORKING = ("running", "question", "wait", "repair")
 FINISHED = ("merged", "closed", "dropped")
+PHASE_TTL = 12 * 3600
 FIELDS = (("title", "title"), ("task", "taskId"), ("branch", "branch"), ("worktree", "worktree"), ("pr", "pr"),
           ("status", "status"), ("note", "note"), ("kind", "kind"))
 
@@ -71,6 +80,33 @@ def save(path, d):
     tmp = path.with_suffix(".tmp")
     tmp.write_text(json.dumps(d, indent=1, ensure_ascii=False) + "\n")
     os.replace(tmp, path)
+
+
+def machine_working(own_path, own_tasks):
+    """Phase tasks that run now in every register: working, not waiting for the owner, touched within PHASE_TTL
+    (a task without a time-zone-aware `updated` is not counted)."""
+    cutoff = datetime.datetime.now(datetime.timezone.utc) - datetime.timedelta(seconds=PHASE_TTL)
+
+    def live(t):
+        if not isinstance(t, dict):
+            return False
+        if t.get("kind") != "phase" or t.get("status") not in WORKING or t.get("status") == "question":
+            return False
+        try:
+            at = datetime.datetime.fromisoformat(str(t.get("updated")).replace("Z", "+00:00"))
+        except ValueError:
+            return False
+        return at.tzinfo is not None and at >= cutoff
+
+    n = sum(1 for t in own_tasks if live(t))
+    for f in home().glob("*.json"):
+        if own_path.exists() and os.path.samefile(f, own_path):
+            continue  # the own register (also on a case-insensitive disk): counted from the locked data
+        try:
+            n += sum(1 for t in json.loads(f.read_text())["tasks"] if live(t))
+        except (OSError, ValueError, KeyError, TypeError, AttributeError):
+            continue  # another project's broken register blocks nobody
+    return n
 
 
 def run(*cmd, cwd=None):
@@ -172,14 +208,21 @@ def main():
                 return 0
             if a.cmd == "slots":
                 n = sum(1 for t in tasks if t.get("kind") == "phase" and t.get("status") in WORKING)
-                print(f"phase tasks working: {n} of {a.max}")
-                return 5 if n >= a.max else 0
+                total, cap = machine_working(path, tasks), machine.phase_max()
+                print(f"phase tasks working: {n} of {a.max} in {a.repo}, {total} of {cap} on the machine")
+                if n >= a.max or total >= cap:
+                    print("no free slot: " + ("project" if n >= a.max else "machine") + " cap reached")
+                    return 5
+                return 0
             for t in tasks:
                 if a.open and t.get("status") in FINISHED:
                     continue
                 print(" | ".join(str(t.get(k) or "-") for k in
                                  ("phase", "kind", "status", "title", "taskId", "branch", "pr", "question")))
             return 0
+    except machine.Broken as e:
+        print(str(e), file=sys.stderr)
+        return 6
     except (ValueError, OSError) as e:
         print(f"register unreadable: {e}", file=sys.stderr)
         return 6

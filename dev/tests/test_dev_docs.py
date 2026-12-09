@@ -660,7 +660,7 @@ class DevDocsTests(unittest.TestCase):
         # `gh pr merge`), closed tasks after DONE and wrote ROADMAP.md itself; approvals need an exact card.
         lead = " ".join(text("openbot-lead.md").split())
         for needle in ("**never writes to the repo**", "**Whatever writes ROADMAP.md or STATE.md**",
-                       "At most **3 phase tasks** per project (`<reg> slots <repo>`",
+                       "At most **3 phase tasks** per project and **8 on the machine** (`<reg> slots <repo>` checks both; exit 5 → `--status queued`, no message to the owner)",
                        "--repo <main checkout path>", "default limits, `run_in_background`, `timeout` 7200000",
                        "Never `gh pr merge`, not after an abort either: start the helper again",
                        "**4** → `message_task` \"CI red on <sha>: repair per ci.md, then DONE\"",
@@ -672,6 +672,11 @@ class DevDocsTests(unittest.TestCase):
                        "the register is the lead's memory", "`<reg> list <repo> --open`"):
             self.assertIn(needle, lead)
         self.assertNotIn("--max-min", lead)
+        # v4.56.0: a machine-wide cap; a queued phase is retried because another project's DONE is not reported here.
+        for needle in ("A `question` phase holds a project slot, not a machine slot; its answer resumes it even above 8",
+                       "Another project's `DONE` frees a slot unseen, so retry queued phases (`<reg> list <repo> --open`, "
+                       "`slots`, oldest first, one per exit 0) at every task report, `/dev` and routine run"):
+            self.assertIn(needle, lead)
         self.assertIn("OpenBot lead (the agent's own chat): `openbot-lead.md`", text("SKILL.md"))  # in the router
         self.assertTrue((DEV / "scripts" / "lead-register.py").is_file())
 
