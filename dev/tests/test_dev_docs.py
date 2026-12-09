@@ -638,6 +638,10 @@ class DevDocsTests(unittest.TestCase):
             self.assertIn(fmt, doc)
         self.assertIn("background: 2–3 plain sentences, no jargon", r)
         self.assertIn("one line, never a block", r)
+        self.assertIn("no `;` or `|` inside background or effects", r)
+        self.assertIn("a second incomplete one is asked as it is, saying so", lead)
+        for f in DEV.glob("*.md"):
+            self.assertNotIn("options <a (recommended)|b", f.read_text(), f.name)
         for needle in ("a `QUESTION` without phase name and area in words, background, or an effect per option goes back with `openbot.message_task`",
                        "what it is about, why it is due now, what each option does, what approval triggers",
                        "at most 4 per card, several cards in a row"):

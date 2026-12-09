@@ -77,7 +77,7 @@ whoever started it, never the user and never a session by name:
   exists there. End your turn with one line, never a block: `QUESTION <id>: <phase name — area>: <background>. <question>; options <a (recommended): effect, reason | b: effect | …>`
   (a screen: add `Screen: <page path>`). It must stand alone for someone back after hours: phase name and
   area in words, not the number; background: 2–3 plain sentences, no jargon; per option what it does,
-  the recommended first with why. The starter asks the user and replies with `openbot.message_task`.
+  the recommended first with why; no `;` or `|` inside background or effects. The starter asks the user and replies with `openbot.message_task`.
 - **Agent started by another agent's message:** your turn's final answer is the reply to it — end the
   turn with the same `QUESTION` line, no extra message, then wait for the answer.
 
