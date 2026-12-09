@@ -9,10 +9,14 @@ triage, research subagents) that it is enforced here instead of only written dow
 
 - Denies when `tool_input.model` is missing or empty; the reason tells the agent to retry with a model.
 - Ceiling (v4.54.0): seven days of logs had ~2/3 of Claude tokens on opus, half of it in subagents that
-  named opus for roles `models.md` gives cheap or standard (Implementer, Fix agent rounds 1-2, Fix review,
+  named opus for roles `models.md` gives cheap or standard (Implementer, Fix agent attempt 1, Fix review,
   Similar-bugs scan, triage and classification chunks). The role is read from `description`; such a role
-  on opus/fable is denied, the reason says to retry with sonnet (or haiku). A description naming security,
-  debug, spec checking or milestone/full scans is never capped; round 3+ fix agents keep opus/fable.
+  on opus/fable is denied, the reason says to retry with sonnet (or haiku).
+- v4.55.0: naming security, spec or milestone no longer lifts the cap of a standard role (7.6 M opus tokens
+  went to "Fix review (security finding)" and the like). Exempt are only the Security review itself,
+  /dev debug, a Spec checker with a Domain model, milestone/pre-release full scans (soft roles such as the
+  performance review), and a Fix agent whose description says `attempt 2` or higher (the tier follows the
+  attempts on the same finding; a Fix agent without an attempt number counts as attempt 1).
 - `effort` is not required: the hook input has no tool schema or host version, and hosts without the
   parameter (Claude Code before 2.1.292, Codex) could never satisfy it. The deny reason names the tier's effort.
 - `subagent_type: "fork"` passes: a fork always runs on the parent's model and ignores `model`.
@@ -26,22 +30,55 @@ TIERS = ("cheap = haiku/low, standard = sonnet/medium, capable = opus/high, crit
 REASON = ("Modell nach models.md angeben: haiku|sonnet|opus|fable (dev skill: models.md; model/effort: "
           + TIERS + "). Without `model` the subagent inherits the session model. Retry the same call with "
           "`model` set, and `effort` where the tool has it.")
-CEILING_REASON = ("Rolle laut models.md höchstens standard: Implementer, Fix agent rounds 1-2, Fix review, "
-                  "Similar-bugs scan, triage/classification run on " + TIERS.split(", ")[1] + " (haiku/low "
-                  "where models.md says cheap), never opus/fable. Retry the same call with `model: sonnet`. "
-                  "A different role (capable/critical in models.md) → describe it by that role in `description`.")
+CEILING_REASON = ("Rolle laut models.md höchstens standard: Implementer, Fix agent attempt 1, Fix review, "
+                  "Similar-bugs scan, Task/Diff review, Explore, research, Spec checker without Domain model, "
+                  "triage run on " + TIERS.split(", ")[1] + " (haiku/low where models.md says cheap), never "
+                  "opus/fable, even when the description also says security, spec, milestone or full. Retry the "
+                  "same call with `model: sonnet`. A different role (capable/critical in models.md) → describe it "
+                  "by that role in `description`, with its reason: `Security review (critical: sign-in)`.")
+FIX_REASON = (" Fix agent: the tier follows the attempts on the same finding, not the round: attempt 1 standard "
+              "(sonnet); attempt 2 capable (opus), attempt 3 critical (fable), named in `description`: "
+              "`Fix agent (attempt 2: F3)`; a round takes its highest attempt.")
 
-EXEMPT = re.compile(r"secur|debug|spec.?check|domain|milestone|\bM\d+\b|\bfull\b|pre-?release", re.I)
-STANDARD_ROLE = re.compile(
+# Real exempt roles: the Security review itself, /dev debug, a Spec checker with a Domain model.
+EXEMPT_ROLE = re.compile(r"secur\w*\s+(?:review|audit|scan|analy\w*)|\bdebug|domain\s+model", re.I)
+# Milestone End and pre-release full scans lift only the soft standard roles (performance, stack, a11y reviews …).
+MILESTONE = re.compile(r"milestone|\bM\d+\b|\bfull\b|pre-?release", re.I)
+# Standard whatever else the description says: no exemption word reaches them (v4.55.0).
+ALWAYS_CAPPED = re.compile(
+    r"\bfix(?:es)?\s+review\b|\breview\s+fix\b"      # Fix review, every round
+    r"|\bsimilar[-\s]bugs?\b",                         # Similar-bugs scan, every round
+    re.I)
+FIX_AGENT = re.compile(r"\bfix(?:es)?\s+agent\b|\bgate[-\s]*fix\b|\bfix(?:\s+|-?)r(?:ou|u)nde?\b"
+                       r"|\bfix(?:es)?\s+(?:attempt|versuch)", re.I)
+ATTEMPT = re.compile(r"\b(?:attempt|versuch)\s*0*(\d+)", re.I)
+HARD_STANDARD = re.compile(
     r"^[\s\d.:#()/-]*implement"                       # Implementer: "Implement Phase 12", "4.4 Implement …"
-    r"|\bfix(?:es)?\s+review\b|\breview\s+fix\b"      # Fix review, every round
-    r"|\bsimilar[-\s]bugs?\b"                         # Similar-bugs scan, every round
-    r"|\bfix(?:\s+|-?)r(?:ou|u)nde?\s*0*[12]\b(?!\.)"      # Fix agent rounds 1-2 ("Fix round 2", "Fixrunde 1")
-    r"|\b(?:task|diff|performance|tech[-\s]?stack|accessibility|a11y|ux|polish|design)\s+review\b"
-    r"|\breview\s+of\s+(?:the\s+)?diff\b"             # the standard reviews of the gate
-    r"|\b(?:triage|classify|classification|sort(?:ing)?|dedupe)\b",  # triage, sorting, deduplication
+    r"|\b(?:task|diff)\s+review\b|\breview\s+of\s+(?:the\s+)?diff\b"
+    r"|\bexplor(?:e|ation|ing)\b|\bresearch\b|\bspec[-\s]?check(?:er|s|ing)?\b"
+    r"|\btriage\b",
+    re.I)
+SOFT_STANDARD = re.compile(
+    r"\b(?:performance|tech[-\s]?stack|accessibility|a11y|ux|polish|design)\s+review\b"
+    r"|\b(?:classify|classification|sort(?:ing)?|dedupe)\b",
     re.I)
 EXPENSIVE = re.compile(r"opus|fable", re.I)
+
+
+def capped_reason(desc):
+    """The deny reason when `desc` names a role of at most standard tier, else None."""
+    if ALWAYS_CAPPED.search(desc):
+        return CEILING_REASON
+    if EXEMPT_ROLE.search(desc):
+        return None
+    if FIX_AGENT.search(desc):
+        attempts = [int(n) for n in ATTEMPT.findall(desc)]
+        return None if attempts and max(attempts) >= 2 else CEILING_REASON + FIX_REASON
+    if HARD_STANDARD.search(desc):
+        return CEILING_REASON
+    if SOFT_STANDARD.search(desc) and not MILESTONE.search(desc):
+        return CEILING_REASON
+    return None
 
 
 def deny(reason):
@@ -65,9 +102,10 @@ def main():
             deny(REASON)
             return
         desc = inp.get("description")
-        if (isinstance(desc, str) and EXPENSIVE.search(model) and STANDARD_ROLE.search(desc)
-                and not EXEMPT.search(desc)):
-            deny(CEILING_REASON)
+        if isinstance(desc, str) and EXPENSIVE.search(model):
+            reason = capped_reason(desc)
+            if reason:
+                deny(reason)
     except Exception:
         return
 

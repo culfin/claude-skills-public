@@ -28,8 +28,7 @@ The main session dispatches every implementer and reviewer itself.
 ## Small phase (no plan)
 
 Copy the phase's acceptance criteria from its phase file (`state.md`) into
-`.superpowers/sdd/phase-<N>-<phase base, 7 chars>.md` and run `sdd-workspace` on it at once (it writes
-the `.gitignore`); the file is both plan and brief. One implementer with `$SDD/implementer-prompt.md`,
+`.superpowers/sdd/phase-<N>-<phase base, 7 chars>.md` and run `sdd-workspace` on it; it is plan and brief. One implementer with `$SDD/implementer-prompt.md`,
 in the current tree, then the gate: no task review and no fix loop here — gate Step A is the review.
 Report statuses: `$SDD/SKILL.md`, "Handle the report".
 
