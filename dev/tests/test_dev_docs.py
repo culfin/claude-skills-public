@@ -674,7 +674,7 @@ class DevDocsTests(unittest.TestCase):
             self.assertIn(needle, r)
         self.assertIn("a `QUESTION` about a look or interaction variant without a checked `Prototype:`/`URL:` link (a `Screen:` page is none) "
                       "goes back with `openbot.message_task`, the owner is not asked", lead)
-        self.assertIn("a task builds and checks the mockup first", lead)
+        self.assertIn("a task builds the mockup and does the click-through at desktop and phone width first", lead)
         self.assertIn("(an owner decision on look: `runtime.md`)", " ".join(text("companion.md").split()))
         self.assertIn("`runtime.md`, \"Asking for the user\"", lead)
         for f in DEV.rglob("*.md"):  # /dev stays generic: no project skill by name

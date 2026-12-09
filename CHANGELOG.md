@@ -2,6 +2,10 @@
 
 Why things changed, not just what. Rules in the skills stay free of history; it lives here.
 
+## v4.58.1 — 2026-12-09
+
+**dev** — Who checks the mockup for the lead's own look question. v4.57.2 said "a task builds and checks the mockup first"; the eval showed leads then naming only an HTTP 200 check, not the click-through. `openbot-lead.md` now says "a task builds the mockup and does the click-through at desktop and phone width first". Docs test pinned first (red on the old text). Full suite under the brake: 1087 passed, 1 skipped.
+
 ## v4.58.0 — 2026-12-09
 
 **dev** — Mechanical shell work leaves the Opus main session: a cheap Shell runner runs the commands and returns a short verdict. **Measured:** phase main sessions are about a third of all Opus tokens, and about 62% of that is shell work done in the main session itself (running suites, waiting on CI, merge-when-green, polling, reading long logs); every such turn re-reads the large Opus context.
