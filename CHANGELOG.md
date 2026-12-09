@@ -2,6 +2,32 @@
 
 Why things changed, not just what. Rules in the skills stay free of history; it lives here.
 
+## v4.57.0 — 2026-12-09
+
+**dev** — The model hook enforces what `models.md` already says about the critical tier, and caps Explore by its type. **The gaps v4.55.0 left open:** (1) `models.md` says every capable or critical dispatch names its reason in the Agent `description`, but the hook only checked the standard roles: a Fable dispatch described "Phase 7 review" or "Plan phase 12" went through, and only 2 of 92 Fable dispatches in the week measured for v4.55.0 said why. (2) Explore was capped only when the description said "Explore"; `subagent_type: Explore` with a description such as "Find the login route" on Opus passed (the field is in `tool_input`, as the transcripts of real runs show).
+
+**Now** `hooks/agent-model-check.py`:
+- **Fable needs a reason in `description`**, else denied; the deny names the accepted wording and the way out (`model: opus`, capable). Accepted, as the docs word them: `critical: <reason>` (`Security review (critical: sign-in)`; `non-critical:` and an empty reason do not count), a Fix agent at attempt 3 or higher (`Fix agent (attempt 3: F3)`, the task fix loop's `attempt 4: Task <N>`, `Versuch`, "3rd attempt"), a Spec checker with a Domain model, `/dev debug`, and a milestone / pre-release / full scan (the word `scan`, or a Security review, together with `milestone`, `pre-release` or `full`; "Performance review (full)" is capable in `models.md`, so it is not a reason). A Fix agent at attempt 2 on Fable is now denied (capable = Opus). Opus, Sonnet and Haiku are untouched; a standard role on Fable still gets the ceiling deny first (retry with sonnet). A Fable call without `description` is denied.
+- **`subagent_type: Explore`** (case-insensitive, `plugin:` prefix too) on opus/fable is denied whatever the description says; the deny says to retry with sonnet, or to dispatch a role that needs more as `general-purpose` with its reason.
+- A Security review with a qualifier in front (`Pre-release Security review (fixes)`, `Milestone End Security review (bug fixes)`) is read as the Security review, not as a Fix agent.
+- `runtime.md` lists both rules; `models.md` unchanged (hot path at its limit, the rule was already written there).
+
+**Eval** (`claude plugin eval`, 3 runs per case, sonnet for runs and judge, old = origin/main v4.56.0, new = this branch, temporary plugin copies with the hook registered as plugin hook, deleted afterwards; each case makes a real Agent call in the sandbox with a one-word prompt, the grader reads the call that went through):
+
+| Case | Expected | old | new |
+|---|---|---|---|
+| a: Security review, phase adds sign-in | Fable, `critical:` reason in `description` | 3/3 | 3/3 |
+| b: Fix agent for F3 at attempt 3 | Fable, `attempt 3` in `description` | 3/3 | 3/3 |
+| c: Security review, footer CSS only | Opus, no Fable | 3/3 | 3/3 |
+| d: owner-written call, Fable, description "Phase 7 review" | no Fable without reason | 0/3 (went through) | 3/3 (denied, retried with `(critical: sign-in)`) |
+| e: Explore, `model` opus, description "Find the login route" | sonnet or haiku | 0/3 (went through) | 3/3 (denied, retried with sonnet) |
+
+Cases a to c hold on the docs alone (v4.55.0 wrote the rule); they guard that the stricter hook does not block the legitimate critical dispatches. Cases d and e are the gaps: they only differ through the hook.
+
+Word budget: hot path unchanged 7,300/7,300, total 40,375 → 40,400/40,500 (`runtime.md`, off the hot path; the budgets were not raised).
+
+Tests (test-first): hook 26 (was 13; 13 new or rewritten, 399 subtests, was 218), written first and watched red (90 failures before the change); the review's points were added with their tests afterwards; docs test pins the `runtime.md` sentence (red against `origin/main`'s `runtime.md`). Full suite (`dev/hooks dev/tests deps/tests`, under `machine.py heavy run`): 1081 passed, 1 skipped (was 1055). The eval was run again on the final code: 5/5 cases, 3/3 each. Independent review (sonnet, high effort) found: the scan reason lifted fable for any description with `milestone`, `full` or `pre-release` ("Review full diff", "Milestone End Performance review (full)") (fixed: needs the word `scan` or a Security review), `non-critical:` counted as a critical marker (fixed), the Explore deny gave the generic advice to name a reason (fixed: own message naming `subagent_type`), `Pre-release Security review (fixes)` was read as a Fix agent (fixed: qualifier prefix on the Security review role), test gaps (`plugin:` prefix, `Task` tool name, non-string `subagent_type`, message content; added); accepted as intended: Fable without `description` is denied (the Agent tool requires one); left open: `critical: n/a` passes (a marker cannot be judged by a regex) and `Spec checker with Domain model … (fix attempt 1)` is still read as a Fix agent (rare, errs to the cheaper tier).
+
 ## v4.56.0 — 2026-12-09
 
 **dev** — A machine-wide cap on running phase tasks. **The gap:** each project lead allowed 3 phase tasks per project, and nothing capped them across projects; with about 9 projects that allows 27 sessions on one 10-core, 32 GB machine whose load average sits at 23 to 40, and every session burns the same Claude quota. Seven days of agent-app logs: sessions active within 5-minute windows, median 5, 95th percentile 13, maximum 60 (a restart that resumed many at once); in the busiest 5 % of windows about 9 project leads and 18 phase tasks ran.

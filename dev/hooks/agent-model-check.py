@@ -19,6 +19,12 @@ triage, research subagents) that it is enforced here instead of only written dow
   higher (the tier follows the attempts on the same finding; a Fix agent without an attempt number counts as
   attempt 1). Fix review and Similar-bugs scan stay capped whatever else is named, "Security review of the fix"
   included.
+- v4.57.0: a fable (critical tier) dispatch must name its reason in `description`, as `models.md` says: a
+  `critical: <reason>` marker, a Fix agent at attempt 3 or higher, a Spec checker with a Domain model, `/dev debug`,
+  or a milestone / pre-release / full scan (the word scan, or a Security review, with one of those words; a
+  Performance review "(full)" is capable, not critical). A fable dispatch without `description` is denied too. Otherwise it is denied with the accepted wording and `model: opus`
+  as the way out. Opus is unaffected. A `subagent_type` of `Explore` is capped at sonnet like the Explore
+  description (read-only search; the type is in `tool_input`, whatever the description says).
 - `effort` is not required: the hook input has no tool schema or host version, and hosts without the
   parameter (Claude Code before 2.1.292, Codex) could never satisfy it. The deny reason names the tier's effort.
 - `subagent_type: "fork"` passes: a fork always runs on the parent's model and ignores `model`.
@@ -38,6 +44,15 @@ CEILING_REASON = ("Rolle laut models.md höchstens standard: Implementer, Fix ag
                   "opus/fable, even when the description also says security, spec, milestone or full. Retry the "
                   "same call with `model: sonnet`. A different role (capable/critical in models.md) → describe it "
                   "by that role in `description`, with its reason: `Security review (critical: sign-in)`.")
+FABLE_REASON = ("Fable = critical tier (models.md; " + TIERS + "): a fable dispatch names its reason in `description`: "
+                "`(critical: <reason>)` as in `Security review (critical: sign-in)` (sign-in, permissions, payments, "
+                "crypto, secrets, health or personal data, shared-data migration), a Fix agent at the third attempt on "
+                "the same finding `Fix agent (attempt 3: F3)`, a Spec checker with a Domain model, `/dev debug`, or a "
+                "milestone / pre-release full scan. No such reason: retry with `model: opus` (capable, effort high).")
+EXPLORE_REASON = ("`subagent_type: Explore` is standard tier at most (read-only search, models.md; "
+                  + TIERS.split(", ")[1] + "), whatever `description` says: retry the same call with `model: sonnet` "
+                  "(haiku for a pure lookup). A role that needs opus/fable is not an Explore agent: dispatch it as "
+                  "`general-purpose` and name its role and reason in `description`.")
 FIX_REASON = (" Fix agent: the tier follows the attempts on the same finding, not the round: attempt 1 standard "
               "(sonnet); attempt 2 capable (opus), attempt 3 critical (fable), named in `description`: "
               "`Fix agent (attempt 2: F3)`; a round takes its highest attempt.")
@@ -45,7 +60,8 @@ FIX_REASON = (" Fix agent: the tier follows the attempts on the same finding, no
 # Real exempt roles: /dev debug, the Security review itself, a Spec checker with a Domain model. Each is read from
 # the role's own position, not from a word anywhere in the description.
 DEBUG_ROLE = re.compile(r"^\W*debug|\bdev\s+debug", re.I)
-SECURITY_ROLE = re.compile(r"^\W*secur\w*\s+(?:review|audit|scan|analy\w*)", re.I)
+SECURITY_ROLE = re.compile(
+    r"^\W*(?:(?:gate|mandatory|pre-?release|milestone(?:\s+end)?|full)\W+)*secur\w*\s+(?:review|audit|scan|analy\w*)", re.I)
 SECURITY_ANYWHERE = re.compile(r"secur\w*\s+(?:review|audit|scan|analy\w*)", re.I)
 SPEC_CHECK = re.compile(r"\bspec[-\s]?check", re.I)
 DOMAIN_MODEL = re.compile(r"domain[-\s]?model", re.I)
@@ -70,6 +86,11 @@ SOFT_STANDARD = re.compile(
     r"|\b(?:classify|classification|sort(?:ing)?|dedupe)\b",
     re.I)
 EXPENSIVE = re.compile(r"opus|fable", re.I)
+FABLE = re.compile(r"fable", re.I)
+# Reasons that lift a fable (critical) dispatch, v4.57.0; each as models.md / commands.md / gate.md word them.
+CRITICAL_MARK = re.compile(r"(?<![\w-])(?<!not )(?<!non )(?:critical|kritisch)\s*:\s*[^\s)]", re.I)
+SCAN_SCOPE = re.compile(r"milestone|pre-?release|\bfull\b", re.I)
+SCAN_WORD = re.compile(r"\bscan\b", re.I)
 
 
 def capped_reason(desc):
@@ -88,6 +109,24 @@ def capped_reason(desc):
     if SOFT_STANDARD.search(desc) and not MILESTONE.search(desc):
         return CEILING_REASON
     return None
+
+
+def fable_reason_missing(desc):
+    """True when a fable dispatch names none of the reasons models.md gives for the critical tier."""
+    if CRITICAL_MARK.search(desc) or DEBUG_ROLE.search(desc):
+        return False
+    if SPEC_CHECK.search(desc) and DOMAIN_MODEL.search(desc):
+        return False
+    if FIX_AGENT.search(desc) and not SECURITY_ROLE.search(desc):
+        attempts = [int(n) for pair in ATTEMPT.findall(desc) for n in pair if n]
+        return not (attempts and max(attempts) >= 3)
+    # milestone / pre-release / full scan: the word scan, or a Security review, with the scope word
+    return not (SCAN_SCOPE.search(desc) and (SCAN_WORD.search(desc) or SECURITY_ANYWHERE.search(desc)))
+
+
+def explore_type(inp):
+    t = inp.get("subagent_type")
+    return isinstance(t, str) and t.strip().lower().rsplit(":", 1)[-1] == "explore"
 
 
 def deny(reason):
@@ -110,11 +149,18 @@ def main():
         if not (isinstance(model, str) and model.strip()):
             deny(REASON)
             return
+        if not EXPENSIVE.search(model):
+            return
+        if explore_type(inp):
+            deny(EXPLORE_REASON)
+            return
         desc = inp.get("description")
-        if isinstance(desc, str) and EXPENSIVE.search(model):
-            reason = capped_reason(desc)
-            if reason:
-                deny(reason)
+        desc = desc if isinstance(desc, str) else ""
+        reason = capped_reason(desc)
+        if reason:
+            deny(reason)
+        elif FABLE.search(model) and fable_reason_missing(desc):
+            deny(FABLE_REASON)
     except Exception:
         return
 

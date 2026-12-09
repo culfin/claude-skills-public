@@ -19,7 +19,7 @@ Workflow and gate are the same on every host; this file maps the skill's words t
 - **Models:** a model per subagent only where the host supports it (`models.md`); else it inherits
   the current model. `effort` likewise: only where the tool has it, else omitted. **Model hook** (`hooks/agent-model-check.py`, `SETUP.md`): denies a Claude Code
   `Agent` call without `model` (except `fork`), and opus/fable for a standard role named in `description`
-  (Implementer, Fix agent attempt 1, Fix review, Similar-bugs scan, standard reviews, Explore, research, triage, even if the description also says security or spec); only a Security review, `/dev debug`, a Domain-model spec check, milestone scans and Fix attempt 2+ stay uncapped; denied → repeat the call with the tier's model.
+  (Implementer, Fix agent attempt 1, Fix review, Similar-bugs scan, standard reviews, Explore, research, triage, even if the description also says security or spec) or for `subagent_type: Explore`; only a Security review, `/dev debug`, a Domain-model spec check, milestone scans and Fix attempt 2+ stay uncapped; fable also needs its reason in `description` (`models.md`: `critical: <reason>`, Fix attempt 3, Domain model, `/dev debug`, milestone/pre-release scan), else `opus`; denied → repeat the call with the tier's model.
 - **Superpowers install:** the active install is authoritative — the one Claude Code records in
   `~/.claude/plugins/installed_plugins.json` (`installPath`, `version`), elsewhere `DEV_SUPERPOWERS_ROOT`;
   never "the newest directory in the cache". Before the first phase step, check it statically:
