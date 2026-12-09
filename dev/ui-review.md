@@ -94,7 +94,7 @@ reproduce become `gone`. No evidence or no checkable acceptance criterion → no
 
 **Larger interventions** (layout, navigation, several components): 2–3 variants per INDEX row "4a
 ui: show variants" as building block "UI decision"; source missing → say `skipped: prototype source
-not found` and build them with the plain building block. The user picks via `AskUserQuestion`.
+not found` and build them with the plain building block. The user picks in the Visual Companion (`runtime.md`).
 
 **Approval** — safe findings (triage: `design/INDEX.md`) are fixed without asking. Uncertain ones:
 `AskUserQuestion` "All (Recommended)", "Pick by ID", "None". Nothing to fix → stop, no `/dev check`.

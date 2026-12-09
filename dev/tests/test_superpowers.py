@@ -57,8 +57,12 @@ class SuperpowersTests(unittest.TestCase):
         (self.root/'skills/brainstorming/builder-check-prompt.md').unlink()
         self.assertEqual(m.inspect(self.root)['status'], 'blocked')
 
-    def test_companion_server_no_longer_required(self):
-        self.assertFalse(any('server' in p or 'visual-companion' in p for p in m.required_paths()))
+    def test_visual_companion_required(self):
+        # Look and interaction decisions go to the owner in the Visual Companion (runtime.md, v4.59).
+        for name in ('visual-companion.md', 'scripts/start-server.sh', 'scripts/stop-server.sh'):
+            self.assertIn(f'skills/brainstorming/{name}', m.required_paths())
+        (self.root/'skills/brainstorming/scripts/start-server.sh').unlink()
+        self.assertEqual(m.inspect(self.root)['status'], 'blocked')
     def test_versions_match(self):
         for p in ['.claude-plugin/plugin.json','.codex-plugin/plugin.json']: self.manifest(p, {'version':'6.4.1'})
         self.assertEqual(m.inspect(self.root)['status'],'files-present')

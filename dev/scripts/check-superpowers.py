@@ -9,8 +9,9 @@ from pathlib import Path
 REQUIRED = ('brainstorming', 'writing-plans', 'subagent-driven-development',
             'receiving-code-review', 'systematic-debugging')
 
-# Builder check (sources.md O14); screens no longer use the plugin's companion server (companion.md).
-BRAINSTORMING_FILES = ('builder-check-prompt.md',)
+# Builder check (sources.md O14); the Visual Companion for look and interaction decisions (runtime.md).
+BRAINSTORMING_FILES = ('builder-check-prompt.md', 'visual-companion.md',
+                       'scripts/start-server.sh', 'scripts/stop-server.sh')
 
 # Prompts and scripts execution.md and execution-waves.md hand to implementers and task reviewers.
 SDD_FILES = ('implementer-prompt.md', 'task-reviewer-prompt.md', 're-review-prompt.md',

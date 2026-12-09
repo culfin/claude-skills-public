@@ -9,7 +9,7 @@ triage, before a draft, prototype or built view reaches the user.
 
 ### Ground Rule: Screens Show the User Interface — Nothing Else
 
-Every screen is **visual first** — a mockup, a wireframe or a real screenshot of the running app.
+Every screen is **visual first**.
 Text is limited to captions and labels (one or two sentences per block).
 
 **Never on a screen or prototype — always in the chat:** roadmaps, milestone overviews, plans, specs,
@@ -17,18 +17,19 @@ strategy, trade-offs, architecture diagrams, findings, decision lists, legal rea
 
 | Content | Medium |
 |--------|--------|
-| UI layout options, wireframes, mockups of views, forms, cards, dialogs; states of a view (empty, loading, error, filled), desktop/mobile, light/dark; real screenshots for review or acceptance, before/after | **Screen** |
+| Wireframes, mockups of views, forms, cards, dialogs; states of a view (empty, loading, error, filled), desktop/mobile, light/dark; real screenshots for review or acceptance, before/after | **Screen** |
 | A whole page, several tabs or views, a flow over steps (large draft) | **Prototype** (below) |
+| A look or behaviour choice | **Visual Companion** (`runtime.md`) |
 
 ### Mandatory Triggers in `/dev` — always, automatically
 
 | Step | What is shown | Format |
 |---------|-----------------|--------|
-| **Interview / brainstorming — question with a UI/UX side** (any phase size) | Large draft: the prototype (below). Else the options as mockups side by side, with the states of each option; desktop/mobile and light/dark where the project has both. Answer via `AskUserQuestion` | Building blocks "UI decision", "State grid", "Responsive/Dark" |
+| **Interview / brainstorming — question with a UI/UX side** (any phase size) | The options in the Visual Companion (`runtime.md`). Large draft: also the prototype (below) | Building block "UI decision" |
 | **Review or acceptance of views with real data** | Screenshots of the running app, annotated with markers where something is wrong | Building block "Real screen" |
 | **Visual fix or UI change done** | The view before and after, side by side | Building block "Before/After" |
 
-**When a question has a UI/UX side:** when the answer becomes visible — layout, navigation, a user's flow through views, forms, feedback (error, loading, empty), rendering across sizes and themes. Not: data model, library choice, naming — chat only.
+**When a question has a UI/UX side:** the answer becomes visible: layout, navigation, flow, forms, feedback, sizes and themes. Not: data model, library choice, naming — chat only.
 
 ### Show screen — the Procedure
 
@@ -42,10 +43,8 @@ strategy, trade-offs, architecture diagrams, findings, decision lists, legal rea
 3. **Show it.** OpenBot: `openbot.html_render` with the page file's content as `html` and `title` = the
    screen's heading (on phones about 360px wide). Other hosts: name the page's
    absolute path as the message's last line, to open in a browser.
-4. **Ask after it:** a question about the screen comes after the render, via `AskUserQuestion` with the
-   option labels exactly as on the screen. A child task's question goes to its starter,
-   who does not see the task: its `QUESTION` names `Screen: <page path>`, and the starter shows
-   that page before asking the user.
+4. **Ask after it.** A child task's
+   `QUESTION` names `Screen: <page path>`; the starter shows that page before asking the user.
 
 A screen shows the state **after** the change, never the one before.
 **Real screens** of the running app come from Playwright (a dev server as in `runtime.md`); save the shots into the screen's `src/` folder.
