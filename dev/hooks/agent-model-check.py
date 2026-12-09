@@ -21,9 +21,10 @@ triage, research subagents) that it is enforced here instead of only written dow
   included.
 - v4.57.0: a fable (critical tier) dispatch must name its reason in `description`, as `models.md` says: a
   `critical: <reason>` marker, a Fix agent at attempt 3 or higher, a Spec checker with a Domain model, `/dev debug`,
-  or a milestone / pre-release / full scan (the word scan, or a Security review, with one of those words; a
-  Performance review "(full)" is capable, not critical). A fable dispatch without `description` is denied too. Otherwise it is denied with the accepted wording and `model: opus`
-  as the way out. Opus is unaffected. A `subagent_type` of `Explore` is capped at sonnet like the Explore
+  or a Security review in a pre-release scan. Aligned with models.md in v4.57.1: Milestone End and other
+  pre-release full scans are capable (opus), only the Security review of a pre-release full scan is critical;
+  a Milestone End Security review is capable too. A fable dispatch without `description` is denied too. Otherwise
+  it is denied with the accepted wording and `model: opus` as the way out. Opus is unaffected. A `subagent_type` of `Explore` is capped at sonnet like the Explore
   description (read-only search; the type is in `tool_input`, whatever the description says).
 - `effort` is not required: the hook input has no tool schema or host version, and hosts without the
   parameter (Claude Code before 2.1.292, Codex) could never satisfy it. The deny reason names the tier's effort.
@@ -48,7 +49,8 @@ FABLE_REASON = ("Fable = critical tier (models.md; " + TIERS + "): a fable dispa
                 "`(critical: <reason>)` as in `Security review (critical: sign-in)` (sign-in, permissions, payments, "
                 "crypto, secrets, health or personal data, shared-data migration), a Fix agent at the third attempt on "
                 "the same finding `Fix agent (attempt 3: F3)`, a Spec checker with a Domain model, `/dev debug`, or a "
-                "milestone / pre-release full scan. No such reason: retry with `model: opus` (capable, effort high).")
+                "Security review in a pre-release scan (Milestone End and other scans, a bare \"full\" too, are capable). "
+                "No such reason: retry with `model: opus` (capable, effort high).")
 EXPLORE_REASON = ("`subagent_type: Explore` is standard tier at most (read-only search, models.md; "
                   + TIERS.split(", ")[1] + "), whatever `description` says: retry the same call with `model: sonnet` "
                   "(haiku for a pure lookup). A role that needs opus/fable is not an Explore agent: dispatch it as "
@@ -89,8 +91,7 @@ EXPENSIVE = re.compile(r"opus|fable", re.I)
 FABLE = re.compile(r"fable", re.I)
 # Reasons that lift a fable (critical) dispatch, v4.57.0; each as models.md / commands.md / gate.md word them.
 CRITICAL_MARK = re.compile(r"(?<![\w-])(?<!not )(?<!non )(?:critical|kritisch)\s*:\s*[^\s)]", re.I)
-SCAN_SCOPE = re.compile(r"milestone|pre-?release|\bfull\b", re.I)
-SCAN_WORD = re.compile(r"\bscan\b", re.I)
+PRE_RELEASE = re.compile(r"pre-?release", re.I)
 
 
 def capped_reason(desc):
@@ -120,8 +121,9 @@ def fable_reason_missing(desc):
     if FIX_AGENT.search(desc) and not SECURITY_ROLE.search(desc):
         attempts = [int(n) for pair in ATTEMPT.findall(desc) for n in pair if n]
         return not (attempts and max(attempts) >= 3)
-    # milestone / pre-release / full scan: the word scan, or a Security review, with the scope word
-    return not (SCAN_SCOPE.search(desc) and (SCAN_WORD.search(desc) or SECURITY_ANYWHERE.search(desc)))
+    # models.md: critical only for a Security review in a pre-release full scan; Milestone End scans are capable
+    # (a bare "full" does not count: commands.md calls the Milestone End Security review "full mode" too)
+    return not (SECURITY_ANYWHERE.search(desc) and PRE_RELEASE.search(desc))
 
 
 def explore_type(inp):
