@@ -66,6 +66,10 @@ class BuildChainTests(unittest.TestCase):
         git(self.repo, "config", "user.name", "t")
         self.roadmap("---\ndefaults:\n  flow: lean\n---\n# Roadmap\n")
         self.log = t / "log.jsonl"
+        self.codexbin = t / "bin" / "codex"         # the preflight's `codex --version`: answers at once
+        self.codexbin.parent.mkdir()
+        self.codexbin.write_text("#!/bin/sh\necho codex-cli 0.0.0-fake\n")
+        self.codexbin.chmod(0o755)
         for who in ("codex", "kimi"):
             f = t / who
             f.write_text(FAKE.replace('os.environ["FAKE_WHO"]', repr(who)))
@@ -86,7 +90,8 @@ class BuildChainTests(unittest.TestCase):
 
     def run_chain(self, *extra, **env):
         e = dict(os.environ, DEV_CHAIN_CODEX=str(self.t / "codex"), DEV_CHAIN_OPENCODE=str(self.t / "kimi"),
-                 FAKE_LOG=str(self.log), FAKE_kimi_quota="free")
+                 FAKE_LOG=str(self.log), FAKE_kimi_quota="free", DEV_CODEX_BIN=str(self.codexbin),
+                 DEV_CODEX_FAILLOG=str(self.t / "failures.jsonl"), TMPDIR=str(self.t))
         e.update(env)
         p = subprocess.run([sys.executable, str(SCRIPT), "run", "--brief", str(self.brief), "--head", self.head,
                             "--out", str(self.out), *extra], cwd=self.repo, capture_output=True, text=True, env=e,

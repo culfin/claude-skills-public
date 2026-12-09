@@ -1413,6 +1413,13 @@ class DevDocsTests(unittest.TestCase):
         self.assertNotIn("/Users/", script)
         self.assertNotRegex(script, r"sk-[A-Za-z0-9]{10,}")
 
+    def test_codex_hang_and_sandbox_off_reach_the_owner(self):
+        # 06.-09.12.2026: Codex hung at start (macOS quarantine); the scripts fell back silently for three days.
+        r = " ".join(text("runtime.md").split())
+        self.assertIn("A `codex-hang` (any Codex script) or `sandbox: OFF` line: verbatim as a `Warning:` line in your report.", r)
+        self.assertIn("`codex-hang` → also a report `Warning:` (`runtime.md`).", " ".join(text("gate.md").split()))
+        self.assertIn("Plus: any `Warning:` line anywhere in the report → to the owner verbatim.", " ".join(text("openbot-lead.md").split()))
+
     def test_word_budget(self):
         # Keep /dev lean: hot path read on every phase (models.md included since v4), whole skill not above v2.
         def words(f):

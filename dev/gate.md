@@ -154,7 +154,7 @@ none), run in the background:
 `--prompt`: the Claude item's prompt; `--input`: its diff file plus
 untracked files the prompt names. Exit 0 → its findings count like any analyzer's, but a critical one
 only Codex raised is critical only if it breaks a criterion's or a hard project rule's wording, crashes
-or loses data, or is a weak test (Step B); else a note: no question, no round. Evidence: its `Result:` line, `codex`, `@…`. On a Codex host: `runtime.md`. Exit 3 → `skipped: codex failed — <fallback line>`, never a substitute. The Claude item runs regardless. Phase file `Builder: codex` → no `codex diff` item.
+or loses data, or is a weak test (Step B); else a note: no question, no round. Evidence: its `Result:` line, `codex`, `@…`. On a Codex host: `runtime.md`. Exit 3 → `skipped: codex failed — <fallback line>`, never a substitute. `codex-hang` → also a report `Warning:` (`runtime.md`). The Claude item runs regardless. Phase file `Builder: codex` → no `codex diff` item.
 
 **Spec checker** — gets the diff and the requirement (`@spec:`, untagged `D-NN` count as criteria; else the phase file's acceptance
 criteria, else the ROADMAP.md phase description; none → item closed as "no spec"). It numbers

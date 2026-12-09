@@ -40,6 +40,8 @@
 # Guards:
 # - Builder: Codex is the default (owner, 09.12.2026); `defaults.builder: claude` (or any value but
 #   codex) in the phase's ROADMAP.md (--roadmap) frontmatter at --head keeps Codex out.
+# - Preflight (codex-preflight.py): a `codex --version` with no answer in 15 s = exit 3 `codex-hang - <cause>`
+#   (macOS quarantine named, with the fix), checked before the quota; the caller reports it to the owner.
 # - Sol quota: `codex-quota.py quota --for build` must say free or burn (under 70% of the week; the
 #   last 48 h before the reset under 95%, the last 12 h under 100%); else exit 3 `sol quota <status> ...`
 #   before Codex starts. Every Codex run is logged (`codex-quota.py record`); Codex runs without
@@ -249,9 +251,11 @@ if [[ -e "$marker" ]]; then
     rm -f "$marker"
 fi
 [[ -e "$top/.codex" ]] && fallback "project .codex config in the worktree"
-sol=$(python3 "$here/codex-quota.py" quota --for build --no-log 2>&1) || fallback "sol quota ${sol:-unknown}"
 bin="${DEV_CODEX_BIN:-codex}"
 command -v "$bin" >/dev/null 2>&1 || fallback "codex not found ($bin)"
+# Bounded `codex --version` (cached 10 min), before the quota: a hung Codex writes no new reading.
+version=$(python3 "$here/codex-preflight.py" --bin "$bin") || { version=${version#fallback: }; fallback "${version:-codex preflight failed}"; }
+sol=$(python3 "$here/codex-quota.py" quota --for build --no-log 2>&1) || fallback "sol quota ${sol:-unknown}"
 mc=$(python3 "$here/codex-config.py" --kind "$kind" --bin "$bin"); mrc=$?
 (( mrc == 0 )) || fallback "$(sed -n 's/^fallback: //p' <<<"$mc" | head -n 1 | grep . || echo "model check failed ($mrc)")"
 read -r model effort <<<"$mc"
@@ -347,7 +351,6 @@ st = os.lstat(sys.argv[1])
 sys.exit(0 if stat.S_ISDIR(st.st_mode) and st.st_uid == os.getuid() and not st.st_mode & 0o022 else 1)
 PY
 }
-version=$("$bin" --version 2>/dev/null </dev/null | head -n 1)
 ok="$cache/ok-$(printf '%s\n' "$realbin" "$version" "$RULE_REV" | git hash-object --stdin | cut -c1-12)"
 if ! { cache_ok && [[ -f "$ok" && ! -L "$ok" && -O "$ok" ]]; }; then
     secret=$(mktemp -d "$base/dev-codex-build-check-XXXXXX") || fallback "no temporary directory"

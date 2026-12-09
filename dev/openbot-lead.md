@@ -38,7 +38,7 @@ with options as `runtime.md` says (open questions repeated on "what now?" too; e
 verbatim with date (`openbot.message_task`), `--status running --no-question`. `WAIT` → `--status wait`,
 no message. `DONE … context full` → a new task, same worktree, `/dev next <N> on <branch>`. `DONE … PR` →
 `--pr <url> --status merging`, merge. A `Prototype:`/`URL:` link → `--note`; name it at each
-mention of the phase once `curl` gives 200 (else the task restarts it, `companion.md`). Else → `message_task`: "finish with `DONE` or `QUESTION`".
+mention of the phase once `curl` gives 200 (else the task restarts it, `companion.md`). Else → `message_task`: "finish with `DONE` or `QUESTION`". Plus: any `Warning:` line anywhere in the report → to the owner verbatim.
 
 ## Merge — only here, only the helper
 
