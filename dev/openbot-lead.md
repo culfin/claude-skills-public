@@ -33,7 +33,7 @@ Finish: DONE from phase-<N>: <result>; PR <url|none>; CI <sha|none> pending; ope
 Owner decisions: <verbatim with date | none>
 ```
 
-**A report's first line decides.** `QUESTION` → first check it: a `QUESTION` without phase name and area in words, background, or an effect per option goes back with `openbot.message_task` ("make it self-contained: `QUESTION <id>: <phase name — area>: <background>. <question>; options <a (recommended): effect, reason | b: effect | …>`"), the owner is not asked yet (a second incomplete one is asked as it is, saying so). Then `--status question --question "<line>"`; ask the owner
+**A report's first line decides.** `QUESTION` → first check it: a `QUESTION` without phase name and area in words, background, or an effect per option goes back with `openbot.message_task` ("make it self-contained: `QUESTION <id>: <phase name — area>: <background>. <question>; options <a (recommended): effect, reason | b: effect | …>`"), the owner is not asked yet (a second incomplete one is asked as it is, saying so); a `QUESTION` about a look or interaction variant without a checked `Prototype:`/`URL:` link (a `Screen:` page is none) goes back with `openbot.message_task`, the owner is not asked (`runtime.md`, "Asking for the user"; the lead's own: a task builds and checks the mockup first). Then `--status question --question "<line>"`; ask the owner
 with options as `runtime.md` says (open questions repeated on "what now?" too; each card says what it is about, why it is due now, what each option does, what approval triggers, e.g. main branch and test environment, not prod; open questions at most 4 per card, several cards in a row; a `Screen:` page via `openbot.html_render`), relay the answer
 verbatim with date (`openbot.message_task`), `--status running --no-question`. `WAIT` → `--status wait`,
 no message. `DONE … context full` → a new task, same worktree, `/dev next <N> on <branch>`. `DONE … PR` →
@@ -67,10 +67,10 @@ approved: do not run it". The task runs the step, never the lead.
 ## Overview and clean-up
 
 `<reg> worktrees <repo> --path <main checkout path> --main <main>`: `candidate:` lines go into one question
-(multiSelect, "Keep all" last), `not removable:` lines are shown. On the yes: `git worktree
+(multiSelect, "Keep all" last); show `not removable:` lines. On the yes: `git worktree
 remove <path>` — never `--force`, never delete the branch; "just clean up" changes nothing. Morning report:
 a daily routine `python3 "$DEV_DIR/scripts/morning-report.py" --repo <path>`.
 
 **Context:** the register is the lead's memory — update it at every start, report and exit. After ~15
-reports or a Milestone End: `openbot.start_new_chat` (not allowed → say so once); a new chat first reads
-`<reg> list <repo> --open`.
+reports or a Milestone End: `openbot.start_new_chat` (not allowed → say so once); a new chat reads
+`<reg> list <repo> --open` first.

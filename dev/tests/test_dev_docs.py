@@ -660,6 +660,27 @@ class DevDocsTests(unittest.TestCase):
         self.assertIn("Routine run (morning report, night shift): nobody can answer", r)
         self.assertIn("each with its recommendation and background; ask them as a card in the next chat turn with the owner", r)
 
+    def test_look_decisions_are_checked_mockups(self):
+        # Owner 2026-12-09: a decision about look or interaction (variants, layout, tab shape, icons) is never a
+        # text sketch or ASCII preview in a card, but a clickable browser mockup on a checked URL.
+        r = " ".join(text("runtime.md").split())
+        lead = " ".join(text("openbot-lead.md").split())
+        for needle in ("**A decision about look or interaction** (variants, layout, tab shape, icons): never a text sketch or ASCII preview",
+                       "a clickable browser mockup with all variants (switchable or side by side)",
+                       "the URL the owner opens (not localhost) answers 200 and a browser click-through over that exact URL shows "
+                       "each variant and its controls react, at desktop and phone width",
+                       "(the project's own prototype-check skill, if it has one)",
+                       "The question links that URL; a `QUESTION` carries it as `URL: <link>`"):
+            self.assertIn(needle, r)
+        self.assertIn("a `QUESTION` about a look or interaction variant without a checked `Prototype:`/`URL:` link (a `Screen:` page is none) "
+                      "goes back with `openbot.message_task`, the owner is not asked", lead)
+        self.assertIn("a task builds and checks the mockup first", lead)
+        self.assertIn("(an owner decision on look: `runtime.md`)", " ".join(text("companion.md").split()))
+        self.assertIn("`runtime.md`, \"Asking for the user\"", lead)
+        for f in DEV.rglob("*.md"):  # /dev stays generic: no project skill by name
+            if "tests" not in f.relative_to(DEV).parts:
+                self.assertNotIn("prototyp-vorschau", f.read_text(), f.name)
+
     def test_openbot_lead(self):
         # Package B 2026-12-06: a lead merged by hand after aborting the helper (`--max-min 9`, then
         # `gh pr merge`), closed tasks after DONE and wrote ROADMAP.md itself; approvals need an exact card.

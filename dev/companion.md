@@ -3,7 +3,7 @@
 Read before the first screen of a session; the look is in `companion-screens.md`.
 
 Screens are self-contained HTML pages shown with the host's own tools — no server, no port, no URL —
-used **without asking**, a fixed part of the workflow ("Visual Companion" in older texts).
+used **without asking**.
 A **large draft** is a clickable prototype instead (below). **Design pass first** (`design/INDEX.md`) and its
 triage, before a draft, prototype or built view reaches the user.
 
@@ -28,7 +28,7 @@ strategy, trade-offs, architecture diagrams, findings, decision lists, legal rea
 | **Review or acceptance of views with real data** | Screenshots of the running app, annotated with markers where something is wrong | Building block "Real screen" |
 | **Visual fix or UI change done** | The view before and after, side by side | Building block "Before/After" |
 
-**When a question has a UI/UX side:** when the answer becomes visible — layout, navigation, a user's flow through views, forms, feedback (error, loading, empty), rendering across sizes and themes. Not: data model, library choice, naming — then no screen, question in the chat only.
+**When a question has a UI/UX side:** when the answer becomes visible — layout, navigation, a user's flow through views, forms, feedback (error, loading, empty), rendering across sizes and themes. Not: data model, library choice, naming — chat only.
 
 ### Show screen — the Procedure
 
@@ -40,7 +40,7 @@ strategy, trade-offs, architecture diagrams, findings, decision lists, legal rea
 2. **Make the page:** `python3 "$DEV_DIR/scripts/screen-page.py" <fragment>` prints the page path
    (`…/dev-screens/<repo name>/<name>.html`): styles follow the host theme, images are embedded.
 3. **Show it.** OpenBot: `openbot.html_render` with the page file's content as `html` and `title` = the
-   screen's heading (the frame fits the page; on phones about 360px wide). Other hosts: name the page's
+   screen's heading (on phones about 360px wide). Other hosts: name the page's
    absolute path as the message's last line, to open in a browser.
 4. **Ask after it:** a question about the screen comes after the render, via `AskUserQuestion` with the
    option labels exactly as on the screen. A child task's question goes to its starter,
@@ -55,7 +55,7 @@ explicit word.
 ### Large draft — a clickable prototype in the real project
 
 **Large** = the user must click to judge it: a whole page, two or more tabs or views, or a flow of two or
-more steps. Smaller (a component, a card, variants side by side, one state): a screen as above.
+more steps. Smaller (a component, a card, variants side by side, one state): a screen as above (an owner decision on look: `runtime.md`).
 
 1. **Build** in the phase's worktree and branch (`runtime.md`) a prototype route or flag, reachable only in
    dev/local builds, from the project's real UI components, theme and fonts.
