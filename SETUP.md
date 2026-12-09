@@ -80,7 +80,7 @@ with the pool size (fallback when the queue variable is older than 10 minutes: b
 Without the file there is no capacity check (GitHub-hosted runners); a file named by `--ci-config` or `$DEV_CI_CONFIG` that is missing stops the merge. `dev/scripts/machine.py` keeps ports and
 heavy-run locks under `~/.claude/dev-machine/` (`DEV_MACHINE_HOME`): at most two heavy runs per machine, and none
 starts while the 1-minute load average is above 2.5 × cores. Change both in `~/.claude/dev-machine/config.json`
-(`{"heavy_max": 2, "heavy_load": 25}`) or with `DEV_HEAVY_MAX` / `DEV_HEAVY_LOAD`. The gate runs full test suites
+(`{"heavy_max": 2, "heavy_load": 25}`) or with `DEV_HEAVY_MAX` / `DEV_HEAVY_LOAD`. The same file's `phase_max` (or `DEV_PHASE_MAX`, default 8) caps the phase tasks of all projects' leads working at once (`lead-register.py slots`). The gate runs full test suites
 and builds in the PR's CI when a workflow checks the PR branch, and locally only the tests the change reaches.
 
 ## superpowers on hosts other than Claude Code

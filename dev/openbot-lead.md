@@ -16,9 +16,11 @@ STATE.md edit, branch deletion, own fix) — only `git fetch`, `git worktree add
 
 ## Tasks
 
-At most **3 phase tasks** per project (`<reg> slots <repo>`; exit 5 → `--status queued`, start it when one
-closes). Per task: `git fetch -q && git worktree add <path> -b <branch> --no-track origin/<main>` (`<path>`
-beside the repo; `<branch>` = `phase-<N>-<slug>`, slug per `runtime.md`, else `<kind>-<slug>`),
+At most **3 phase tasks** per project and **8 on the machine** (`<reg> slots <repo>` checks both; exit 5 →
+`--status queued`, no message to the owner). A `question` phase holds a project slot, not a machine slot; its
+answer resumes it even above 8. Another project's `DONE` frees a slot unseen, so retry queued phases (`<reg> list
+<repo> --open`, `slots`, oldest first, one per exit 0) at every task report, `/dev` and routine run. Per task:
+`git fetch -q && git worktree add <path> -b <branch> --no-track origin/<main>` (`<path>` beside the repo; `<branch>` = `phase-<N>-<slug>`, slug per `runtime.md`, else `<kind>-<slug>`),
 `openbot.start_task` titled `<branch>` with this brief (ROADMAP.md not at the repo root: `cd <its
 directory>, then /dev next <N>`), `<reg> set <repo> <N or branch> [--kind <kind>]
 --title <branch> --task <id> --branch <branch> --worktree <path> --status running`:
