@@ -87,7 +87,15 @@ class AgentModelCheck(unittest.TestCase):
                   "Diff review pre-release", "Explore security surface of auth", "Explore full repo layout",
                   "Research milestone checklist", "Spec checker phase 4", "Spec check (security)",
                   "Triage security findings", "Implement M3 migration", "Fix agent (attempt 1: F2, security)",
-                  "Fix review (attempt 2: F3)"):
+                  "Fix review (attempt 2: F3)",
+                  # review points: exempt words next to a Fix agent, Domain model outside a spec check, debug as a
+                  # mere word, spellings of Fix agent and Fix review
+                  "Fix agent (attempt 1: F2) after security review", "Fix agent (attempt 1: F3 - debug output)",
+                  "Fix agent (attempt 1: F2, Spec checker domain model finding)", "Diff review (Domain model check)",
+                  "Task review (Domain model)", "Explore Domain model", "Triage debug crash", "Explore debug logs",
+                  "Research debug", "Implement debug logging", "Fix F2 (attempt 1)", "Fixing F2", "Fix F2",
+                  "Task fix (attempt 1)", "Fix-review (security)", "Fixreview round 2", "Fix reviewer",
+                  "Security review of fix diff", "Security review of the fix"):
             for m in ("opus", "fable"):
                 with self.subTest(d=d, m=m):
                     self.assertCapped(call(description=d, prompt="x", subagent_type="general-purpose", model=m))
@@ -108,6 +116,9 @@ class AgentModelCheck(unittest.TestCase):
         # review itself, debug, spec check with a domain model, milestone and pre-release scans, plans.
         for d in ("Fix agent (attempt 2: F3)", "Gate fix agent (attempt 3: F3)", "Fix agent (attempt 2: F3, F7)",
                   "Fix agent (attempt 1: F7; attempt 2: F3)", "Fix agent (Versuch 2: F3)",
+                  "Fix agent (2nd attempt: F3)", "Fix agent (attempt #2: F3)", "Fix agent (attempt: 2, F3)",
+                  "Fix agent (attempt-2: F3)", "Spec checker with Domain-model", "Fix (attempt 4: Task 3)",
+                  "Debug the crash (critical: cause unproven)",
                   "Gate: Security review", "Security review (critical: payments)",
                   "Security review of implement auth", "Security review (capable: api change)",
                   "/dev debug triage of crash", "Debug (critical: cause unproven)",

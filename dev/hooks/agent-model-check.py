@@ -13,10 +13,12 @@ triage, research subagents) that it is enforced here instead of only written dow
   Similar-bugs scan, triage and classification chunks). The role is read from `description`; such a role
   on opus/fable is denied, the reason says to retry with sonnet (or haiku).
 - v4.55.0: naming security, spec or milestone no longer lifts the cap of a standard role (7.6 M opus tokens
-  went to "Fix review (security finding)" and the like). Exempt are only the Security review itself,
-  /dev debug, a Spec checker with a Domain model, milestone/pre-release full scans (soft roles such as the
-  performance review), and a Fix agent whose description says `attempt 2` or higher (the tier follows the
-  attempts on the same finding; a Fix agent without an attempt number counts as attempt 1).
+  went to "Fix review (security finding)" and the like). Exempt are only the Security review itself, /dev debug
+  (the description starts with it or says `dev debug`), a Spec checker with a Domain model, milestone/pre-release
+  full scans (soft roles such as the performance review), and a Fix agent whose description says `attempt 2` or
+  higher (the tier follows the attempts on the same finding; a Fix agent without an attempt number counts as
+  attempt 1). Fix review and Similar-bugs scan stay capped whatever else is named, "Security review of the fix"
+  included.
 - `effort` is not required: the hook input has no tool schema or host version, and hosts without the
   parameter (Claude Code before 2.1.292, Codex) could never satisfy it. The deny reason names the tier's effort.
 - `subagent_type: "fork"` passes: a fork always runs on the parent's model and ignores `model`.
@@ -40,18 +42,23 @@ FIX_REASON = (" Fix agent: the tier follows the attempts on the same finding, no
               "(sonnet); attempt 2 capable (opus), attempt 3 critical (fable), named in `description`: "
               "`Fix agent (attempt 2: F3)`; a round takes its highest attempt.")
 
-# Real exempt roles: the Security review itself, /dev debug, a Spec checker with a Domain model.
-EXEMPT_ROLE = re.compile(r"secur\w*\s+(?:review|audit|scan|analy\w*)|\bdebug|domain\s+model", re.I)
+# Real exempt roles: /dev debug, the Security review itself, a Spec checker with a Domain model. Each is read from
+# the role's own position, not from a word anywhere in the description.
+DEBUG_ROLE = re.compile(r"^\W*debug|\bdev\s+debug", re.I)
+SECURITY_ROLE = re.compile(r"^\W*secur\w*\s+(?:review|audit|scan|analy\w*)", re.I)
+SECURITY_ANYWHERE = re.compile(r"secur\w*\s+(?:review|audit|scan|analy\w*)", re.I)
+SPEC_CHECK = re.compile(r"\bspec[-\s]?check", re.I)
+DOMAIN_MODEL = re.compile(r"domain[-\s]?model", re.I)
 # Milestone End and pre-release full scans lift only the soft standard roles (performance, stack, a11y reviews …).
 MILESTONE = re.compile(r"milestone|\bM\d+\b|\bfull\b|pre-?release", re.I)
 # Standard whatever else the description says: no exemption word reaches them (v4.55.0).
 ALWAYS_CAPPED = re.compile(
-    r"\bfix(?:es)?\s+review\b|\breview\s+fix\b"      # Fix review, every round
+    r"\bfix(?:es)?[-\s]?review(?:er)?\b|\breview\s+fix\b"    # Fix review, every round
+    r"|\breview\s+of\s+(?:the\s+)?fix(?:es)?\b|\bfix\s+diff\b"  # "Security review of the fix": a Fix review
     r"|\bsimilar[-\s]bugs?\b",                         # Similar-bugs scan, every round
     re.I)
-FIX_AGENT = re.compile(r"\bfix(?:es)?\s+agent\b|\bgate[-\s]*fix\b|\bfix(?:\s+|-?)r(?:ou|u)nde?\b"
-                       r"|\bfix(?:es)?\s+(?:attempt|versuch)", re.I)
-ATTEMPT = re.compile(r"\b(?:attempt|versuch)\s*0*(\d+)", re.I)
+FIX_AGENT = re.compile(r"\bfix(?:es|ing)?\b|\bgate[-\s]*fix|\bfix(?:\s+|-?)r(?:ou|u)nde?\b", re.I)
+ATTEMPT = re.compile(r"\b(?:attempt|versuch)\W{0,3}0*(\d+)|\b0*(\d+)(?:st|nd|rd|th)?\s*(?:attempt|versuch)", re.I)
 HARD_STANDARD = re.compile(
     r"^[\s\d.:#()/-]*implement"                       # Implementer: "Implement Phase 12", "4.4 Implement …"
     r"|\b(?:task|diff)\s+review\b|\breview\s+of\s+(?:the\s+)?diff\b"
@@ -69,11 +76,13 @@ def capped_reason(desc):
     """The deny reason when `desc` names a role of at most standard tier, else None."""
     if ALWAYS_CAPPED.search(desc):
         return CEILING_REASON
-    if EXEMPT_ROLE.search(desc):
+    if DEBUG_ROLE.search(desc) or SECURITY_ROLE.search(desc):
         return None
     if FIX_AGENT.search(desc):
-        attempts = [int(n) for n in ATTEMPT.findall(desc)]
+        attempts = [int(n) for pair in ATTEMPT.findall(desc) for n in pair if n]
         return None if attempts and max(attempts) >= 2 else CEILING_REASON + FIX_REASON
+    if SECURITY_ANYWHERE.search(desc) or (SPEC_CHECK.search(desc) and DOMAIN_MODEL.search(desc)):
+        return None
     if HARD_STANDARD.search(desc):
         return CEILING_REASON
     if SOFT_STANDARD.search(desc) and not MILESTONE.search(desc):

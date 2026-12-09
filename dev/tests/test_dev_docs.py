@@ -80,6 +80,8 @@ class DevDocsTests(unittest.TestCase):
         # tokens of a week went to fix agents in round 4 and later; a new simple finding in round 5 got fable).
         self.assertIn("| Fix agent (gate) | by attempt at the same finding (`gate.md`): 1 **standard**, 2 "
                       "**capable**, 3 **critical**; a round takes its highest |", m)
+        self.assertIn("`description` `Fix agent (attempt 4: Task <N>)`, rounds 4–5",
+                      " ".join(text("execution-waves.md").split()))
         self.assertIn("**name a capable or critical tier's reason in `description`** (`Fix agent (attempt 2: F3)`, "
                       "`Security review (critical: sign-in)`)", m)
         self.assertIn("| Spec checker with `Domain model:`; `/dev debug` with the cause unproven after a capable "
