@@ -16,8 +16,7 @@ Only with ROADMAP.md frontmatter `defaults.gate: slim`. Replaces `gate.md`'s che
    cases` — and the added items in parallel, **each its own Agent dispatch** with its `gate.md` Step A
    analyzer (fresh context, never the main session's own reading; evidence: the agent's `Result:` line —
    an item ticked without one is not done). No `code-review` → `gate.md`'s Spec checker without (b)
-   and effect probe, evidence `substitute: <reason>`. Fill `Criteria:` from Step D's tests; an uncovered
-   criterion is a gap. Similar-bugs scan only after a fixed critical.
+   and effect probe, evidence `substitute: <reason>`. Fill `Criteria:` from Step D's tests; an uncovered criterion is a gap. Similar-bugs scan only after a fixed critical.
    **Every gate dispatch runs in the foreground** (`run_in_background: false`; parallel ones in one
    message): the gate waits for each; a headless run ends with the turn, unresumed.
 4. **At most 2 fix rounds.** A round is one fix dispatch — an Agent, never the main session's own

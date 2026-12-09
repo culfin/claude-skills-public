@@ -4,7 +4,7 @@
 
 **Triggered by:** `/dev next <N>` (also the brief of a child task). `/dev next <N> on <branch>` (a
 child that continues a phase): first `git fetch -q && git switch <branch>`; the claim is then this
-branch's. Session Start runs as usual; step 6 takes Phase N instead of the first open one:
+branch's. Session Start runs as usual; step 6 takes Phase N, not the first open one:
 
 - `[x]`/`[—]` → say so, stop.
 - Claimed by another branch → say by whom; AskUserQuestion: leave it (Recommended) or take it over
@@ -20,7 +20,7 @@ branch's. Session Start runs as usual; step 6 takes Phase N instead of the first
 Each finding of `state-check.py check` (Session Start, step 1):
 
 - `frontmatter:`, `size:` of ROADMAP.md → offer `/dev init align` (`roadmap-creation.md`) as its own branch and PR, never inside a phase (OpenBot lead: a task).
-- `size:` of STATE.md, `handoff:`, `archivable:` → offer archiving (`commands.md`, Milestone End step 5) in the bundled round; never rewrite without the user's yes.
+- `size:` of STATE.md, `handoff:`, `archivable:` → offer archiving (`commands.md`, Milestone End step 5) in the bundled round; never rewrite without a yes.
 - `upstream:` → `git branch --unset-upstream` now, before any push.
 - `behind:` first → `git pull --ff-only` (a dirty or diverged tree: say so and stop).
 - `migrate:` next, before any other finding → `state-old-format.md`, "Migration".

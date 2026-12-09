@@ -1,6 +1,6 @@
 # Companion screens — style rules and building blocks for `/dev`
 
-Procedure ("Show screen"): `companion.md`; this file: what a screen looks like. Every
+Procedure ("Show screen"): `companion.md`; this file: what a screen looks like. Each
 building block is a **content fragment** (no `<html>`/`<head>`; `scripts/screen-page.py` wraps it in a page
 with the styles below). Write it with the `Write` tool, never via `cat`/heredoc.
 
@@ -12,13 +12,13 @@ with the styles below). Write it with the `Write` tool, never via `cat`/heredoc.
   current/recommended; surfaces `var(--bg-secondary)`, lines `var(--border)`.
 - **The recommended option** visibly carries "Recommended" and **the same label** as the option in
   `AskUserQuestion`.
-- **Real content** instead of placeholders wherever it changes the decision: real field names,
-  values, texts from the project.
+- **Real content** instead of placeholders wherever it changes the decision: the project's field names,
+  values, texts.
 
 ### Building block: UI decision
 
-Every question with a UI/UX side: options as cards with a mockup. In an `@type: ui` phase, generate the option variants per `design/INDEX.md`'s
-"4a ui: show variants" row instead of inventing layouts ad hoc.
+Every question with a UI/UX side: options as cards with a mockup. In an `@type: ui` phase, generate the variants per `design/INDEX.md`'s
+"4a ui: show variants" row, not ad hoc layouts.
 
 ```html
 <h2>Where does the PDF export live?</h2>

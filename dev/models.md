@@ -12,4 +12,5 @@
 | Rule-decided work: triage or sorting by given rules; one edit across many files (translations, locators, renames) | Codex installed: `scripts/codex-task.sh`, then Claude's Diff review; never auth, secrets, migrations, data. Else, and a pure lookup: **cheap**; triage weighing content: **standard** |
 | Shell runner (`runner.md`: given commands, a verdict back) | **cheap**; **Log triage** of a CI run or long log (it judges relevance): **standard** |
 | Codex scripts | model, effort: `scripts/codex-config.py` |
+| Kimi (OpenCode Go) | Implementer, Fix agent only, at a Claude usage limit or with `quota` free off the critical path: `runtime.md` |
 | Milestone End and pre-release full scans | **capable** |

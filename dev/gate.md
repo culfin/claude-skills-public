@@ -32,7 +32,7 @@ At gate entry, `gate-tier.py` decides the tier:
 python3 "$DEV_DIR/scripts/gate-tier.py" --base <phase base> --type <@type> --tasks <n> [--gate full]
 ```
 
-`<phase base>` is the phase file's `Phase base:` line, never changed by a CI repair (none recorded →
+`<phase base>` is the phase file's `Phase base:` line, unchanged by a CI repair (none recorded →
 the parent of its `roadmap: claim` commit; a `Phase head:` line: `state-old-format.md`). `*.md` files count only towards sensitive paths,
 not size. Line 1 is `small` or `large`, the `- …` lines are the reasons; copy both into the checklist
 header. Exit 2: git failed — fix the base ref, never guess a tier. `@gate: full` forces large (`--gate full`).
@@ -114,7 +114,7 @@ Appended to the phase file at `[~]` → `[!]`.
   review and their Second opinion items are always rerun on the final state. If the scope or the acceptance criteria
   change, rerun the affected reviews.
 - **A command whose output was not read has not run.** A pipe (`| tail`, `2>/dev/null`) can
-  swallow the exit status; in doubt, rerun without it. A Shell runner's verdict counts as read (`runner.md`).
+  swallow the exit status; in doubt rerun without it. A Shell runner's verdict counts as read (`runner.md`).
 
 ---
 
@@ -168,7 +168,7 @@ required, (c) implemented but probably wrong, (d) acceptance criterion without a
 are critical, (b) is a note. For each (d) it writes the test and **sees it red once** (break the
 checked code, test red, restore, test green) and returns the test as a patch with that evidence.
 Dispatch it with `isolation: "worktree"` (an OpenBot task: `runtime.md`, "Subagent worktrees"), the phase HEAD sha and, as a second file, `git diff HEAD` plus untracked files: its
-worktree may start from `<main>` or in another checkout, so it first runs `git checkout --detach <sha>`,
+worktree may start from `<main>` or elsewhere, so it first runs `git checkout --detach <sha>`,
 then applies only that second file.
 Patch saved: `git worktree remove --force <path>`, `git branch -D` its own agent branch only. Simplicity never removes a
 requirement: a dropped criterion, error handling, trust-boundary validation, or security or
@@ -181,7 +181,7 @@ test → invalid, not passed.
 
 **Timeouts.** A subagent running over 15 minutes: cancel, restart once (scope split if useful).
 Still no report → item open with "timeout", phase `[!]`, Step D may go on. Only an independent
-substitute counts (same analyzer file in another subagent, or an equivalent tool), never the implementer.
+substitute counts (same analyzer in another subagent, or an equivalent tool), never the implementer.
 
 ## Step B — Fix
 
@@ -202,8 +202,7 @@ substitute counts (same analyzer file in another subagent, or an equivalent tool
   (`commands.md`, "Quality and cause phases"). Hand-overs → `## Traps`.
 - **Critical findings, all of them, go to one foreground fix dispatch** (model per `models.md`) with the Spec
   checker's test patches; it follows `receiving-code-review`.
-  Lowering the floor (skipping a test, loosening a check) is not a fix. When the cause of a finding
-  or red run is unclear, the fix agent follows `superpowers:systematic-debugging`.
+  Lowering the floor (skipping a test, loosening a check) is not a fix. If a finding's or red run's cause is unclear, the fix agent follows `superpowers:systematic-debugging`.
 - **Fix review** — afterwards, rerun only the analyses that had a critical finding, with the
   requirement (a weakened criterion is critical), only on the fix diff against the wave's `@state`, untracked files included:
   `git diff <@state of the wave> $(python3 "$DEV_DIR/scripts/check-evidence.py" id)`. Add `- [ ] Fix review` (and
@@ -211,13 +210,12 @@ substitute counts (same analyzer file in another subagent, or an equivalent tool
 - A Fix review with a new critical finding starts the next round. Two analyses disagree → the
   requirement's wording decides; it does not → ask the user (once per run). **The limit counts attempts per
   finding, not rounds:** halt and report when the same critical finding — or a regression caused by
-  an earlier fix — is still open after 3 attempts. New, different findings neither reset nor use up a count; rounds that only implement a user decision, only change test code, or only take along
-  notes do not count. Backstop: halt after 6 counted rounds.
+  an earlier fix — is still open after 3 attempts. New, different findings neither reset nor use up a count; rounds that only implement a user decision, only change test code, or only take along notes do not count. Backstop: halt after 6 counted rounds.
 
 ## Step C — Similar-bugs
 
-Only if Step B fixed a defect, or `@type: refactor` moved code: `analyzers/similar-bugs.md` with the list of fixes (file, defect, fix) or of the moves as
-input, whole codebase. A confirmed twin goes back through Step B; complex ones: one register entry per pattern.
+Only if Step B fixed a defect, or `@type: refactor` moved code: `analyzers/similar-bugs.md`, whole codebase, with the fixes (file, defect, fix) or moves as
+input. A confirmed twin goes back through Step B; complex ones: one register entry per pattern.
 
 ## Step D — Verify
 
@@ -260,17 +258,17 @@ Permanent, in `docs/gates/phase-<N>.md` before the gate commit:
 - Known pre-existing failures: <none | test, evidence it fails on the base, follow-up>
 ```
 
-**Pre-existing failure** — only with proof: the **same** failure (same test, same cause) on the unchanged base, in a separate worktree, never by resetting the user's tree; this change neither causes nor hides it; its own tests pass. Record it — *completed with a known pre-existing failure*, never "all green". It never excuses a failing required CI run.
+**Pre-existing failure** — only with proof: the **same** failure (same test, same cause) on the unchanged base, in a separate worktree, never by resetting the user's tree; this change neither causes nor hides it; its own tests pass. Record it — *completed with a known pre-existing failure*, never "all green"; it never excuses a failing required CI run.
 
 ## Evidence check and Gate commit
 
 **Evidence check:** `python3 "$DEV_DIR/scripts/check-evidence.py" check --before-commit` must
 exit 0. It lists open, evidence-less or stale items; rerun those (`covered:`
-items: only the Fix review). It checks consistency, not truth: read the evidence yourself.
+items: only the Fix review). It checks consistency, not truth: read the evidence.
 
 **Gate commit** — once every other item is `[x]`, before any post-phase skill:
 `chore: quality gate — Phase N <name> [gate-pass]`.
 - First `git branch --show-current` and `git status --porcelain`. Wrong branch → stop and ask.
 - Stage the phase's paths explicitly, `.dev/phase-<N>.md`, `docs/gates/phase-<N>.md` and `docs/quality/` included,
-  never `git add -A` or `git add .`. Changes to files the phase did not touch (a parallel session, tools rewriting files) stay out; unclear → ask.
+  never `git add -A` or `git add .`. Files the phase did not touch (a parallel session, tools rewriting files) stay out; unclear → ask.
 - Push and `ci-watch.sh` (`ci.md`, steps 1–2).

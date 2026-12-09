@@ -4,7 +4,7 @@ With a plan (`@plan:`); `execution.md` Setup applies.
 
 ## Ledger
 
-`<workspace>/progress.md`, first line `# SDD ledger — plan: <plan file>`. Every task transition gets a line at once:
+`<workspace>/progress.md`, first line `# SDD ledger — plan: <plan file>`. Every task transition gets a line:
 
 ```
 Task 2: dispatched (worktree /abs/path, branch task-2, BASE 3f9c2a1)
@@ -17,22 +17,20 @@ Task 5: built inline — <reason>   (main session; limits: `gate.md` Path)
 
 **Resume** reads the ledger, then `git worktree list` and the task branches: `complete` → skip.
 `dispatched`, `reviewed`, `fix round` or `interrupted` with its worktree or branch still there →
-continue from that state — review its commits, or redispatch into that same worktree (as in fix rounds
+continue from that state — review its commits, or redispatch into that same worktree (fix rounds
 4–5 below) — never a second fresh dispatch. Worktree and branch gone → dispatch fresh.
 
 ## Planned phase — waves
 
-1. Read each task's `**Files:**` block and its "after"/interface notes (a task that consumes what
-   another produces comes after it) into `<workspace>/tasks.json`:
+1. Read each task's `**Files:**` block and its "after"/interface notes (a task consuming another's output comes after it) into `<workspace>/tasks.json`:
    `{"tasks": [{"id": "1", "files": ["src/a.ts"], "after": []}, …]}`, in plan order.
 2. `python3 "$DEV_DIR/scripts/waves.py" <workspace>/tasks.json > <workspace>/waves.json`. Exit 2 (cycle,
-   unknown or duplicate id) → fix the JSON from the plan; never guess the order.
+   unknown or duplicate id) → fix the JSON from the plan, never guess the order.
 3. Per task: `bash "$SDD/scripts/task-brief" <plan> <N>` writes the brief. The dispatch carries the
    brief path ("read this first — it is your requirements"), interfaces from earlier tasks, your
-   rulings, and the report path `…/task-<N>-report.md` — absolute paths (task worktrees lack the git-ignored workspace).
+   rulings and the report path `…/task-<N>-report.md`, all absolute (task worktrees lack the git-ignored workspace).
 
-**Per wave.** Before it starts, commit the phase's own work (task worktrees start from a commit; changes
-not the phase's stay untouched). Record the wave's BASE (`git rev-parse HEAD` on the phase branch).
+**Per wave.** Before it starts, commit the phase's own work (task worktrees start from a commit; other changes stay untouched). Record the wave's BASE (`git rev-parse HEAD` on the phase branch).
 
 - **More than one task in the wave:** dispatch each implementer with `isolation: "worktree"` (an OpenBot task: `runtime.md`, "Subagent worktrees").
   If the worktree does not start from the phase branch's HEAD (host-dependent), the implementer first
@@ -67,7 +65,7 @@ commits are. After each round, a scoped re-review:
 task's acceptance criteria verbatim: a fix that weakens one (a looser value, a dropped case) is a finding.
 **Still open after round 5 — rule, don't stall:** stop dispatching for it and rule on each open
 finding, spec first: ledger `Task <N>: parked — <finding> — Ruling: <decision> — <why> — <cost if
-wrong>`; the task then merges as `complete`. A ruling a later task builds on goes into that task's dispatch. Then the run goes on; it halts only when every way forward would be a guess, or for "Halt on Irreversible Actions". An implementer or
+wrong>`; the task then merges as `complete`. A ruling a later task builds on goes into that task's dispatch. The run halts only when every way forward would be a guess, or for "Halt on Irreversible Actions". An implementer or
 reviewer naming a weakness of the task's own tests (one that cannot fail, tests a parameter instead
 of the default) starts a fix round — never `minor`. No RED evidence (new tests failing first) in a
 behavior-changing task's report → `base-run.py --base <its BASE>`; a test green there starts one too. Minor findings go to the ledger as `Task <N>: minor (deferred): …`; gate Step B triages them. Never fix findings in the main session.
