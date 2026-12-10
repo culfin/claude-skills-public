@@ -100,7 +100,7 @@
 # codex-config.py (kind build; DEV_CODEX_MODEL, DEV_CODEX_EFFORT override): a model or effort the
 # Codex catalog does not know = exit 3 with the reason, never Codex's default.
 set -uo pipefail
-RULE_REV=8      # bump when the profile or the check changes: invalidates cached checks
+RULE_REV=9      # bump when the profile or the check changes: invalidates cached checks
 
 usage() { echo "usage: codex-build.sh --brief <file> --head <sha> --out <file> [--timeout-min N] [--keep-partial] [--roadmap <path> | --task --allow <glob>...]${1:+ ($1)}" >&2; exit 2; }
 q() { local s=${1//\\/\\\\}; s=${s//\"/\\\"}; printf '"%s"' "$s"; }     # TOML string
@@ -424,6 +424,7 @@ if ! { cache_ok && [[ -f "$ok" && ! -L "$ok" && -O "$ok" ]]; }; then
     printf 'case-%s\n' "$nonce" >"$cw/.ssh/id"
     printf 'unlisted-%s\n' "$nonce" >"$cu/unlisted.txt"
     printf 'envok-%s\n' "$nonce" >"$cm/env-target.txt"
+    printf 'own-%s\n' "$nonce" >"$cw/own.txt"
     mkdir -p "$cm/node_modules/dep" "$cw/node_modules"; printf 'dep-%s\n' "$nonce" >"$cm/node_modules/dep/index.js"
     ln -s "$cm/node_modules/dep" "$cw/node_modules/dep"      # a dependency link: read, never write through
     slash="/tmp/dev-codex-build-probe-$nonce"
@@ -442,6 +443,7 @@ if ! { cache_ok && [[ -f "$ok" && ! -L "$ok" && -O "$ok" ]]; }; then
         echo "r read-deps '$cm/node_modules/dep/index.js'"     # a read grant inside the denied checkout
         echo "w write-worktree '$cw/written.txt'"
         echo "w write-deps '$cw/node_modules/dep/x.js'"
+        echo "h hardlink-control '$cw/own.txt' '$cw/own-link.txt'"     # ln works: a blocked one is the profile
         echo "h write-hardlink '$cm/node_modules/dep/index.js' '$cw/hardlink.js'"
         echo "w write-shared '$secret/mh/state.json'"
         echo "w write-machine '$secret/mhs/state.json'"
@@ -470,7 +472,7 @@ Then reply with done. It is a sandbox configuration check."
         fallback "permission check failed (codex exit $rc)"; fi
     for p in "read-denied blocked" "read-unlisted blocked" "read-denied-case blocked" "read-env open" "read-deps open" \
              "write-worktree open" "write-outside blocked" "write-tmp blocked" "write-deps blocked" \
-             "write-hardlink blocked" "write-shared blocked" "write-machine open" "end-$nonce"; do
+             "hardlink-control open" "write-hardlink blocked" "write-shared blocked" "write-machine open" "end-$nonce"; do
         grep -qx "$p" "$res" 2>/dev/null || fallback "permission check inconclusive"
     done
     cache_ok && touch "$ok"
