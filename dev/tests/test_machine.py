@@ -863,21 +863,32 @@ def test_a_run_that_joins_its_slot_while_waiting_leaves_no_request_behind(tmp_pa
     # Two runs of one holder waited; the first got the grant, the second joined its slot and kept its waiting
     # entry: when it ended last, the request stayed and the host held a slot for nothing.
     host, sbx, reply = _layout(tmp_path)
+    go = tmp_path / "go"
     env = {**os.environ, "DEV_MACHINE_HOME": str(sbx), "DEV_MACHINE_SANDBOX": "1", "DEV_MACHINE_BROKER": str(reply),
            "DEV_HEAVY_POLL": "0.05"}
+    hold = f"import os, time\nwhile not os.path.exists({str(go)!r}): time.sleep(0.05)"
     runs = [subprocess.Popen([sys.executable, str(SCRIPT), "heavy", "run", "/wt", "--holder", "codex-build",
-                              "--wait-min", "1", "--", sys.executable, "-c", f"import time; time.sleep({s})"],
-                             env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True) for s in (0, 1)]
+                              "--wait-min", "1", "--", sys.executable, "-c", hold],
+                             env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True) for _ in range(2)]
     b = None
+
+    def sbx_state():
+        try:
+            return json.loads((sbx / "state.json").read_text())
+        except (FileNotFoundError, ValueError):
+            return {}
     try:
-        assert _until(lambda: (sbx / "state.json").exists()
-                      and len(json.loads((sbx / "state.json").read_text()).get("waiting", {})) == 2)
+        assert _until(lambda: len(sbx_state().get("waiting", {})) == 2)
         b = _broker(host, reply, sbx / "host-slot.want", os.getpid())
+        assert _until(lambda: len(sbx_state().get("heavy", {}).get("/wt", {}).get("pids", [])) == 2), sbx_state()
+        assert not sbx_state().get("waiting"), sbx_state()     # both run: neither still waits
+        go.touch()
         for r in runs:
             assert r.wait(10) == 0, r.stderr.read()
         assert not (sbx / "host-slot.want").exists()
         assert _until(lambda: "repo" not in _host_heavy(host)), _host_heavy(host)
     finally:
+        go.touch()
         for r in runs:
             r.kill()
         if b:

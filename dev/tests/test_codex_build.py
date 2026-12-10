@@ -770,6 +770,22 @@ class CodexBuildTests(unittest.TestCase):
         self.assertIn(f"deny {main / 'packages' / 'lib' / 'nested'}", recs)
         self.assertIn(f"read {main / 'packages' / 'lib'}", recs)
 
+    def test_a_nested_repos_git_dir_in_a_tracked_folder_is_denied(self):
+        # git never lists a `.git` entry: a repo made over tracked files kept its .git (remote URL, history) readable.
+        main = self.pnpm_workspace()
+        vendor = main / "packages" / "lib" / "vendor"
+        vendor.mkdir()
+        (vendor / "a.js").write_text("x\n")
+        git(main, "add", "-A", "packages/lib/vendor"); git(main, "commit", "-qm", "vendor")
+        git(vendor, "init", "-q")
+        git(vendor, "config", "remote.origin.url", "https://never-printed-42@example.invalid/x.git")
+        self.head = git(main, "rev-parse", "HEAD").strip()
+        wt = self.linked_worktree()
+        recs, _ = self.link_deps_records(main, wt)
+        lib = main / "packages" / "lib"
+        self.assertIn(f"read {lib}", recs)
+        self.assertIn(f"deny {vendor / '.git'}", recs)
+
     def test_a_package_keeps_skip_worktree_files_and_huge_deny_lists_closed(self):
         main = self.pnpm_workspace()
         lib = main / "packages" / "lib"

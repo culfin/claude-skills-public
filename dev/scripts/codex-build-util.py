@@ -613,7 +613,8 @@ def git_main(main, *args):
 def untracked(main, pkg):
     """What to deny in a package dir of the main checkout: its untracked paths (ignored ones too: .env, build
     output; an untracked dir once) except node_modules, and tracked files git is told to ignore (skip-worktree,
-    assume-unchanged: local edits); a nested repo in it is untracked, so denied whole. None if git cannot tell
+    assume-unchanged: local edits); a nested repo in it is untracked, so denied whole, and the `.git` of one made
+    over tracked files is denied (git lists neither). None if git or the walk cannot tell
     or the dir is not plain main-repo content (in a nested repo, in or holding a submodule: git lists nothing
     in there)."""
     rel = os.path.relpath(pkg, main)
@@ -627,7 +628,13 @@ def untracked(main, pkg):
         return None                                  # a submodule in it
     paths = [os.fsdecode(x).rstrip("/") for x in out.split(b"\0") if x]
     paths += [os.fsdecode(x[2:]) for x in flagged.split(b"\0") if x[:2] in (b"S ",) or x[:1].islower()]
-    return [os.path.join(main, x) for x in paths if os.path.basename(x) != "node_modules"]
+    deny = [os.path.join(main, x) for x in paths if os.path.basename(x) != "node_modules"]
+    # git never lists a `.git` entry: a repo made over tracked files keeps one in a folder git walks into.
+    skip, broken = set(deny), []
+    for d, dirs, files in os.walk(pkg, onerror=broken.append):
+        deny += [os.path.join(d, x) for x in dirs + files if x.lower() == ".git" and os.path.join(d, x) not in skip]
+        dirs[:] = [x for x in dirs if x.lower() != ".git" and x != "node_modules" and os.path.join(d, x) not in skip]
+    return None if broken else deny
 
 
 def cmd_link_deps(a):
