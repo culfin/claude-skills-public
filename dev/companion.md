@@ -39,9 +39,12 @@ strategy, trade-offs, architecture diagrams, findings, decision lists, legal rea
    tool into `${TMPDIR:-/tmp}/dev-screens/<repo name>/src/<name>.html` — outside the repo, a new name per
    screen (`<phase>-<what>`, e.g. `12-export-options`). Screenshots go next to it; reference them by file name.
 2. **Make the page:** `python3 "$DEV_DIR/scripts/screen-page.py" <fragment>` prints the page path
-   (`…/dev-screens/<repo name>/<name>.html`): styles follow the host theme, images are embedded.
+   (`…/dev-screens/<repo name>/<name>.html`): styles follow the host theme, images are embedded (large ones as
+   a JPEG at most 900 px wide).
 3. **Show it.** OpenBot: `openbot.html_render` with the page file's content as `html` and `title` = the
-   screen's heading (on phones about 360px wide). Other hosts: name the page's
+   screen's heading (on phones about 360px wide). A page over 40 KB (`screen-page.py` says so; a `Screen:` page from a task: its file size) is too large for
+   it: copy it where the host attaches files from (OpenBot: the agent's folder or Shared) and attach it with
+   `openbot.attach_files_to_response`. Other hosts: name the page's
    absolute path as the message's last line, to open in a browser.
 4. **Ask after it.** A child task's
    `QUESTION` names `Screen: <page path>`; the starter shows that page before asking the user.

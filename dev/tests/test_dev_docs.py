@@ -481,6 +481,27 @@ class DevDocsTests(unittest.TestCase):
         self.assertIn("uncertain findings (triage: `design/INDEX.md`) only after the user approves them",
                       " ".join(text("commands.md").split()))
 
+    def test_ui_audit_only_still_shows_the_screen(self):
+        # Project agent 2026-12-10: an audit-only `/dev ui` ("only review, no code change", report to a path) showed
+        # no screen: no audit mode, a child task ending with a plain report had no way to pass the page, and the
+        # page with embedded PNGs was too large for html_render.
+        ui = " ".join(text("ui-review.md").split())
+        for needle in ("**Audit only**", "steps 1–4 in full, both **Show screen** steps included",
+                       "A report path in the brief replaces `UI-REVIEW.md`",
+                       "no steps 5–6, no commit question", "an active phase still wins",
+                       "**A child task** ends step 4 (audit only too) with the `QUESTION` line (`runtime.md`; phase name: "
+                       "`UI review — <scope>`) carrying `Screen: <page path>`",
+                       "after step 6 the `DONE` carries the Before/After page", "never with a report alone"):
+            self.assertIn(needle, ui)
+        lead = " ".join(text("openbot-lead.md").split())
+        self.assertIn("A `/dev ui` task's step-4 report (`QUESTION`, or `DONE` with no PR) without `Screen: <page path>` goes back "
+                      "with `openbot.message_task`", lead)
+        self.assertIn("such a `DONE` with it: show the page (`companion.md` step 3), `openbot.close_task`, `--status closed`", lead)
+        self.assertIn("a `Screen:` page as `companion.md` step 3 shows it", lead)
+        c = " ".join(text("companion.md").split())
+        self.assertIn("A page over 40 KB (`screen-page.py` says so; a `Screen:` page from a task: its file size) is too large for it: copy it where the host attaches "
+                      "files from (OpenBot: the agent's folder or Shared) and attach it with `openbot.attach_files_to_response`", c)
+
     def test_large_draft_is_a_prototype(self):
         # Owner 2026-12-05: a large UI draft is a clickable prototype in the real project, a small one stays a
         # screen in the chat; never for plans or lists. The dev machine's hostname stays in the project's AGENTS.md.
