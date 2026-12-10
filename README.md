@@ -66,7 +66,7 @@ for s in dev deps sentry vibepolish; do ln -sfn ~/claude-skills/$s ~/.agents/ski
 ```
 
 Each skill reads its own `runtime.md`, which maps tool names to what the host offers. Optional
-extras — the `/dev` stop hook (Claude Code only) and opening the Visual Companion from another
+extras — the `/dev` hooks (stop, model, UI question; Claude Code only) and opening the Visual Companion from another
 device — are in [SETUP.md](SETUP.md).
 
 ### Design sources (optional)
@@ -236,7 +236,7 @@ scenarios with fixtures are in `vibepolish/evals/`; `vibepolish/evals/run.sh` ru
   live in the next session. [CHANGELOG.md](CHANGELOG.md) says what changed and why;
   [releases](https://github.com/culfin/claude-skills-public/releases) mark stable points.
 - **Remove:** delete the links (`rm ~/.claude/skills/<skill>` or `~/.agents/skills/<skill>`) and,
-  if registered, the stop hook entry (see [SETUP.md](SETUP.md)).
+  if registered, the `/dev` hook entries (see [SETUP.md](SETUP.md)).
 - **superpowers:** `/dev` uses the active install and never updates it.
   [dev/runtime.md](dev/runtime.md) ("Superpowers install") says how it is found and checked;
   updates are yours (or an external watcher's, see "Skill updates").
