@@ -2,6 +2,22 @@
 
 Why things changed, not just what. Rules in the skills stay free of history; it lives here.
 
+## v4.65.2 — 2026-12-10
+
+**dev** — Owner's decision of 10.12.2026: `codex-quota.py burn-plan` asked paused projects to build. A project is paused by a line in its STATE.md or ROADMAP.md (`pausiert seit …`, `**Pausiert**`); `/dev pause` pauses one phase session, not the project, and writes no such line, so there was nothing to reuse.
+
+**Now**
+- `burn-plan` skips a candidate whose STATE.md or ROADMAP.md has, outside code fences, a line starting with `pausiert seit`, `**pausiert`, `paused since` or `**paused` (any case, any spacing between the words; after `#`, `>`, list marks, a `Status:` label or "Projekt"/"Project is"). Prose such as "was paused since the outage", "unpaused since", "Not **paused** anymore" or inline code is no marker.
+- Extra skip list `burn_skip` in `~/.config/dev/codex.json` (a list or one string) or `DEV_CODEX_BURN_SKIP` (`:`-separated, `;` on Windows; wins when set and not empty): a directory name, or a path (with a `/`; `~` and paths relative to the projects root work; compared with `samefile`, so symlinks and case-insensitive file systems match).
+- Skipped projects are listed after the candidates as `skipped <skip-list|paused> <path>` and in `--json` as `skipped: [{path, reason}]`; the skip list wins over a pause.
+- No candidate left → `none` instead of `nudge` with an empty list: nobody is asked, and the skipped lines still say why. `skipped` is filled only when the quota said nudge.
+
+Tests (test-first, red shown): `test_codex_quota.py` 36 → 39 (paused markers de/en, bold and plain, in STATE and ROADMAP; fenced, prose, "unpaused" and inline code are not markers; skip list by name, path, relative path, trailing slash, one string, env over config; `none` without a candidate). Two existing tests now create a candidate before expecting `nudge`.
+
+Review (fresh sonnet, high effort): no High. Fixed the Medium findings: the pause pattern matched anywhere in a line ("was paused since the outage", "unpaused since", "Not **paused** anymore", a marker in backticks), so a history note dropped a live project silently; it now starts the line. Path entries were compared with `realpath ==`, which misses on case-insensitive file systems; now `samefile`. Relative entries were resolved against the routine's working directory; now against the projects root. A `/` in an entry on Windows was not read as a path; `/`, `os.sep` and `os.altsep` all count. From the Low list: a `Status:` label and several spaces between the words match, and the order env over config is pinned by a test.
+
+Suite (under the brake): 1,296 passed, 1 skipped, 893 subtests.
+
 ## v4.65.1 — 2026-12-10
 
 **dev** — Owner's decision of 10.12.2026: free room under the word budget (hot path ≤ 7,300, total ≤ 40,500; it stood at 7,151 and 40,496) without losing behaviour, and refresh the eval cases that failed on every version. The limits are unchanged.
