@@ -3,8 +3,7 @@
 **Question:** What is wrong with this phase's change as a whole?
 
 One pass over the whole phase diff (inputs: `CONTRACT.md`). Per-task reviews already checked each
-task against its brief; look at the whole and at what falls between tasks: seams, leftovers,
-things no single task owned.
+task; look at the whole and between tasks: seams, leftovers, things no task owned.
 
 ## Sweep
 
@@ -26,7 +25,7 @@ Probe the changed files for these (adapt the syntax to the languages in scope) a
   implementations of an interface, migrations for a model change, docs and config for a new
   option, both branches of a platform split.
 - Stray: hunks the requirement does not explain (debug code, unrelated reformatting, files outside
-  the phase, files another session left in the tree).
+  the phase or left by another session).
 - Tests: the change must not weaken a test, check or threshold to get green; each behaviour change has a test that would fail without it; tests that only assert that
   code runs, or mirror the implementation, do not count.
 - Project rules: read CLAUDE.md/AGENTS.md (root and nearest to changed files); a broken explicit rule is a finding, quoted — critical if phrased must/never/always, else note.
@@ -42,16 +41,15 @@ Probe the changed files for these (adapt the syntax to the languages in scope) a
 - Boundaries: zero/one/many, first/last, empty vs missing vs `null`, off-by-one, `>` vs `>=`, size
   limits of integers, dates and strings.
 - Data lifecycle: read after delete, double writes, partial writes when step 2 of 3 fails, stale cache.
-- Error paths: swallowed errors that let a wrong value through; a failure in cleanup that masks the
+- Error paths: a swallowed error that lets a wrong value through; a cleanup failure masking the
   original error.
 - Time and concurrency: two requests at once, a job overlapping its next run, check-then-act gaps,
   timezones, "now" read twice, timeouts shorter than the work.
 - Platform: permissions, locale, GNU vs BSD tools, container vs host paths, missing binaries.
 - Escaping: every boundary into URL, shell, SQL, HTML, JSON, regex or file name uses the library
-  meant for it; for hand-rolled escaping, name the input it breaks and what the receiver does with
-  the broken value.
+  meant for it; for a hand-rolled one, name the input it breaks and what the receiver does with it.
 
-**Cleanup** — what a simplification pass would look for:
+**Cleanup** — always notes, never critical:
 - Start each note with a tag: `reuse:` (existing helper re-implemented), `stdlib:`, `native:`
   (platform feature), `yagni:` (built for a case no requirement asks for), `delete:` (dead code
   the phase left: functions, parameters, imports, branches, flags).
@@ -59,8 +57,6 @@ Probe the changed files for these (adapt the syntax to the languages in scope) a
 - Duplication introduced by the phase, across tasks too.
 - Needless work in hot paths: repeated computation in loops, a query per item, re-reading a file.
 - Names that do not say what things are; clever code where plain code works.
-
-Cleanup findings are always notes, never critical.
 
 ## Severity
 

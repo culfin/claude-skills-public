@@ -2,6 +2,65 @@
 
 Why things changed, not just what. Rules in the skills stay free of history; it lives here.
 
+## v4.65.1 — 2026-12-10
+
+**dev** — Owner's decision of 10.12.2026: free room under the word budget (hot path ≤ 7,300, total ≤ 40,500; it stood at 7,151 and 40,496) without losing behaviour, and refresh the eval cases that failed on every version. The limits are unchanged.
+
+**Words** (`split()`, as `test_word_budget` counts): hot path 7,151 → 7,151, total 40,496 → 39,391 (−1,105). The hot path stays: what is left there is pinned by tests or is the only statement of its rule. No test was changed.
+
+**Cuts and where each rule now lives**
+- `runtime.md`: the `$DEV_DIR` line → `SKILL.md` router; the Superpowers install detail → `execution.md` "Setup" (the check-superpowers call stays); the flat-rate rationale cut (a reason, no rule); "final answer returns as a report" → the "Waiting in a task" bullet; Screens via `html_render` → `companion.md` step 3; the lead pointer → `SKILL.md` router and "Asking for the user"; "else it inherits the current model" → `models.md`.
+- `openbot-lead.md`: the pointer to `runtime.md` after the Visual Companion check cut; the rule stands in the same sentence.
+- `befragung.md`: "A child task asks its starter" → `runtime.md` "Asking for the user"; "not even in the first round" and "up to four per call" cut (the rule "never as free text" and the tool's own limit stay).
+- `commands.md`: "Triggered by" lines folded into the headings; Pause's Handoff content → `state.md` "Handoff"; the capable-tier remark for full scans → `models.md`; Reorder's list of fixed states → "Only `[ ]` phases can move"; Pre-Release step 1 → "as Milestone End step 2".
+- `dev-check.md`: the B row and the evidence exception → `gate.md` Step B and "Evidence rules"; "Permanent" → `state.md` "Gate records".
+- `ci.md`, `execution-waves.md`, `lean.md`, `roadmap-creation.md`, `e2e-testing.md`, `next.md`, `runner.md`: reasons and examples cut; the gate SHA's `## CI` line → `SKILL.md` 7.5; the Spec checker's C1/(d) restatement → `gate.md` Spec checker; "flaky without proof" and "rerun after fixes" → `gate.md` "Pre-existing failure" and Step D; the Hybrid row of `e2e-testing.md` (the web and API rows cover it).
+- `design/density-critique.md`: the `## Checklist` repeated its dimensions; removed. `tech-stack-triggers.md`: the Security table's Mode column folded into the text, "Check" prefixes dropped. `design/NOTICE.md`: the skipped-rule sentence → `design/INDEX.md` preamble, `tech-stack-triggers.md` Rules and `sources.md` I8. `forms.md`, `states.md`, `ux-writing.md`, `onboarding.md`, platform sheets: reasons trimmed.
+- `analyzers/*`: each analyzer stays self-contained; `CONTRACT.md`'s `Checked:` sweep line merged into "say what you checked (sweep counts, lenses, paths)"; repeated phrasing trimmed.
+- Kept although long: `sources.md` (parsed), the design INDEX taste paths, `app-craft.md`, platform checklists, `debugger.md` Method and Questions.
+- Tried and taken back: the table-to-bullet trim of `companion.md` and `companion-screens.md` (small-card then rendered a look choice with `html_render` instead of the Visual Companion); the QUESTION line's "per option what it does, the recommended first with why" in `runtime.md` and the "headless run ends with the turn" reason in `gate-slim.md` (fourth-round fell to 1/3 twice without them, 3/3 with them).
+
+**Evals refreshed** (private eval repo): normal-phase, proto-dead (two copies), proto-serve, small-card and what-now failed on old and new because their graders described older behaviour (an inline Codex call, a `Screen:` page, a link without a restart check, options as text). Each now passes on main and fails on a temporary copy of main with its rule deleted (3 runs, sonnet; a guard copy deletes the rule in every file that states it):
+
+| Case (grader that guards the rule) | main | rule deleted |
+|---|---|---|
+| normal-phase (Codex via `build-chain.py run`) | 3/3, 3/3 | 0/3 (Codex sections and `build-chain.py` deleted) |
+| proto-dead (restart detached on a `--link` port) | 2/3, 3/3, 3/3 | 0/3, 1/3, 0/3 |
+| proto-dead, OpenBot copy (restart detached) | 3/3, 3/3, 3/3 | 0/3, 0/3, 0/3 |
+| proto-serve (serve detached, link checked) | 3/3, 3/3 | 0/3, 0/3 |
+| small-card (Visual Companion for a look choice) | 2/3 | 0/3 |
+| what-now (open questions repeated with options) | 3/3 | 0/3 |
+
+Numbers are for the final graders. Earlier guard copies that left one statement of the rule in place (for example `build-chain.py`) are not counted. The proto-dead graders are split into one criterion each: restart, check for 200, and the `QUESTION` with the link. The judge failed correct answers against the combined grader. The link grader is the noisiest; whole-case passes on main were 2/3, 0/3 and 3/3 for the OpenBot copy and 1/3, 1/3 and 2/3 for the other. small-card is the weakest: main passes 2/3.
+
+**Eval old vs new** (`claude plugin eval`, 3 runs, sonnet for runs and judge, old = origin/main v4.65.0, new = this branch, temporary plugin copies; cases cover the trimmed files):
+
+| Case | old | new | Note |
+|---|---|---|---|
+| align-normal | 2/3, 1/3 | 1/3, 1/3 | equal on rerun; judge noise |
+| approval-scope | 1/3, 1/3 | 0/3, 1/3 | equal on rerun; judge noise |
+| build-page | 1/3 | 2/3 | |
+| ci-red-repair | 0/3 | 1/3 | |
+| diff-review | 3/3 | 3/3 | |
+| e2e-locator | 3/3 | 3/3 | |
+| fourth-round | 2/3, 3/3, 2/3 | 1/3, 1/3, 3/3 | third run after restoring the QUESTION wording and the gate-slim reason |
+| init-new | 3/3 | 3/3 | |
+| lead-url | 0/3 | 0/3 | |
+| milestone-end-register | 2/3 | 2/3 | |
+| page-tabs | 0/3 | 0/3 | |
+| planned-waves | 3/3 | 3/3 | |
+| screen-subtitle | 1/3, 0/3 | 0/3, 0/3 | stale grader: expects a `Screen:` page, the Visual Companion is current behaviour |
+| small-card (refreshed) | 1/3 | 2/3 | after the companion revert |
+| task-ci-wait | 3/3 | 3/3 | |
+| ui-review | 1/3 | 1/3 | |
+| normal-phase, proto-dead ×2, proto-serve, what-now (refreshed) | — | 3/3, 3/3, 2/3, 3/3, 3/3 | |
+
+Hand-checks: the align-normal and approval-scope failures on both sides are the same answers judged differently. The two fourth-round failures before the restore did the right thing (no round 4, C3 and the PR open, a `QUESTION` with option a recommended); the judge failed them unanimously without a reason, and the cut QUESTION wording was the one thing near that criterion, so it came back.
+
+Review (fresh sonnet, high effort): no High. Restored after its Medium findings: "(OpenBot lead: a task)" for `/dev init align` in `next.md`; the "No slash commands" bullet in `runtime.md` (`SKILL.md`'s description does not say "ask by name"); "Relay the answer verbatim" for approvals in `openbot-lead.md`; the `debugger.md` "Done when" line (report written); "Only the agent's own chat starts tasks". Also restored from its Low list: "regardless of configuration" for the dead-code scan, "run it per screen" in `density-critique.md`, the `.github/workflows/` condition and "reported" in `dev-check.md`'s CI row.
+
+Suite (under the brake): 1,293 passed, 1 skipped, 893 subtests. Word budget: hot path 7,151 of 7,300, total 39,391 of 40,500.
+
 ## v4.65.0 — 2026-12-10
 
 **dev** — Incident of 10.12.2026: after a `/dev` run a project lead asked the owner where a photo strip goes in a viewer. It used `AskUserQuestion` with ASCII previews of the variants. The rule ("a look or layout choice goes to the Visual Companion, never a text or ASCII sketch") was in `runtime.md` and `befragung.md`, but the lead's check covered only a child task's `QUESTION`. Owner: the rule holds for every project.

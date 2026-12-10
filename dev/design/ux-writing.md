@@ -43,8 +43,7 @@ messages, no jokes in error states.
 
 ## Error messages
 
-The single pattern for every error message in the product (`states.md` and
-`forms.md` refer here):
+The pattern for every error message:
 
 1. **What happened**, in plain words ("Your changes were not saved.").
 2. **Why**, if it helps and is known ("The connection was lost.").
@@ -69,9 +68,8 @@ Rules:
 
 ## Empty states and onboarding copy
 
-Structure and behaviour of empty states are defined in `states.md#empty`; the
-copy there follows the principles above: one sentence on what will appear,
-one action to start. Onboarding copy introduces one idea per screen, leads
+Empty states (structure: `states.md#empty`): one sentence on what will
+appear, one action to start. Onboarding copy introduces one idea per screen, leads
 with what the person can do, and always offers a way to skip.
 
 ## Numbers, dates, units

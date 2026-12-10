@@ -17,7 +17,6 @@ user flow the phase changed or added and the assertions that prove it works.
 | Native app (iOS/macOS) | XCUITest (UI tests in `xcodebuild test`) | XCTest/Swift Testing unit tests |
 | Native app (Windows/WinUI) | UI automation (WinAppDriver, FlaUI, Appium) | xUnit unit tests |
 | Library/package | the public API tested as a consumer would call it | — |
-| Hybrid (web app + API) | browser tests for UI parts, integration tests for API parts | — |
 
 A **substitute** for the preferred tool counts only if it runs the same flows with the same
 assertions against the same candidate. Record the substitute and the flows/assertions it covered. A unit
@@ -46,8 +45,6 @@ record in the phase file which flows are unverified and why.
 
 **Failures:**
 - Caused by the phase → fix, rerun.
-- Believed to be pre-existing → only with the proof from `gate.md` ("Pre-existing failure"), with the
-  tests of this phase's flows passing. Flaky without proof is not pre-existing.
-- After fixes: rerun the failing tests on the new candidate.
+- Believed to be pre-existing → only with the proof from `gate.md` ("Pre-existing failure").
 - A failed Playwright run (local or CI artifact) that left a trace `.zip` → `stack/INDEX.md`, row
   `playwright`, before guessing from the error text; the skill missing → say so and read the report instead.

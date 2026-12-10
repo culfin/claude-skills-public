@@ -2,12 +2,11 @@
 
 Workflow and gate are the same on every host; this file maps the skill's words to host tools.
 
-- **`$DEV_DIR`** is this skill's directory, never a fixed path.
 - **Tool names are capabilities.** `AskUserQuestion` = the host's structured question tool; if there
   is none, ask the same question in chat with the same options (recommended first) and **wait** for
   the answer — silence is not approval. `Agent` = a subagent; if the host cannot run them in
   parallel, run the analyzers one after another — the implementing agent's own analysis is
-  no substitute for an independent one. `Skill` = the host's skill loader.
+  no substitute for an independent one.
 - **Codex names**: `Agent` = `spawn_agent` (`fork_turns:
   "none"`) and `wait_agent` in 5–10-minute stretches, fix rounds with `followup_task`;
   `AskUserQuestion` = `request_user_input` where offered, else the chat question above; `Skill` = read
@@ -16,14 +15,11 @@ Workflow and gate are the same on every host; this file maps the skill's words t
 - **Codex review items on a Codex host** (`gate.md`, "Codex"): a fresh Claude subagent gives it
   (same prompt, input, Codex's rule; evidence `substitute: <reason>`, `@…`); none could run →
   `skipped: <reason>`. Exit 3 of `codex-review.sh` stays `skipped: codex failed — …`, never a substitute.
-- **Models:** a model per subagent only where the host supports it (`models.md`); else it inherits
-  the current model. `effort` likewise: only where the tool has it, else omitted. **Model hook** (`hooks/agent-model-check.py`, `SETUP.md`): denies a Claude Code
+- **Models:** a model per subagent only where the host supports it (`models.md`). `effort` likewise: only where the tool has it, else omitted. **Model hook** (`hooks/agent-model-check.py`, `SETUP.md`): denies a Claude Code
   `Agent` call without `model` (except `fork`), and opus/fable for a cheap or standard role named in `description`
   (`models.md`, the Shell runner too, even if it also says security or spec) or for `subagent_type: Explore`, and fable without its reason in `description` (`models.md`); denied → repeat with the tier's model (no reason: `opus`).
-- **Superpowers install:** the active install is authoritative — the one Claude Code records in
-  `~/.claude/plugins/installed_plugins.json` (`installPath`, `version`), else `DEV_SUPERPOWERS_ROOT`;
-  never "the newest directory in the cache". Before the first phase step, check it statically:
-  `python3 "$DEV_DIR/scripts/check-superpowers.py" --root <active root>`. `blocked` → name what is
+- **Superpowers install:** the active one (`execution.md`, "Setup"), never "the newest directory in the
+  cache"; check it statically with the `check-superpowers.py` call there before the first phase step. `blocked` → name what is
   missing; the steps that need it are blocked, not skipped. Its output names what it did not check — never "up to date". A newer install counts from the next phase boundary (O3); updates only on request.
 - **Stop hook** (`hooks/gate-check.py`): a reminder, not enforcement, only in Claude Code with the user's
   settings — not on Codex or in OpenBot (not registered there); `check-evidence.py` and the merge helper guard the gate.
@@ -31,7 +27,7 @@ Workflow and gate are the same on every host; this file maps the skill's words t
 
 ## Build chain: Codex, Kimi, Claude
 
-Sol (Codex) and OpenCode Go are flat-rate: unused quota is wasted. **Only the Implementer and the Fix agent** (attempt 1) of a non-sensitive task (not `@type:` `auth`, `security`, `migration`, `data`, SQL, server, deploy files, secrets) use it; reviews, gate verdicts, the Security review, Spec checks, debug, decisions and the Shell runner never do (Codex reviews: `gate.md`).
+**Only the Implementer and the Fix agent** (attempt 1) of a non-sensitive task (not `@type:` `auth`, `security`, `migration`, `data`, SQL, server, deploy files, secrets) use the chain; reviews, gate verdicts, the Security review, Spec checks, debug, decisions and the Shell runner never do (Codex reviews: `gate.md`).
 
 In the clean task worktree, in the background: `python3 "$DEV_DIR/scripts/build-chain.py" run --brief <file> --head <sha> --out <file>` (monorepo: `--roadmap <path>`). Codex builds while its Sol quota allows (`codex-quota.py`: last 48 h before the weekly reset builds and reviews under 95%, last 12 h 100%; earlier builds under 70%, reviews 85%); else, or failed, Kimi, sandboxed, if `opencode-task.py quota` prints `free` (`tight`, `exhausted`, `unknown`: no). `--owner-waits` for a task the owner waits for: Kimi is ~6× slower, so it is skipped. `--claude-limit` after an `Agent` call failed with the usage limit reached (a 429, overload or timeout is not one: retry as before): Kimi builds anyway; Kimi, then Hy4 (the script's default), only when Kimi reports its Go limit. A project's `defaults.builder: claude`: neither, but Kimi at a Claude limit.
 
@@ -40,7 +36,7 @@ The workers add "no extras beyond the request" and "state your assumptions", and
 ## OpenBot
 
 OpenBot mode: the host offers `openbot.start_task` (deferred tools count). A task is a parallel
-conversation of the same agent; its final answer returns to the agent's chat as a report; `openbot.message_task` continues it. Only the agent's own chat starts tasks — a task never does. Tasks
+conversation of the same agent; `openbot.message_task` continues it. Only the agent's own chat starts tasks. Tasks
 share the agent's working directory: one phase = one branch = one git worktree = `.dev/phase-<N>.md`.
 
 `<slug>` — one per phase, for task title and branch
@@ -69,10 +65,9 @@ its first 30 characters). `Phase 7: Export für Prüfberichte und Lieferscheine`
   run it unbraked; start it again later (`WAIT`). `heavy lock`/`heavy unlock` hold a slot across commands.
   `machine.py` commands: `port take`, `port free`, `port check`, `heavy run`, `heavy lock`, `heavy unlock`, `heavy status`, `status` — no others.
   Stop what a check started right after it, not at task end: its dev, test or preview server with `port free <port> --holder <branch> --stop`, its throwaway database or container with the project's documented stop (`docker compose down`, `docker rm -f <name>`); never one you did not start. Start servers on a `port take` port; `port check --holder <branch>` lists those still listening (exit 7). Exception: the server behind a `Prototype:`/`URL:` link (`port take <repo> --holder <branch> --link`, left alone by `port check`) stays up until the lead releases it.
-- **Screens:** `openbot.html_render` with the page's content; files with `openbot.attach_files_to_response` (`companion.md`).
+- **Screens:** `companion.md`; files with `openbot.attach_files_to_response`.
 
-**The agent's own chat** (the lead: starts, relays, merges, closes): `openbot-lead.md`. Outside OpenBot
-or in a task, `/dev parallel` says so and starts nothing; a child task never merges and claims no further
+Outside OpenBot or in a task, `/dev parallel` says so and starts nothing; a child task never merges and claims no further
 phase after its own.
 
 ### Asking for the user
@@ -108,6 +103,6 @@ as the task's final answer; the lead merges. A child task skips step 7.6 (Milest
 checks after each merge — unless its brief starts Milestone End, then it runs it.
 
 **At the context hint** (`SKILL.md`, never mid-gate): no "`/clear`,
-then `/dev next`" (nobody types in a task). Write `## Handoff` and commit the phase file as
+then `/dev next`". Write `## Handoff` and commit the phase file as
 `/dev pause` does (`commands.md`). Then finish with `DONE from <you>: context full on <branch>; PR
 <url|none>; open next <step>, CI <sha|none>`. The lead goes on in a new task (`openbot-lead.md`). Halts for the user stay as above.

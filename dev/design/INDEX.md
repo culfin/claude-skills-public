@@ -61,7 +61,7 @@ button is UI), or large; those go to the owner now in one question, recommendati
 | ui: web UI changed | `analyzers/design-detector.md` | run |
 | ui/pre-release: content that jumps as it loads (web) | `$DEV_DESIGN_DIR/emil/skills/fix-layout-shift/CATALOG.md` | subagent |
 
-"4a landing" (taste): the subagent reads `SKILL.md`. If `references/` sits beside it, it then reads, and nothing else under the skill folder (no `assets/`, no other reference):
+"4a landing" (taste): the subagent reads `SKILL.md`. If `references/` sits beside it, it then reads, and nothing else under the skill folder:
 `$DEV_DESIGN_DIR/taste/skills/taste-skill/references/motion.md` in full (motion comes from here),
 `$DEV_DESIGN_DIR/taste/skills/taste-skill/references/layout-v4.md` sections 1–5, `$DEV_DESIGN_DIR/taste/skills/taste-skill/references/copy.md` in full,
 `$DEV_DESIGN_DIR/taste/skills/taste-skill/references/system.md` "Type" and "Colour", `$DEV_DESIGN_DIR/taste/skills/taste-skill/references/sections.md` section 1 and the
@@ -75,4 +75,4 @@ moments), the subagent proposes from the library and says "proposed, not dealt".
 rules relevant to the page in ≤ 40 lines, its motion block included: hero entrance, each moment and its
 section, hover layer, what never moves on scroll.
 
-See `NOTICE.md` for attribution of the platform guideline files and `app-craft.md`.
+Attribution (platform files, `app-craft.md`): `NOTICE.md`.

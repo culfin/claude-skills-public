@@ -3,12 +3,10 @@
 **Question:** What in this code gets slower or more expensive as data, users or time grow — and what
 is already slow at today's size?
 
-Estimate with the real sizes when you can find them (row counts, typical list lengths, request rate,
-payload size). A quadratic loop over ten items is a note; over ten thousand it is critical.
-
-**Do the arithmetic before you judge.** For every query, loop or fan-out in scope, write down the
-work it does with the given sizes — rows touched, combinations, calls — as a number. "Fast today"
-without that number is not a conclusion. If you cannot measure, reason from the shape: the same
+**Do the arithmetic before you judge.** For every query, loop or fan-out in scope, write down as a
+number the work it does at the real sizes (row counts, list lengths, request rate, payload size):
+rows touched, combinations, calls. "Fast today" without that number is not a conclusion; a
+quadratic loop over ten items is a note, over ten thousand critical. If you cannot measure, reason from the shape: the same
 table joined *k* times on one key with *r* rows per key means up to *r*^*k* combinations per item
 (9 rows and 6 joins ≈ 530 000). Anything on a per-request path that reaches the hundred-thousands
 per item, or runs more than once per request, is **critical**, even when the data set looks small.
@@ -16,7 +14,7 @@ per item, or runs more than once per request, is **critical**, even when the dat
 ## Checks
 
 1. **Queries.** N+1 (a query per item in a loop); joins that multiply rows (several joins on the same
-   key-value/meta table, one per condition, grow as rows-per-item to the power of joins); `OR`
+   key-value/meta table, one per condition: *r*^*k*, above); `OR`
    across different joined columns that defeats indexes; `SELECT *` into memory; missing index for a
    new `WHERE`/`ORDER BY`/join column; `LIKE '%…'`; functions on indexed columns; unbounded result
    sets without `LIMIT`. Look at what an ORM or query builder **generates**, not only at the call.
@@ -26,7 +24,7 @@ per item, or runs more than once per request, is **critical**, even when the dat
    on lists inside loops (use a set or map); sorting inside a loop; string building by repeated
    concatenation in hot paths.
 4. **I/O on the hot path.** Synchronous file, network or subprocess calls per request; missing
-   timeouts on outbound calls (one slow dependency stalls every worker); sequential awaits that
+   timeouts on outbound calls; sequential awaits that
    could run in parallel.
 5. **Memory and resources.** Loading whole files or tables to use a part; listeners, timers,
    subscriptions, connections or file handles not released; caches without a bound; per-process
@@ -52,7 +50,7 @@ Probe for these and judge every hit:
 
 - **WordPress:** `meta_query` builds one join per clause on `postmeta`, and for ordinary clauses the
   `meta_key` condition sits in `WHERE`, not in the join's `ON` — so each join first matches **all**
-  meta rows of the post and the joins multiply (rows-per-post ^ joins). Several
+  meta rows of the post and the joins multiply. Several
   clauses in `OR` can explode — check the generated SQL (`$query->request`) and consider one query with
   `COALESCE`/`CASE` over two joins; `get_posts` inside template loops; autoloaded options size.
 - **React / Next.js:** server components fetching the same data twice; missing `key`; effects that

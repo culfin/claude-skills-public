@@ -10,7 +10,7 @@ little in the way as possible — not to teach the product. Empty states themsel
   first report generated).
 - Design the first run as the shortest path to that moment. Anything not
   needed for it is deferred.
-- Write the moment down in the phase plan so it can be measured later.
+- Write the moment down in the phase plan.
 
 ## Order of priorities
 
@@ -52,8 +52,8 @@ before the person has any context for them.
 
 ## Returning users
 
-- Onboarding is not a one-time event: people who skipped it, or come back after
-  a long break, need a light way back in (a "getting started" entry point, a
+- People who skipped onboarding or come back after a long break need a light
+  way back in (a "getting started" entry point, a
   "what's new" note only for changes that affect them).
 - Hints that were dismissed stay dismissed.
 

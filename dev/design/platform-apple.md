@@ -29,7 +29,7 @@ applies everywhere (iPhone is the baseline); device sections add differences.
 - Every gesture has a visible alternative (button or menu item); system
   gestures are never overridden.
 - Touch targets 44×44 pt per Apple's guidance; treat smaller as a hint and
-  anything below 24×24 pt as a finding (consistent with the web rule).
+  anything below 24×24 pt as a finding.
 
 ## Shared: components and patterns
 
@@ -90,8 +90,8 @@ applies everywhere (iPhone is the baseline); device sections add differences.
 
 ## Vision
 
-- Interactive targets at least 60 pt because gaze is imprecise; hover
-  feedback on gaze for every interactive element.
+- Interactive targets at least 60 pt; hover feedback on gaze for every
+  interactive element.
 - Primary content ahead at eye level, about 1 to 2 m away, nothing closer than
   about 0.5 m and nothing behind the user; anchored to the room, not the head.
 - Glass material for windows; navigation as a leading ornament, actions as a

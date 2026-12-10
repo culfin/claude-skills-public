@@ -1,7 +1,5 @@
 # Roadmap Creation — Detail
 
-**Triggered by:** `/dev init`
-
 If ROADMAP.md exists: `/dev init align` runs "Align" (below) without asking; `/dev init` asks — Align
 (Recommended), Overwrite, Cancel.
 
@@ -27,11 +25,10 @@ pre-/post-phase per type. `/dev` installs no new skills.
 
 Not configured here: the gate's checks (`gate.md`) and the mandatory milestone-end and pre-release analyses (`commands.md`). List only optional skills:
 
-- Post-phase UI (web): `playwright-cli` (interactive browser testing beyond E2E)
+- Post-phase UI (web): `playwright-cli`
 - Post-phase UI (native): `writing-clearly-and-concisely`
 
-**Frontmatter — the standard for every project** (Codex builds normal phases and gives a second
-opinion, full gate; `defaults.gate: slim` only on the user's request, `gate-slim.md`):
+**Frontmatter — the standard for every project** (`defaults.gate: slim` only on the user's request, `gate-slim.md`):
 
 ```yaml
 ---
@@ -73,7 +70,7 @@ Brings an existing project to the standard above, as its own branch and PR; no p
    phase's state; a line it would lose → exit 2, nothing written.
 2. **Guards first:** the dry run's `guards:` names the repo's tests that read ROADMAP.md or the archive.
    Read them before the real run; what they require goes into the frontmatter, never into a hand fix
-   after the tool (the next align or milestone end would undo it):
+   after the tool:
    ```yaml
    defaults:
      archive:
@@ -83,7 +80,7 @@ Brings an existing project to the standard above, as its own branch and PR; no p
    After the run, run those tests (the project's test command); red → restore ROADMAP.md, STATE.md and the
    archive (`git checkout`, new files deleted), adjust `defaults.archive`, rerun. Commit only green.
 3. Exit 2 → merge the named blocks by hand, dropping no setting, and rerun. `left:` → move the
-   finished prose it names (old decisions, reports, history) by hand, verbatim, to
+   finished prose it names by hand, verbatim, to
    `docs/roadmap-archive/<slug>.md`, a pointer line in its place; open phases stay as they are.
    `left: STATE.md` → `state-old-format.md`, "Migration", as its own commit.
 4. `state-check.py check` shows no `frontmatter:` and, unless only open phases are left, no `size:`

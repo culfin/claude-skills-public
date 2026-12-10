@@ -3,14 +3,13 @@
 **Question:** What can someone who should not be able to do something do with this code — and what
 can an honest user leak by accident?
 
-Start from the entry points in scope (HTTP routes and handlers, form and API actions, CLI arguments,
-webhooks, file uploads, queue consumers, IPC commands) and follow each input to where it is used.
+Start from the entry points in scope (routes, form and API actions, CLI arguments, webhooks,
+uploads, queue consumers, IPC commands) and follow each input to where it is used.
 
 ## Checks
 
 1. **Authorization per action, not per page.** Every state-changing action checks that *this*
-   caller may do *this* to *this* object — ownership, role and the object's current state. A page
-   that only shows safe items does not protect the handler behind it.
+   caller may do *this* to *this* object — ownership, role and the object's current state.
    CSRF tokens and nonces prove intent, not permission.
 2. **Authentication and sessions.** Tokens and magic links: entropy, expiry, single use or scoped
    use, stored hashed, compared in constant time, bound to an account whose rights are re-checked

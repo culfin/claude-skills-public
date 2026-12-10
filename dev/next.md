@@ -2,7 +2,7 @@
 
 ## Pick a phase
 
-**Triggered by:** `/dev next <N>` (also the brief of a child task). `/dev next <N> on <branch>` (a
+`/dev next <N>` (also a child task's brief). `/dev next <N> on <branch>` (a
 child that continues a phase): first `git fetch -q && git switch <branch>`; the claim is then this
 branch's. Session Start runs as usual; step 6 takes Phase N, not the first open one:
 
@@ -32,5 +32,3 @@ Each finding of `state-check.py check` (Session Start, step 1):
   commit, run it. A feature first only with the owner's verbatim approval, recorded under that feature phase:
   `  - Decisions: feature first: "<owner's words>" <YYYY-MM-DD>` (a card: `feature first: card "<title>" <date>`).
 - `orphan handoff:`, `long handoff:` (old format) → `state-old-format.md`.
-
----

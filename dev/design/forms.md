@@ -13,11 +13,11 @@ wording of error messages lives in `ux-writing.md#error-messages`.
 
 ## Layout
 
-- One column. Side-by-side fields make the order ambiguous; only tightly
-  coupled short pairs (city and postcode) may share a row where there is room.
+- One column; only tightly coupled short pairs (city and postcode) may share
+  a row where there is room.
 - Field width hints at the expected answer: a postcode field is short, a
   description field is wide.
-- Labels sit above their field. Above-field labels survive long translations.
+- Labels sit above their field (survives long translations).
 - Related controls are grouped with a
   visible boundary or heading (on the web: `fieldset` plus `legend`).
 
@@ -26,13 +26,11 @@ wording of error messages lives in `ux-writing.md#error-messages`.
 - Every field has a visible label that stays visible while typing. A
   placeholder is never the label; at most it shows an example value.
 - Labels are short, sentence case, no trailing colon clutter, no all caps.
-- Format and constraint hints sit between label and field, right where they
-  are needed.
+- Format and constraint hints sit between label and field.
 - When most fields are required, mark the optional ones ("optional") instead of
   starring the required ones. Whatever the marker, it is also exposed
   programmatically (`required`, `aria-required`).
-- Limits are visible from the start ("120 characters max" plus a counter), not
-  revealed only when someone hits them.
+- Limits are visible from the start ("120 characters max" plus a counter).
 
 ## Pick the right control
 
@@ -49,13 +47,13 @@ wording of error messages lives in `ux-writing.md#error-messages`.
 | Password | password input with a show/hide toggle, paste allowed |
 
 On the web, choose `type` and `inputmode` for the right mobile keyboard and set
-`autocomplete` for personal data so browsers and password managers can fill it.
+`autocomplete` for personal data.
 
 ## Validation
 
 - Check a field when the person leaves it (blur), not on every keystroke.
-  Exception: live feedback that helps while typing, such as password rules
-  being ticked off or a username availability check.
+  Exception: live feedback that helps while typing (password rules, username
+  availability).
 - Once a field shows an error, re-check it while typing so it clears when fixed.
 - Place the error directly under the field it belongs to, connected
   programmatically (`aria-describedby`, `aria-invalid`).
@@ -65,15 +63,13 @@ On the web, choose `type` and `inputmode` for the right mobile keyboard and set
   several fields fail, show a summary at the top that receives focus; each
   entry jumps to its field.
 - Never clear what the person typed after an error, including on server
-  failures and timeouts. Passwords are the only acceptable exception.
+  failures and timeouts; passwords excepted.
 - Success marks only where correctness is not obvious (availability, strength).
 
 ## Do not disable the submit button
 
-Keep the primary button enabled and validate when it is pressed. A disabled
-button cannot say why it is disabled, is often skipped by screen readers and
-low in contrast. On
-press, show all errors and move focus to the first invalid field or summary.
+Keep the primary button enabled (a disabled one cannot say why) and validate
+on press: show all errors and move focus to the first invalid field or summary.
 Prevent double submission with a busy state on the button (label plus
 spinner), not by silently greying it out. If disabling is unavoidable, put a
 visible explanation next to the button.

@@ -41,38 +41,37 @@ dependencies not installed) → fall back to an installed `next-best-practices` 
 - If phase `@type:` is `landing` → hero first, unless the owner accepted the page's hero in a 4a prototype: the main session makes navigation and hero the first UI task (a task that builds the whole page is split), shows the built hero (`companion.md`, "Show screen") and dispatches the rest after the owner's yes (`ux-ui-design` `visual-identity.md` §2). The implementer builds only its task. No owner → build on, note the hero as an assumption in STATE.md
 - Svelte tasks and `svelte` in `$TECH_STACKS` → the implementer uses `svelte:svelte-code-writer` for that task
 
-**During the Quality Gate — review wave (Step A, `5c`):** the triggers below; the Security matrix's
-ops and dependency row reads the tier script's reasons, not a path list here.
+**During the Quality Gate — review wave (Step A, `5c`):** the triggers below.
 
-**Tech-Stack Review** — triggered by the files the phase changed:
+**Tech-Stack Review:**
 
-| Changed files | Condition | Skill | Mode |
+| Changed files | Condition | Skill | Checks |
 |-------------------|-----------|-------|-------|
-| `app/**`, `src/app/**`, `pages/**`, `src/pages/**`, `next.config.*` | `nextjs` in `$TECH_STACKS` | Next.js docs (see "Next.js" above) | Check changed files against Next.js patterns (RSC boundaries, metadata, route handlers) |
-| `src/components/**` with shadcn imports | `shadcn` in `$TECH_STACKS` | `shadcn` | Check usage, missing variants, accessibility |
-| Web UI files (`*.tsx`, `*.jsx`, `*.svelte`, `*.vue`, `*.astro`, `*.html`, `*.css`, `*.scss`, `*.less`), SwiftUI/UIKit views, `*.xaml`, Android layouts and Compose screens | UI files changed, either tier | Accessibility review (`analyzers/accessibility.md`) | Accessibility scan: missing ARIA labels, contrast, keyboard navigation, screen-reader support, target size |
-| `src/db/migrations/**`, SQL files, schema changes | `postgres` in `$TECH_STACKS` | `pg:design-postgres-tables` | Check indexing, constraints, type choices |
-| `**/*.swift` | `ios` in `$TECH_STACKS` | `swiftui-pro` | Check modern APIs, performance patterns |
-| `**/*.swift` using `async`/`await`, `actor`, `Task`, `Sendable` | `ios` in `$TECH_STACKS` | `swift-concurrency-pro` | Check isolation, data races, structured concurrency |
-| Swift test files (`*Tests.swift`, test targets) | `ios` in `$TECH_STACKS` | `swift-testing-pro` | Check Swift Testing usage, assertions, parameterised tests |
-| `**/*.cs`, `**/*.xaml` | `winui` in `$TECH_STACKS` | `winui-pro` | Check MVVM, threading, WinUI patterns |
-| `**/*.rs` | `rust` in `$TECH_STACKS` | `rust-best-practices` | Check ownership/borrowing, error handling (thiserror/anyhow), idiomatic APIs, Clippy findings |
-| Rust tests (`tests/**/*.rs`, files with `#[cfg(test)]`) | `rust` in `$TECH_STACKS` | `rust-testing` | Check test structure, async tests, coverage of the change |
-| `src-tauri/**` (Tauri commands/IPC) | `tauri` in `$TECH_STACKS` | `tauri-v2` | Check command signatures, IPC boundaries, capabilities/permissions |
+| `app/**`, `src/app/**`, `pages/**`, `src/pages/**`, `next.config.*` | `nextjs` in `$TECH_STACKS` | Next.js docs (see "Next.js" above) | Next.js patterns (RSC boundaries, metadata, route handlers) |
+| `src/components/**` with shadcn imports | `shadcn` in `$TECH_STACKS` | `shadcn` | Usage, missing variants, accessibility |
+| Web UI files (`*.tsx`, `*.jsx`, `*.svelte`, `*.vue`, `*.astro`, `*.html`, `*.css`, `*.scss`, `*.less`), SwiftUI/UIKit views, `*.xaml`, Android layouts and Compose screens | UI files changed, either tier | Accessibility review (`analyzers/accessibility.md`) | Missing ARIA labels, contrast, keyboard navigation, screen-reader support, target size |
+| `src/db/migrations/**`, SQL files, schema changes | `postgres` in `$TECH_STACKS` | `pg:design-postgres-tables` | Indexing, constraints, type choices |
+| `**/*.swift` | `ios` in `$TECH_STACKS` | `swiftui-pro` | Modern APIs, performance patterns |
+| `**/*.swift` using `async`/`await`, `actor`, `Task`, `Sendable` | `ios` in `$TECH_STACKS` | `swift-concurrency-pro` | Isolation, data races, structured concurrency |
+| Swift test files (`*Tests.swift`, test targets) | `ios` in `$TECH_STACKS` | `swift-testing-pro` | Swift Testing usage, assertions, parameterised tests |
+| `**/*.cs`, `**/*.xaml` | `winui` in `$TECH_STACKS` | `winui-pro` | MVVM, threading, WinUI patterns |
+| `**/*.rs` | `rust` in `$TECH_STACKS` | `rust-best-practices` | Ownership/borrowing, error handling (thiserror/anyhow), idiomatic APIs, Clippy findings |
+| Rust tests (`tests/**/*.rs`, files with `#[cfg(test)]`) | `rust` in `$TECH_STACKS` | `rust-testing` | Test structure, async tests, coverage of the change |
+| `src-tauri/**` (Tauri commands/IPC) | `tauri` in `$TECH_STACKS` | `tauri-v2` | Command signatures, IPC boundaries, capabilities/permissions |
 | Files matching a `stack/INDEX.md` row marked `5c` | that row's stack id in `$TECH_STACKS` | the row's file (checkout under `$DEV_STACK_DIR` or bundled docs) | Check the changed files against it; differences from project conventions are notices at most |
-| `**/*.svelte`, `src/lib/**` | `svelte` in `$TECH_STACKS` | `svelte:svelte-core-bestpractices` | Check runes state ($state/$derived/$effect), reactivity, event handling, Bits UI integration; if needed, Svelte MCP `svelte-autofixer` |
+| `**/*.svelte`, `src/lib/**` | `svelte` in `$TECH_STACKS` | `svelte:svelte-core-bestpractices` | Runes state ($state/$derived/$effect), reactivity, event handling, Bits UI integration; if needed, Svelte MCP `svelte-autofixer` |
 
-**Security Review** — triggered when changed files touch security-sensitive areas (phase types add more: `gate.md`, "Gate additions by type"):
+**Security Review** (phase scope; phase types add more: `gate.md`, "Gate additions by type"):
 
-| Changed files | Trigger condition | Mode |
-|-------------------|------------------|-------|
-| `**/auth*`, `**/login*`, `**/session*`, `**/middleware*` | Auth code changed | Security review (phase scope) |
-| `src/app/api/**`, `src/actions/**`, `**/route.ts` | API endpoints changed | Security review (phase scope) |
-| `src/db/migrations/**`, SQL, ORM schema | DB schema changed | Security review (phase scope) |
-| `**/signup*`, `**/register*`, `**/reset*`, `**/otp*`, `**/upload*`, `**/polic*` | Expensive endpoint or access policy changed | Security review (phase scope) |
-| Any — `gate-tier.py` names `ops files` or `dependency manifest` | CI, deploy, infra or dependencies changed | Security review (phase scope) |
+| Changed files | Trigger condition |
+|-------------------|------------------|
+| `**/auth*`, `**/login*`, `**/session*`, `**/middleware*` | Auth code changed |
+| `src/app/api/**`, `src/actions/**`, `**/route.ts` | API endpoints changed |
+| `src/db/migrations/**`, SQL, ORM schema | DB schema changed |
+| `**/signup*`, `**/register*`, `**/reset*`, `**/otp*`, `**/upload*`, `**/polic*` | Expensive endpoint or access policy changed |
+| Any — `gate-tier.py` names `ops files` or `dependency manifest` | CI, deploy, infra or dependencies changed |
 
-**Performance review — only on cause.** It runs only when the changed files contain at least one of:
+**Performance review — only on cause:** when the changed files contain at least one of:
 - new or changed DB queries (ORM calls, SQL, query builders);
 - loops over collections that come from I/O (database, network, files);
 - list rendering of unbounded data (no pagination, no virtualization);

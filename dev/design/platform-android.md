@@ -80,8 +80,8 @@ most often, for Jetpack Compose and View-based apps.
 - Group related elements into one TalkBack unit; expose swipe and long-press
   actions as custom accessibility actions.
 - Touch targets 48×48 dp per Material; treat smaller as a hint and anything
-  below 24×24 dp as a finding (consistent with the web rule). Enlarge with
-  padding rather than shrinking spacing.
+  below 24×24 dp as a finding. Enlarge with padding rather than shrinking
+  spacing.
 - Text contrast at least 4.5:1, large text (18 sp, or 14 sp bold) at least
   3:1; no meaning by colour alone.
 - Focus order follows reading order; after navigation or closing a dialog,

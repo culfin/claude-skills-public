@@ -1,6 +1,6 @@
 # Lean flow
 
-Read only with `defaults.flow: lean` in the ROADMAP.md frontmatter (the standard, `roadmap-creation.md`).
+Read only with `defaults.flow: lean` in the ROADMAP.md frontmatter.
 
 `defaults.builder: codex|claude` builds a normal phase in 4c (missing → `codex`, any other value → `claude`). Each phase's `@type:` and 4a decide first; sensitive wins over UI:
 
@@ -20,7 +20,7 @@ phases of at most ~500 lines, each mergeable alone:
   "models", then "API", then "UI".
 - **Tests pass and `<main>` works after each one.** Order them so each builds only on the ones before.
 - Name each `Phase N.<k> — <capability>` under the original number, with its own `@type:`.
-- Only `[ ]` phases are cut; `[~]`, `[!]`, `[x]` and `[—]` stay as they are.
+- Only `[ ]` phases are cut.
 
 One `AskUserQuestion`: the cut (Recommended), with the phase list and sizes, or keep
 it as one phase. The user's choice stands; record it on the phase's `  - Decisions:` line.
@@ -40,12 +40,11 @@ first phase; the others get `  - Decisions: see Phase N.1`. Example:
 
 - One observable outcome per criterion, with its input; no test code or implementation detail.
 - A criterion an edge case or error path needs gets its own line (empty file, duplicate, no access).
-- `Criteria:` moves with its phase (`/dev reorder`) and is only written under `[ ]` phases.
+- `Criteria:` moves with its phase and is only written under `[ ]` phases.
 
 In 4a the criteria become the phase file's `Acceptance criteria:` as checkbox lines, closed by
 `Criteria complete.`; the phase counts as small unless 4a classifies it architectural. The gate's
-Spec checker numbers them C1, C2, … and reports every criterion without a covering test as (d), as
-for any phase (`gate.md`). The builder writes a test per criterion first, named after it.
+Spec checker reads them as for any phase (`gate.md`). The builder writes a test per criterion first, named after it.
 
 ## One phase, one worker
 
@@ -72,12 +71,12 @@ When Codex builds (table above), it, else Kimi (`runtime.md`), replaces the Clau
    items or red tests → the Claude implementer finishes them in the same worktree. Inspect
    `hooks-changed:` before committing; commit the phase's paths explicitly. Add `Builder: codex` under `Phase base:` in the phase file only if
    Codex's diff is the bulk of the phase; the Claude implementer wrote a task or more than a few
-   lines → no line, so `codex diff` still runs. Then the gate.
+   lines → no line. Then the gate.
 4. **Exit 3** (`route: claude (<reasons>)`) → the usual 4c with the Claude implementer on the same worktree.
    The scripts have reset it to `--head` and undone any Codex commit. With `--keep-partial` Codex's
    partial changes stay uncommitted: then hand the implementer the `--out` file, which lists them.
    No `Builder:` line. `partial: not touched` (changed `.git` or git config, `codex left processes
-   running`, or a failed analysis, e.g. an unreadable directory): nobody builds in that worktree until you have inspected it and those processes are
+   running`, or a failed analysis): nobody builds in that worktree until you have inspected it and those processes are
    gone (`ps`, `lsof +D <worktree>`).
 5. **Exit 2**, or a reason naming a dirty worktree, wrong `--head` or `--roadmap`: fix the call.
 
