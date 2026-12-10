@@ -116,6 +116,10 @@ class DetectionTests(unittest.TestCase):
         self.assertEqual(detected(f.root), {"stacks": ["web"], "groups": ["web"]})
         g = Fixture(self).write("public/index.php", "<?php echo json_encode(['ok' => true]);")
         self.assertEqual(detected(g.root), {"stacks": [], "groups": []})
+        h = Fixture(self).write("index.php", "<html>")                    # root counts too
+        self.assertEqual(detected(h.root), {"stacks": ["web"], "groups": ["web"]})
+        k = Fixture(self).write("site/public/index.php", "<html>")        # two folders down does not
+        self.assertEqual(detected(k.root), {"stacks": [], "groups": []})
 
     def test_wordpress_plugin_header(self):
         f = Fixture(self).write("my-plugin.php", "<?php\n/*\n * Plugin Name: Demo\n */\n")
