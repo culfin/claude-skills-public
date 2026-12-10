@@ -2,6 +2,17 @@
 
 Why things changed, not just what. Rules in the skills stay free of history; it lives here.
 
+## v4.69.3 — 2026-12-10
+
+**dev** — `python3 -m unittest discover -s dev/tests -p "test_*.py"` had 8 failures on main with a python that has no pytest: `test_stack_index` and `test_merge_when_green` failed to load (`import pytest`), the `base-run.py` tests ran pytest with that python, and the modules written as plain `def test_…` functions (`test_machine`, `test_design_index`, `test_lead_register`, `test_morning_report`) never ran under unittest at all.
+
+**Now**
+- `dev/tests/pytest_support.py`: `pytest_python()` returns this python if it has pytest, else one from a throwaway `uv` venv (removed at exit); if neither works the test fails, never skips. A stand-in `pytest` lets unittest import the pytest-style modules.
+- `dev/tests/test_pytest_modules.py`: under unittest, each pytest-style module runs as one test through `<python with pytest> -m pytest <module>`, failing with pytest's output; under pytest it collects nothing, so nothing runs twice.
+- `test_base_run`, `test_merge_when_green`, `test_stack_index` use it; README describes both commands.
+
+Tests: `unittest discover`: 914 OK (1 skipped, the opt-in real-Codex smoke test); `pytest dev/tests`: 1208 passed, 1 skipped.
+
 ## v4.69.0 — 2026-12-10
 
 **dev** — Owner's request of 10.12.2026: close the known limits of the Codex sandbox from v4.67.0 (heavy runs invisible to other sessions, whole collector bin folders readable, `.pnpm` workspace links into the main checkout, `lsof` unchecked) and tidy the load brake.
