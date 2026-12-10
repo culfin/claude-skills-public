@@ -9,6 +9,9 @@ import textwrap
 import unittest
 from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from pytest_support import pytest_python  # noqa: E402
+
 SCRIPT = Path(__file__).resolve().parents[1] / "scripts" / "base-run.py"
 
 
@@ -134,7 +137,7 @@ class BaseRunTests(unittest.TestCase):
     def test_pytest_red_and_green_on_base(self):
         base = self.python_phase()
         status = git(self.root, "status", "--porcelain")
-        code, out, err = self.run_script(base, env={"BASE_RUN_PYTHON": sys.executable})
+        code, out, err = self.run_script(base, env={"BASE_RUN_PYTHON": pytest_python()})
         self.assertEqual(code, 1, (out, err))
         self.assertEqual(out[0], "base-run: 3 new, 2 red (1 assertion, 1 missing, 0 error), 1 green-on-base "
                                  "[tests/test_weak.py::test_add_still_adds]", out)
@@ -150,7 +153,7 @@ class BaseRunTests(unittest.TestCase):
     def test_no_green_on_base_exits_zero(self):
         base = self.python_phase()
         (self.root / "tests" / "test_weak.py").unlink()
-        code, out, _ = self.run_script(base, env={"BASE_RUN_PYTHON": sys.executable})
+        code, out, _ = self.run_script(base, env={"BASE_RUN_PYTHON": pytest_python()})
         self.assertEqual(code, 0, out)
         self.assertEqual(out[0], "base-run: 2 new, 2 red (1 assertion, 1 missing, 0 error), 0 green-on-base")
 
@@ -220,7 +223,7 @@ class BaseRunTests(unittest.TestCase):
         base = self.python_phase()
         git(self.root, "mv", "tests/test_old.py", "tests/test_renamed.py")
         (self.root / "tests" / "test_weak.py").unlink()
-        code, out, _ = self.run_script(base, env={"BASE_RUN_PYTHON": sys.executable})
+        code, out, _ = self.run_script(base, env={"BASE_RUN_PYTHON": pytest_python()})
         self.assertEqual(out[0], "base-run: 2 new, 2 red (1 assertion, 1 missing, 0 error), 0 green-on-base", out)
 
     def test_helpers_are_copied_not_run(self):
@@ -230,7 +233,7 @@ class BaseRunTests(unittest.TestCase):
         self.put("tests/conftest.py", "import pytest\n")
         self.put("tests/helpers.py", "def two():\n    return 2\n")
         self.put("tests/test_two.py", "from helpers import two\n\ndef test_two():\n    assert two() == 3\n")
-        code, out, _ = self.run_script(base, env={"BASE_RUN_PYTHON": sys.executable,
+        code, out, _ = self.run_script(base, env={"BASE_RUN_PYTHON": pytest_python(),
                                                   "PYTHONPATH": str(self.root / "tests")})
         self.assertEqual(out[0], "base-run: 1 new, 1 red (1 assertion, 0 missing, 0 error), 0 green-on-base", out)
 
@@ -240,7 +243,7 @@ class BaseRunTests(unittest.TestCase):
         base = self.commit()
         self.put("tests/test_c.py", "class TestA:\n    def test_x(self):\n        assert True\n\n"
                                    "class TestB:\n    def test_x(self):\n        assert True\n")
-        code, out, _ = self.run_script(base, env={"BASE_RUN_PYTHON": sys.executable})
+        code, out, _ = self.run_script(base, env={"BASE_RUN_PYTHON": pytest_python()})
         self.assertEqual(out[0], "base-run: 1 new, 0 red (0 assertion, 0 missing, 0 error), 1 green-on-base "
                                  "[tests/test_c.py::TestB::test_x]", out)
 
@@ -556,7 +559,7 @@ class BaseRunTests(unittest.TestCase):
         os.rename(self.root / "tests" / "test_old.py", self.root / "tests" / "test_moved.py")
         (self.root / "tests" / "test_weak.py").unlink()
         status = git(self.root, "status", "--porcelain")
-        code, out, _ = self.run_script(base, env={"BASE_RUN_PYTHON": sys.executable})
+        code, out, _ = self.run_script(base, env={"BASE_RUN_PYTHON": pytest_python()})
         self.assertEqual(out[0], "base-run: 2 new, 2 red (1 assertion, 1 missing, 0 error), 0 green-on-base", out)
         self.assertEqual(git(self.root, "status", "--porcelain"), status)  # the real index is untouched
 

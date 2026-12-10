@@ -1,5 +1,4 @@
 import json
-import pytest
 import re
 import os
 import subprocess
@@ -8,6 +7,7 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
+from pytest_support import pytest  # noqa: E402  (a stand-in under unittest, which never runs this module's functions)
 os.environ["DEV_GH_BIN"] = str(HERE / "fake_gh.py")  # never the installed gh
 CI_CONFIG = {"queueVar": "CI_QUEUE", "runnerPrefix": "pool-runner-", "instancesVar": "CI_POOL_SIZE"}
 SCRIPT = HERE.parent / "scripts" / "merge-when-green.py"

@@ -252,9 +252,11 @@ uv run --no-project --with pytest python -m pytest -q -p no:cacheprovider dev/ho
 dev/tests/check-setup.sh                                     # your Claude Code installation
 ```
 
-The suite needs pytest (`dev/tests/test_stack_index.py` imports it); `uv run --with pytest` brings it without an
-install, or use `python3 -m pytest …` where pytest is installed. `python3 -m unittest discover` runs the other files
-but fails to load that one. A full run takes about 15 minutes, longer on a busy machine.
+The suite needs pytest; `uv run --with pytest` brings it without an install, or use `python3 -m pytest …` where
+pytest is installed. `python3 -m unittest discover -s dev/tests -p "test_*.py"` also runs everything in `dev/tests`
+without pytest in that python: the pytest-style modules run through `dev/tests/test_pytest_modules.py`, and the
+tests that need pytest use a temporary `uv` venv (`dev/tests/pytest_support.py`). A full run takes about 15 minutes,
+longer on a busy machine.
 
 With a model — each run starts sessions with the `claude` CLI and uses your plan or API credit:
 

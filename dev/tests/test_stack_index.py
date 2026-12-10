@@ -1,5 +1,7 @@
-import importlib.util, os, re, pathlib
-import pytest
+import importlib.util, os, re, pathlib, sys
+
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
+from pytest_support import pytest  # noqa: E402  (a stand-in under unittest, which never runs this module's functions)
 
 DEV = pathlib.Path(__file__).resolve().parents[1]
 STACK = DEV / "stack"
