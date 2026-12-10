@@ -516,6 +516,8 @@ def acquire(project, holder, wait_min, pid=None):
                     mine["lock"] = True
                 if pid is not None and pid not in mine.setdefault("pids", []):
                     mine["pids"].append(pid)
+                if brk is not None:
+                    drop_want(st, waiter)          # joined while it waited: no longer waiting
                 return 0, None
             if brk is not None:
                 tok = want_token()
@@ -574,7 +576,7 @@ def release(project, holder, pid):
         e["pids"] = [p for p in e.get("pids", []) if p != pid]
         if not e["pids"] and not e.get("lock"):
             st["heavy"].pop(project, None)
-            drop_want(st)
+        drop_want(st, pid)
 
 
 def heavy_run(a) -> int:
@@ -656,7 +658,8 @@ def heavy_broker(a) -> int:
     (a run of the broker's own pid, so it goes with the broker; renewed each minute, taken again if lost) and
     answer `granted` with that token, else `wait` with the reason. The want file is Codex's: read in the dir
     opened at the start (a link put there later is never followed), only a plain file of one link, at most
-    65 bytes, only a 32-hex token counts. A failing pass withdraws the grant and the broker goes on."""
+    65 bytes, only a 32-hex token counts. A failing pass withdraws the grant and the broker goes on; a slot it
+    may still hold is freed once the request is gone."""
     poll = float(os.environ.get("DEV_BROKER_POLL") or 1)
     renew = float(os.environ.get("DEV_BROKER_RENEW") or 60)
     reply, want = Path(a.reply), Path(a.want)
@@ -669,7 +672,8 @@ def heavy_broker(a) -> int:
     for sig in (signal.SIGTERM, signal.SIGHUP, signal.SIGINT):
         signal.signal(sig, lambda signum, _f: stop.append(signum))
     me = os.getpid()
-    have, granted, renewed, said, failed = False, None, 0.0, None, None
+    # have: the grant is vouched for; held: an entry of this broker may be in the shared state
+    have, held, granted, renewed, said, failed = False, False, None, 0.0, None, None
 
     def parent_alive():
         try:
@@ -706,17 +710,18 @@ def heavy_broker(a) -> int:
                         withdraw()
                         rc, why = acquire(a.project, a.holder, 0, me)
                         if rc == 0:
-                            have, renewed = True, time.time()
+                            have, held, renewed = True, True, time.time()
                         elif why != said:
                             put(reply / "wait", why + "\n")
                             said = why
                     if have and granted != tok:
                         put(reply / "granted", tok + "\n")
                         granted = tok
-                elif have:
+                elif held:
                     withdraw()
-                    unlock(a.project, a.holder)
                     have = False
+                    unlock(a.project, a.holder)
+                    held = False
                 failed = None
             except (Broken, OSError) as exc:     # e.g. a state file another session broke: no grant meanwhile
                 withdraw()
@@ -727,7 +732,7 @@ def heavy_broker(a) -> int:
             time.sleep(poll)
     finally:
         withdraw()
-        if have:
+        if held:
             with contextlib.suppress(Broken, OSError):
                 unlock(a.project, a.holder)
         os.close(wdir)
