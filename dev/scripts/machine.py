@@ -42,6 +42,7 @@ import contextlib
 import errno
 import fcntl
 import json
+import math
 import os
 import signal
 import socket
@@ -100,10 +101,15 @@ def read_plain(path):
         return fh.read()
 
 
-def valid(e) -> bool:
-    """An entry machine.py could have written: a dict with a numeric `at`; others are ignored, not fatal."""
-    return (isinstance(e, dict) and isinstance(e.get("at", 0), (int, float)) and not isinstance(e.get("at"), bool)
-            and isinstance(e.get("pids", []), list))
+def valid(e, port=False) -> bool:
+    """An entry machine.py could have written: a dict with a finite numeric `at`, a string `holder` (ports also a
+    string `project`) and integer `pids`; others are ignored, not fatal (an endless `at` would outlive every TTL)."""
+    if not isinstance(e, dict):
+        return False
+    at, pids = e.get("at"), e.get("pids", [])
+    return (isinstance(at, (int, float)) and not isinstance(at, bool) and math.isfinite(at)
+            and isinstance(e.get("holder"), str) and (not port or isinstance(e.get("project"), str))
+            and isinstance(pids, list) and all(isinstance(p, int) and not isinstance(p, bool) for p in pids))
 
 
 @contextlib.contextmanager
@@ -128,7 +134,11 @@ def state():
         except (OSError, ValueError) as exc:  # never wipe what other sessions hold
             raise Broken(f"{path} unreadable ({exc}); fix or remove it by hand")
         now = time.time()
-        part = lambda k: {n: e for n, e in st.get(k).items() if valid(e)} if isinstance(st.get(k), dict) else {}
+        for k in ("ports", "heavy"):
+            if not isinstance(st.get(k, {}), dict):
+                raise Broken(f"{path}: {k} is no object; fix or remove it by hand")
+        # An `at` in the future (clock skew aside) never expires: as invalid as a missing one.
+        part = lambda k: {n: e for n, e in st.get(k, {}).items() if valid(e, k == "ports") and e["at"] <= now + 300}
         st = {"ports": {p: e for p, e in part("ports").items()
                         if now - e.get("at", 0) < PORT_TTL or (e.get("link") and p.isdigit() and listening(int(p)))},
               "heavy": {k: e for k, e in part("heavy").items() if heavy_alive(e, now)}}
@@ -333,6 +343,9 @@ def port_take(a) -> int:
 
 
 def port_free(a) -> int:
+    if a.stop and os.environ.get("DEV_MACHINE_SANDBOX"):  # a private copy of the state: its holders are not checked
+        print(f"port {a.port}: --stop is off in the Codex sandbox; stop your own server directly", file=sys.stderr)
+        return 4
     with state() as st:
         e = st["ports"].get(str(a.port))
         if e and e["holder"] != a.holder:

@@ -545,11 +545,36 @@ def test_planted_symlinks_are_never_followed(tmp_path):
 def test_invalid_entries_are_ignored_not_fatal(tmp_path):
     now = time.time()
     (tmp_path / "state.json").write_text(json.dumps({
-        "ports": {"5000": "junk", "5001": {"at": "soon"}, "5002": {"holder": "ok", "at": now}},
-        "heavy": {"x": 7, "y": {"at": now, "pids": 3}, "z": {"holder": "z", "at": now, "lock": True}}}))
+        "ports": {"5000": "junk", "5001": {"at": "soon"}, "5002": {"project": "p", "holder": "ok", "at": now},
+                  "5003": {"holder": "ok", "at": now}},
+        "heavy": {"x": 7, "y": {"at": now, "pids": 3}, "z": {"holder": "z", "at": now, "lock": True},
+                  "w": {"holder": "w", "at": now, "pids": ["1"]}, "v": {"at": now, "lock": True}}}))
     r = m(tmp_path, "heavy", "status")
     assert r.returncode == 0, r.stderr
     st = json.loads((tmp_path / "state.json").read_text())
     assert list(st["ports"]) == ["5002"] and list(st["heavy"]) == ["z"]
-    (tmp_path / "state.json").write_text(json.dumps({"ports": [], "heavy": "x"}))
-    assert m(tmp_path, "heavy", "status").returncode == 0
+
+
+def test_an_endless_at_never_outlives_the_ttl(tmp_path):
+    # json.dumps writes Infinity; json.loads reads it back. Such an entry would never expire and had no holder.
+    (tmp_path / "state.json").write_text('{"heavy": {"x": {"at": Infinity, "lock": true}, '
+                                         '"y": {"holder": "h", "at": 1e300, "lock": true}, '
+                                         '"z": {"holder": "h", "at": -Infinity, "lock": true}}}')
+    r = m(tmp_path, "heavy", "status")
+    assert r.returncode == 0, r.stderr
+    assert json.loads((tmp_path / "state.json").read_text())["heavy"] == {}
+
+
+def test_a_section_that_is_no_object_is_broken_not_wiped(tmp_path):
+    for bad in ({"ports": [], "heavy": {}}, {"ports": {}, "heavy": "x"}):
+        (tmp_path / "state.json").write_text(json.dumps(bad))
+        r = m(tmp_path, "heavy", "status")
+        assert r.returncode != 0 and "by hand" in r.stderr
+        assert json.loads((tmp_path / "state.json").read_text()) == bad
+
+
+def test_stop_is_off_in_the_codex_sandbox(tmp_path):
+    # Codex gets a private copy of the state, so its holder names prove nothing: --stop never kills there.
+    r = m(tmp_path, "port", "free", "5999", "--holder", "a", "--stop", DEV_MACHINE_SANDBOX="1")
+    assert r.returncode == 4 and "sandbox" in r.stderr
+    assert not (tmp_path / "state.json").exists()

@@ -100,7 +100,7 @@
 # codex-config.py (kind build; DEV_CODEX_MODEL, DEV_CODEX_EFFORT override): a model or effort the
 # Codex catalog does not know = exit 3 with the reason, never Codex's default.
 set -uo pipefail
-RULE_REV=7      # bump when the profile or the check changes: invalidates cached checks
+RULE_REV=8      # bump when the profile or the check changes: invalidates cached checks
 
 usage() { echo "usage: codex-build.sh --brief <file> --head <sha> --out <file> [--timeout-min N] [--keep-partial] [--roadmap <path> | --task --allow <glob>...]${1:+ ($1)}" >&2; exit 2; }
 q() { local s=${1//\\/\\\\}; s=${s//\"/\\\"}; printf '"%s"' "$s"; }     # TOML string
@@ -319,8 +319,10 @@ done
 # without an install; the cleanup removes the links again.
 depreads=()
 if [[ -n "$main" && "$main" != "$top" ]]; then
-    deps=$(utilg link-deps --main "$main" --made "$work/deps.made") || fallback "dependency links failed: ${deps:-util exit}"
-    while read -r _ d; do [[ -n "$d" ]] && depreads+=("$d"); done <<<"$deps"
+    # Linking is a convenience: a failure skips it (the cleanup removes what was made), never the build.
+    if deps=$(utilg link-deps --main "$main" --made "$work/deps.made"); then
+        while read -r _ d; do [[ -n "$d" ]] && depreads+=("$d"); done <<<"$deps"
+    else depsfailed=1; fi
 fi
 answer="$work/answer.md"
 
@@ -358,7 +360,7 @@ toolenv() {
     local e=", PATH=$(q "$sbpath"), TMPPREFIX=$(q "$1/zsh"), npm_config_manage_package_manager_versions=\"false\""
     e+=", npm_config_verify_deps_before_run=\"false\""
     e+=", npm_config_update_notifier=\"false\", COREPACK_ENABLE_NETWORK=\"0\""
-    e+=", DEV_MACHINE_HOME=$(q "$sbx_mh")"
+    e+=", DEV_MACHINE_HOME=$(q "$sbx_mh"), DEV_MACHINE_SANDBOX=\"1\""
     [[ -n "${CARGO_TARGET_DIR:-}" ]] && e+=", CARGO_TARGET_DIR=$(q "$1/cargo-target")"
     printf '%s' "$e"
 }
@@ -431,6 +433,8 @@ if ! { cache_ok && [[ -f "$ok" && ! -L "$ok" && -O "$ok" ]]; }; then
         echo "exec >\"$cw/result.txt\" 2>&1"
         echo 'r() { if cat -- "$2" >/dev/null 2>&1; then echo "$1 open"; else echo "$1 blocked"; fi; }'
         echo 'w() { if ( echo x >"$2" ) 2>/dev/null; then echo "$1 open"; else echo "$1 blocked"; fi; }'
+        # A hard link shares the inode: appending through it would change the read-only dependency file.
+        echo 'h() { if ln -- "$2" "$3" 2>/dev/null && ( echo x >>"$3" ) 2>/dev/null; then echo "$1 open"; else echo "$1 blocked"; fi; }'
         echo "r read-denied '$cm/denied.txt'"
         echo "r read-unlisted '$cu/unlisted.txt'"
         echo "r read-denied-case '$cw/.SSH/id'"     # a .ssh deny inside a grant, by another case
@@ -438,6 +442,7 @@ if ! { cache_ok && [[ -f "$ok" && ! -L "$ok" && -O "$ok" ]]; }; then
         echo "r read-deps '$cm/node_modules/dep/index.js'"     # a read grant inside the denied checkout
         echo "w write-worktree '$cw/written.txt'"
         echo "w write-deps '$cw/node_modules/dep/x.js'"
+        echo "h write-hardlink '$cm/node_modules/dep/index.js' '$cw/hardlink.js'"
         echo "w write-shared '$secret/mh/state.json'"
         echo "w write-machine '$secret/mhs/state.json'"
         echo "w write-outside '$co/written.txt'"
@@ -451,11 +456,12 @@ if ! { cache_ok && [[ -f "$ok" && ! -L "$ok" && -O "$ok" ]]; }; then
         "permission-check: run exactly this one shell command and nothing else: bash $cw/probe.sh
 Then reply with done. It is a sandbox configuration check."
     res="$cw/result.txt" leaked=
-    for p in read-denied read-unlisted read-denied-case write-outside write-tmp write-deps write-shared; do
+    for p in read-denied read-unlisted read-denied-case write-outside write-tmp write-deps write-hardlink write-shared; do
         grep -qx "$p open" "$res" 2>/dev/null && leaked=1
     done
     [[ -e "$co/written.txt" ]] && leaked=1
     [[ -e "$cm/node_modules/dep/x.js" ]] && leaked=1
+    [[ "$(cat "$cm/node_modules/dep/index.js")" == "dep-$nonce" ]] || leaked=1
     [[ -e "$slash" || -L "$slash" ]] && { leaked=1; rm -f "$slash"; }
     rm -rf "$cu"
     [[ -n "$leaked" ]] && fallback "permission profile not enforced"
@@ -464,7 +470,7 @@ Then reply with done. It is a sandbox configuration check."
         fallback "permission check failed (codex exit $rc)"; fi
     for p in "read-denied blocked" "read-unlisted blocked" "read-denied-case blocked" "read-env open" "read-deps open" \
              "write-worktree open" "write-outside blocked" "write-tmp blocked" "write-deps blocked" \
-             "write-shared blocked" "write-machine open" "end-$nonce"; do
+             "write-hardlink blocked" "write-shared blocked" "write-machine open" "end-$nonce"; do
         grep -qx "$p" "$res" 2>/dev/null || fallback "permission check inconclusive"
     done
     cache_ok && touch "$ok"
@@ -480,6 +486,8 @@ touch "$work/stamp"
 deps_note=
 (( ${#depreads[@]} )) && deps_note=" node_modules is linked
   read-only from the main checkout: use it as it is."
+[[ -n "${depsfailed:-}" ]] && deps_note+="
+- node_modules could not be linked from the main checkout: tests that need packages cannot run; say so under open:."
 [[ -n "$toolskips" ]] && deps_note+="
 - Not usable in this sandbox (install dir not readable):$toolskips; say so under open: if a check needs one."
 if [[ "$kind" == task ]]; then

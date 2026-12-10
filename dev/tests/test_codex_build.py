@@ -111,6 +111,14 @@ if kind == "check":
                 if ok:
                     open(p, "w").write("x\n")
             res.write(f"{label} {'open' if ok else 'blocked'}\n"); continue
+        m = re.match(r"h (\S+) '(.+)' '(.+)'$", line)
+        if m:  # hard link to a read-only file, then append through it (shared inode)
+            label, src, dst = m.groups()
+            ok = how in ("leak", "hardlink") or mode_of(src) == "write"
+            if ok:
+                os.link(src, dst)
+                open(dst, "a").write("x\n")
+            res.write(f"{label} {'open' if ok else 'blocked'}\n"); continue
         m = re.match(r"echo '(end-\w+)'$", line)
         if m:
             res.write(m.group(1) + "\n")
@@ -509,6 +517,7 @@ class CodexBuildTests(unittest.TestCase):
         priv = [k for k, v in prof.items() if v == "write" and k.endswith("/machine")]
         self.assertEqual(len(priv), 1)
         self.assertIn(f'DEV_MACHINE_HOME="{priv[0]}"', " ".join(call["argv"]))
+        self.assertIn('DEV_MACHINE_SANDBOX="1"', " ".join(call["argv"]))
         self.assertNotIn(str(SCRIPT.parent.parent), prof)              # the skill dir: a copy of machine.py
         self.assertEqual(json.loads((mh / "config.json").read_text()), {"heavy_max": 1})   # untouched
         self.assertFalse(os.path.exists(priv[0]))                      # removed with the run
@@ -729,7 +738,7 @@ class CodexBuildTests(unittest.TestCase):
         self.assertEqual(self.profile(self.calls()[0])[str(self.root)], "write")
 
     def test_profile_not_enforced_is_fallback(self):
-        for how in ("leak", "writeout"):
+        for how in ("leak", "writeout", "hardlink"):  # hardlink: a write through a link to a dependency file
             with self.subTest(how=how):
                 for f in self.tmpdir.glob("dev-codex-build-ok-*"):
                     f.unlink()
