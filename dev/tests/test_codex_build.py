@@ -492,32 +492,26 @@ class CodexBuildTests(unittest.TestCase):
                            capture_output=True, text=True, check=True)
         self.assertEqual(p.stdout, f"skip git {os.path.realpath(self.home)}\n")
 
-    def test_machine_dir_is_writable_but_not_its_config_or_companion_pages(self):
+    def test_the_shared_machine_dir_gets_no_grant_only_a_private_copy(self):
+        # Security review: write access to the shared brake dir let Codex plant a symlink that host-side
+        # machine.py would follow, or forge entries other projects rely on.
         mh = self.home / ".claude" / "dev-machine"
         mh.mkdir(parents=True)
-        (mh / "config.json").write_text("{}")
+        (mh / "config.json").write_text('{"heavy_max": 1}')
+        (mh / "state.json").write_text('{"ports": {}, "heavy": {}}')
         rc, out, err = self.run_build("edit")
         self.assertEqual(rc, 0, out + err)
-        prof = self.profile(self.calls()[0])
-        self.assertEqual((prof[str(mh)], prof[str(mh / "config.json")], prof[str(mh / "vc")],
-                          prof[str(mh / "vc-backup")]), ("write", "read", "deny", "deny"))
+        call = self.calls()[0]
+        prof = self.profile(call)
+        real = os.path.realpath(mh)
+        self.assertFalse([k for k, v in prof.items() if v != "deny" and (k == real or k.startswith(real + "/"))])
+        self.assertEqual((prof[str(mh / "vc")], prof[str(mh / "vc-backup")]), ("deny", "deny"))
+        priv = [k for k, v in prof.items() if v == "write" and k.endswith("/machine")]
+        self.assertEqual(len(priv), 1)
+        self.assertIn(f'DEV_MACHINE_HOME="{priv[0]}"', " ".join(call["argv"]))
         self.assertNotIn(str(SCRIPT.parent.parent), prof)              # the skill dir: a copy of machine.py
-
-    def test_a_missing_machine_config_is_written_as_defaults_and_stays_read_only(self):
-        # Codex must not create config.json in the writable dir: it would steer every session's load brake.
-        mh = self.home / ".claude" / "dev-machine"
-        rc, out, err = self.run_build("edit")
-        self.assertEqual(rc, 0, out + err)
-        self.assertEqual(json.loads((mh / "config.json").read_text()), {})
-        prof = self.profile(self.calls()[0])
-        self.assertEqual((prof[str(mh)], prof[str(mh / "config.json")]), ("write", "read"))
-        (mh / "config.json").unlink()
-        (mh / "config.json").symlink_to(self.base / "nowhere.json")   # not a plain file: no write grant
-        git(self.root, "reset", "-q", "--hard"); git(self.root, "clean", "-qfd")
-        rc, out, err = self.run_build("edit")
-        self.assertEqual(rc, 0, out + err)
-        prof = self.profile(self.calls()[-1])
-        self.assertNotIn(str(mh), prof)
+        self.assertEqual(json.loads((mh / "config.json").read_text()), {"heavy_max": 1})   # untouched
+        self.assertFalse(os.path.exists(priv[0]))                      # removed with the run
 
     def link_deps(self, wt, made):
         return subprocess.run(["python3", str(UTIL), "link-deps", "--top", str(wt), "--gitdir",
@@ -720,8 +714,9 @@ class CodexBuildTests(unittest.TestCase):
         self.assertEqual(p[str(self.home / ".ssh")], "deny")
         self.assertEqual(p[str(self.home / ".cargo")], "read")         # exists
         self.assertNotIn(str(self.home / ".rustup"), p)                # does not
-        scratch = [k for k, v in p.items() if v == "write" and "dev-codex-build-" in k]
+        scratch = [k for k, v in p.items() if v == "write" and "dev-codex-build-" in k and k.endswith("/scratch")]
         self.assertEqual(len(scratch), 1)
+        self.assertEqual(len([k for k, v in p.items() if v == "write" and "dev-codex-build-" in k]), 2)  # + machine
         self.assertIn(f'TMPDIR="{scratch[0]}"', joined)
         keys = list(p)
         denies = [i for i, k in enumerate(keys) if p[k] == "deny"]
