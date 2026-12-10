@@ -8,6 +8,9 @@
   refdiff     BEFORE AFTER OWN_BRANCH          classify changed refs: own, shared, other
   sweep       --top T --scratch S --before F --pgid N --sid N
   scope       --report F --allow GLOB...           --task: changed files inside --allow, none sensitive
+  toolchain   --home H --path P [--block D]...     read grants and real bin dirs of node, pnpm, python3 ...
+  sandbox-path --path P [--front D]... [--readable D]...   PATH without entries the profile denies
+  link-deps   --top T --gitdir G --main M --made F the main checkout's node_modules, linked read-only
 
 Git always runs against the recorded git dir and work tree, without system or global config,
 hooks or fsmonitor: nothing Codex wrote runs. Every check fails closed: a failing git listing or
@@ -446,9 +449,165 @@ def cmd_scope(a):
     return 0
 
 
+TOOLS = ("node", "npm", "npx", "pnpm", "corepack", "yarn", "bun", "deno", "python3", "cargo", "rustc", "git")
+SYSTEM = ("/usr/", "/bin/", "/sbin/", "/System/", "/Library/Apple/")
+NODE_CACHES = (".vite", ".vitest", ".cache")
+LINKS_MARK = ".dev-codex-links"
+# Folders under $HOME that collect unrelated apps' data (keys, databases): never granted as a whole.
+COLLECTORS = (".local", ".local/share", ".local/lib", ".local/state", "Library", "Library/Application Support",
+              ".config", ".cache")
+
+
+def system_dir(r):
+    """Readable under :minimal already; /usr/local is not (a prefix of its own, DEV_CODEX_PREFIXES)."""
+    return (r in ("/bin", "/sbin") or r.startswith(SYSTEM)) and not (r == "/usr/local" or inside(r, "/usr/local"))
+
+
+def unsafe(d, home, blocked):
+    """A dir that must never become readable: /, $HOME or above it, a folder directly in $HOME (~/X holds
+    more than one tool) or a collector (~/.local/share), a repo, a credential folder."""
+    if d == "/" or d == home or inside(home, d):
+        return True
+    if inside(d, home):
+        rel = os.path.relpath(d, home)
+        if rel.count(os.sep) < 1 or rel in COLLECTORS:
+            return True
+    return any(d == b or inside(d, b) or inside(b, d) or under(d, b) for b in blocked)
+
+
+def cmd_toolchain(a):
+    """`read <dir>` per toolchain prefix (node, pnpm, python3 ... as found on --path, resolved through
+    symlinks: ~/.local/bin/node lands in its install dir), `bin <dir>` per real bin dir and `skip <tool> <dir>`
+    per tool whose dir cannot be granted."""
+    home = os.path.realpath(a.home)
+    blocked = [os.path.realpath(b) for b in a.block]
+    seen, reads = set(), []
+    for tool in TOOLS:
+        found = shutil.which(tool, path=a.path)
+        if not found:
+            continue
+        real = os.path.realpath(found)
+        d = os.path.dirname(real)
+        if system_dir(d):
+            continue                    # readable already (:minimal)
+        prefix = os.path.dirname(d) if os.path.basename(d) == "bin" else d
+        if unsafe(prefix, home, blocked):
+            prefix = d
+            if unsafe(prefix, home, blocked):
+                print(f"skip {tool} {d}")       # the prompt names it: no chasing a missing tool
+                continue
+        lines = [] if any(prefix == r or inside(prefix, r) for r in reads) else [f"read {prefix}"]
+        reads += [prefix] if lines else []
+        if os.path.basename(real) == tool and os.path.basename(d) == "bin":   # its bin dir may stand in for a symlink dir
+            lines.append(f"bin {d}")
+        for line in lines:
+            if line not in seen:
+                seen.add(line)
+                print(line)
+    return 0
+
+
+def cmd_sandbox_path(a):
+    """The PATH Codex's shells get: --front first, then each entry of --path that lies under a
+    readable grant or a system dir. A denied PATH entry makes execvp fail with EPERM before it
+    reaches the next one (node's spawn, git from vitest), so it is dropped, never just appended.
+    The system dirs always close it, so the shells never get an empty PATH."""
+    ok = [os.path.realpath(r) for r in a.readable]
+    out = []
+    for e in a.front + a.path.split(os.pathsep) + ["/usr/bin", "/bin", "/usr/sbin", "/sbin"]:
+        if not e or not os.path.isabs(e):
+            continue
+        r = os.path.realpath(e)
+        if (system_dir(r) or any(r == g or inside(r, g) for g in ok)) and r not in out:
+            out.append(r)
+    print(os.pathsep.join(out))
+    return 0
+
+
+def link_entry(src, dest, main, top):
+    """Scoped dirs (@scope/) are walked one level so their workspace links get remapped too."""
+    if os.path.basename(src).startswith("@") and os.path.isdir(src) and not os.path.islink(src):
+        os.mkdir(dest)
+        for entry in sorted(os.listdir(src)):
+            link_entry(os.path.join(src, entry), os.path.join(dest, entry), main, top)
+        return
+    target = os.path.realpath(src)
+    if inside(target, main) and "node_modules" not in os.path.relpath(target, main).split(os.sep):
+        twin = os.path.join(top, os.path.relpath(target, main))
+        if os.path.exists(twin):
+            target = twin
+    os.symlink(target, dest, target_is_directory=os.path.isdir(target))
+
+
+def cmd_link_deps(a):
+    """For a linked worktree without any node_modules of its own: each node_modules of the main checkout
+    (not nested in another) whose worktree twin is missing and git-ignored becomes a real directory there
+    whose entries link to the main checkout's (caches stay the worktree's own). A workspace package link
+    (target in the main checkout outside any node_modules) points at the worktree's copy instead, so
+    tests import the code under change. Prints `read <dir>` per linked main node_modules; --made gets
+    each created dir (NUL-separated) as soon as it exists, for the cleanup, which removes them again.
+    Each created dir holds a marker file; one a killed run left behind (marked, or still empty) is
+    removed first, also when another one is an install of its own. A dir that fails to fill is removed
+    and skipped: linking is a convenience, never a reason to lose the build."""
+    main, top = os.path.realpath(a.main), os.path.realpath(a.top)
+    plan, own = [], False
+    # Unreadable folders are skipped; only folders the worktree has too are entered, so build output
+    # and data dirs are not walked.
+    for d, dirs, _ in os.walk(main, onerror=lambda e: None):
+        rel = os.path.relpath(d, main)
+        if d == main:
+            dirs[:] = [x for x in dirs if x not in (".git", ".worktrees")]
+        if "node_modules" in dirs and not os.path.islink(os.path.join(d, "node_modules")):
+            dest = os.path.normpath(os.path.join(top, rel, "node_modules"))
+            plan.append((os.path.join(d, "node_modules"), dest))
+        dirs[:] = sorted(x for x in dirs if x != "node_modules" and not x.startswith(".") and x != "target"
+                         and os.path.isdir(os.path.join(top, rel, x)))
+
+    def leftover(dest):
+        try:
+            return (os.path.isdir(dest) and not os.path.islink(dest) and os.path.realpath(dest) == dest
+                    and (os.path.isfile(os.path.join(dest, LINKS_MARK)) or not os.listdir(dest)))
+        except OSError:
+            return False
+
+    for _, dest in plan:
+        if leftover(dest) and under(os.path.dirname(dest), top) and inside(dest, top):
+            shutil.rmtree(dest, ignore_errors=True)
+        if os.path.lexists(dest):
+            own = True                  # the worktree has an install of its own: mix nothing in
+    if own:
+        return 0
+    with open(a.made, "wb") as made:
+        for src, dest in plan:
+            reldest = os.path.relpath(dest, top)
+            parent = os.path.dirname(dest)
+            if (os.path.isdir(parent) and os.path.realpath(parent) == parent and under(parent, top)
+                    and inside(dest, top)
+                    and git(a, "check-ignore", "-q", "--no-index", reldest + "/") is not None):
+                try:
+                    os.mkdir(dest)
+                    made.write(reldest.encode("utf-8", "surrogateescape") + b"\0"); made.flush()
+                    open(os.path.join(dest, LINKS_MARK), "w").close()
+                    for entry in sorted(os.listdir(src)):
+                        if entry not in NODE_CACHES:
+                            link_entry(os.path.join(src, entry), os.path.join(dest, entry), main, top)
+                except OSError as exc:
+                    shutil.rmtree(dest, ignore_errors=True)
+                    print(f"skip {reldest}: {exc.strerror or exc}", file=sys.stderr)
+                    continue
+                print(f"read {os.path.realpath(src)}")
+    return 0
+
+
 def main():
     ap = argparse.ArgumentParser()
     sub = ap.add_subparsers(dest="cmd", required=True)
+    s = sub.add_parser("toolchain"); s.add_argument("--home", required=True); s.add_argument("--path", required=True)
+    s.add_argument("--block", action="append", default=[])
+    s = sub.add_parser("sandbox-path"); s.add_argument("--path", required=True)
+    s.add_argument("--front", action="append", default=[]); s.add_argument("--readable", action="append", default=[])
+    s = sub.add_parser("link-deps"); s.add_argument("--top", required=True); s.add_argument("--gitdir", required=True)
+    s.add_argument("--main", required=True); s.add_argument("--made", required=True)
     s = sub.add_parser("env-targets"); s.add_argument("--top", required=True)
     s.add_argument("--gitdir", required=True); s.add_argument("--main", required=True)
     s.add_argument("--home", required=True); s.add_argument("--deny", action="append", default=[])
@@ -473,7 +632,8 @@ def main():
     try:
         return {"env-targets": cmd_env_targets, "snapshot": cmd_snapshot, "analyze": cmd_analyze,
                 "remove": cmd_remove, "refdiff": cmd_refdiff, "sweep": cmd_sweep,
-                "scope": cmd_scope}[a.cmd](a)
+                "scope": cmd_scope, "toolchain": cmd_toolchain, "sandbox-path": cmd_sandbox_path,
+                "link-deps": cmd_link_deps}[a.cmd](a)
     except CheckFailed as e:
         print(show(str(e)))
         return 4
