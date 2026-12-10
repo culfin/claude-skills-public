@@ -380,6 +380,8 @@ def weak_test_refusal(root, cls, key, at, by):
 
 def add(root, cls, key, at, by, text, source=None, guard=None, date=None, priority=None, branch=None, rnd=None):
     """Returns the output line; raises ValueError for an entry the register refuses."""
+    if rnd is not None and rnd < 1:
+        raise ValueError(f"--round {rnd}: fix rounds start at 1")
     refusal = None if rnd is not None and rnd >= 3 else weak_test_refusal(root, cls, key, at, by)
     if refusal:
         raise ValueError(refusal)

@@ -203,15 +203,15 @@ substitute counts (same analyzer in another subagent, or an equivalent tool), ne
   requirement (a weakened criterion is critical), only on the fix diff against the wave's `@state`, untracked files included:
   `git diff <@state of the wave> $(python3 "$DEV_DIR/scripts/check-evidence.py" id)`. Add `- [ ] Fix review` (and
   `- [ ] Similar-bugs scan` if a defect was fixed) now; tick Fix review with the merged result.
-- A Fix review with a new critical finding starts the next round k (counted rounds run + 1). **From k = 3 on (full
-  gate only),** a new finding goes to the register (`add … --round <k>`) and `Register:`, not into a round, only
-  if it is critical by the triage above alone (`F` in a changed file, a weak test): no analyzer rated it
-  critical, it breaks no criterion, is no regression of an earlier fix, no security, data-loss or `R-reachable`
-  risk, and lies outside the area (same `--key`, function or component) of a finding fixed in an earlier round.
-  One in such an area is never registered: it stays blocking as that finding's next attempt (`models.md` tier). Two analyses disagree → the
+- A Fix review with a new critical finding starts the next round k (fix dispatches run + 1). **From k = 3 on (full
+  gate only)** it goes to the register (`add … --round <k>`) and `Register: … late: <ids>` instead, only if all hold:
+  it is critical by the triage alone (`F` in a changed file, a weak test); no analyzer rated it critical; it breaks
+  no criterion; it is no regression of an earlier fix; no security, data-loss or `R-reachable` risk; it touches no line of the fix diff and no file or
+  `--key` of a finding fixed earlier. Otherwise, or in doubt, it blocks; one in a fixed finding's area counts as
+  that finding's next attempt (`models.md` tier), in every round. A red run always blocks. Two analyses disagree → the
   requirement's wording decides; it does not → ask the user (once per run). **The limit counts attempts per
   finding, not rounds:** halt and report when the same critical finding — or a regression caused by
-  an earlier fix — is still open after 3 attempts. New, different findings neither reset nor use up a count; rounds that only implement a user decision, only change test code, or only take along notes do not count. Backstop: halt after 6 counted rounds.
+  an earlier fix — is still open after 3 attempts. Other new findings neither reset nor use up a count; rounds that only implement a user decision, only change test code, or only take along notes do not count. Backstop: halt after 6 counted rounds.
 
 ## Step C — Similar-bugs
 
@@ -254,7 +254,7 @@ In `docs/gates/phase-<N>.md` before the gate commit:
 - Criteria: <C1 met (<test>); C2 untested → test added; …>; effect probe: <C2 red | none>
 - Criticals: <finder — what; finder — what (Codex alone, Step D too) | none>
 - Skipped checks: <none | check — reason, one per skipped item>
-- Register: <n new, m repeats — ids | none>; Not findings: <finder — what — reason, reference | none>
+- Register: <n new, m repeats — ids; late: ids | none>; Not findings: <finder — what — reason, reference | none>
 - Questions: <ids | none>
 - Known pre-existing failures: <none | test, evidence it fails on the base, follow-up>
 ```

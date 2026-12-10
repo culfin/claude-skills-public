@@ -562,8 +562,27 @@ class WeakTestInPhaseDiffTests(unittest.TestCase):
         entries = [json.loads(l) for l in (self.root / "docs" / "quality" / "register.jsonl").read_text().splitlines()]
         self.assertEqual([e.get("round") for e in entries], [3])
         self.assertEqual(add("4"), 0)  # a repeat of the same entry
+        self.assertEqual(len((self.root / "docs" / "quality" / "register.jsonl").read_text().splitlines()), 1)
+        self.assertEqual(add("0"), 1)  # fix rounds start at 1
+        self.assertEqual(add("-3"), 1)
         with redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
             add("three")  # argparse: --round takes a number
+
+    def test_round_3_keeps_other_classes_and_says_why_round_2_refuses(self):
+        out, err = io.StringIO(), io.StringIO()
+        with redirect_stdout(out), redirect_stderr(err):
+            code = qr.main(["--root", str(self.root), "add", "--class", "W-test", "--key", "test-cannot-fail",
+                            "--at", "tests/price.test.ts:1", "--by", "phase 7", "--text", "x", "--round", "2"])
+        self.assertEqual(code, 1)
+        self.assertIn("not into the register", err.getvalue())
+        out = io.StringIO()
+        with redirect_stdout(out), redirect_stderr(io.StringIO()):
+            code = qr.main(["--root", str(self.root), "add", "--class", "W", "--key", "price-naming",
+                            "--at", "src/price.ts:1", "--by", "phase 7", "--text", "y", "--round", "3"])
+        self.assertEqual(code, 0)
+        self.assertTrue(out.getvalue().startswith("new: "))
+        entries = [json.loads(l) for l in (self.root / "docs" / "quality" / "register.jsonl").read_text().splitlines()]
+        self.assertEqual(entries[-1].get("round"), 3)
 
     def test_without_round_the_weak_test_is_refused_with_the_reason(self):
         code, out, err = self.add("W-test", "test-cannot-fail", "tests/price.test.ts:1")

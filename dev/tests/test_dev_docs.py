@@ -1142,7 +1142,7 @@ class DevDocsTests(unittest.TestCase):
             self.assertIn(needle, step_b)
         self.assertNotIn("Minor (deferred)", gate)
         self.assertIn("complex ones: one register entry per pattern", gate.split("## Step C", 1)[1])
-        for needle in ("- Register: <n new, m repeats — ids | none>; Not findings:", "- Questions:",
+        for needle in ("- Register: <n new, m repeats — ids; late: ids | none>; Not findings:", "- Questions:",
                        "`docs/quality/` included", "the settled decisions (the phase's `Decisions:`",
                        "a finding against one is FP", "Exit 3 → `skipped: codex failed — <fallback line>`, never a substitute."):
             self.assertIn(needle, gate)
@@ -1485,13 +1485,15 @@ class DevDocsTests(unittest.TestCase):
         # v4.68.0 (owner 10.12.2026): fix rounds cascaded; from round 3 new triage-only criticals go to the
         # register, a new finding in a fixed finding's area is its next attempt (capable tier); real criticals block.
         g = " ".join(text("gate.md").split())
-        self.assertIn("starts the next round k (counted rounds run + 1). **From k = 3 on (full gate only),**", g)
-        self.assertIn("(`add … --round <k>`) and `Register:`, not into a round, only if it is critical by the triage above alone", g)
-        self.assertIn("no analyzer rated it critical, it breaks no criterion, is no regression of an earlier fix, "
-                      "no security, data-loss or `R-reachable` risk", g)
-        self.assertIn("One in such an area is never registered: it stays blocking as that finding's next attempt (`models.md` tier)", g)
+        self.assertIn("starts the next round k (fix dispatches run + 1). **From k = 3 on (full gate only)** it goes to "
+                      "the register (`add … --round <k>`) and `Register: … late: <ids>` instead, only if all hold", g)
+        self.assertIn("no analyzer rated it critical; it breaks no criterion; it is no regression of an earlier fix; "
+                      "no security, data-loss or `R-reachable` risk; it touches no line of the fix diff", g)
+        self.assertIn("Otherwise, or in doubt, it blocks; one in a fixed finding's area counts as that finding's next "
+                      "attempt (`models.md` tier), in every round. A red run always blocks.", g)
+        self.assertIn("Other new findings neither reset nor use up a count", g)
+        self.assertIn("- Register: <n new, m repeats — ids; late: ids | none>", g)
         self.assertIn("`add` refuses it before round 3", g)
-        self.assertNotIn("`Open:`", g)
 
     def test_word_budget(self):
         # Keep /dev lean: hot path read on every phase (models.md included since v4), whole skill not above v2.
