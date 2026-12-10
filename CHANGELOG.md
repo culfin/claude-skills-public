@@ -2,6 +2,27 @@
 
 Why things changed, not just what. Rules in the skills stay free of history; it lives here.
 
+## v4.67.0 — 2026-12-10
+
+**dev** — Owner's decision of 10.12.2026: Codex built phases but could not run their tests (the sandbox denied the main checkout's `node_modules`, the toolchain outside the system dirs and the load brake's state), so a Claude finisher reran and fixed every build. Codex now runs the tests itself in its sandbox; the finisher only checks the evidence and fills gaps.
+
+**Now**
+- `scripts/codex-build.sh` and `codex-build-util.py`, sandbox: the install dirs of the tools on PATH (node, pnpm, python3, cargo, git …; symlinks resolved) are readable, never `$HOME`, a folder directly in it, a collector (`~/.local`, `~/.local/share`, `~/Library`, `~/.config`, `~/.cache` …) or a repo; a tool that cannot be granted is named in the prompt. The shells get a PATH of readable dirs only, closed by the system dirs. Network stays off; writes stay in the worktree and the run's scratch dir, plus the load brake's state dir, whose `config.json` is read-only (written as `{}` first if missing) and whose Visual Companion pages are denied. `machine.py` runs as a copy, so the skill dir is never granted.
+- Dependencies: a linked worktree with no `node_modules` of its own gets the main checkout's ones as read-only links (workspace packages pointed at the worktree's copy, caches its own, only where git ignores `node_modules/`). Each created dir is marked and listed as soon as it exists; the cleanup removes them, a killed run's leftovers (marked or empty) are replaced, a dir that fails to fill is skipped, unreadable folders are skipped, an own install is never mixed with links. A run that leaves git unsafe lists `deps-links-left (remove by hand):`.
+- The prompt asks for the reached tests red then green, `tests:` and `red-proof:` in the summary, and long runs through `machine.py heavy run … --wait-min 10`.
+- Permission probe (`RULE_REV` 6): also a dependency link read-only, the brake's `config.json` read-only and its state dir writable.
+- `lean.md`, `runtime.md`: the lead re-runs the `tests:` once (no `node_modules`: install first); green with a red proof per new test → no finisher, else the Claude implementer finishes only the gaps.
+
+**Words**: hot path 7,189 → 7,189, total 39,695 → 39,766.
+
+**Real task** (a small phase in a test repo: two rounding helpers, vitest, linked worktree): before, 1:15 min, 41.4k Codex tokens, vitest blocked in the sandbox, Claude finisher needed; now 1:04–1:43 min over four runs (89 s with the permission probe on the final code), 18.6k–36k tokens, tests red → green inside the sandbox, red proof per criterion, no finisher.
+
+Tests (test-first): `test_codex_build.py` +12 (toolchain grants and their limits, PATH filter and baseline, machine dir and a missing config, dependency links: own install, killed run's leftovers, unreadable and symlinked dirs, a dir it cannot read; probe lines). `test_codex_build`, `test_build_chain`, `test_dev_docs`: 200 tests OK.
+
+**Evals** (private eval repo; `claude plugin eval`, 3 runs, opus, old = main, new = this branch): `codex-green` (Codex reports green tests with red proof) 3/3 vs 3/3; `codex-gap` (one criterion without red proof) 0/3 → 3/3: old reran the whole phase with a finisher, new finishes only the gap.
+
+**Reviews** (second model). First review: a real tool in `~/X/bin` granted all of `~/X` (`~/.local` with other apps' keys); the skill dir was granted inside the denied main checkout; the brake's dir was writable with its config and the Companion pages; links stayed after a killed or unsafe run; one unreadable folder failed every build; only the direct parent was checked for a symlink — all fixed. Fix review: a missing `config.json` could be created by Codex (now written first, read-only, probed); an empty dir left by a kill counted as an own install, a leftover stayed when another package had its own install, a failed fill lost the whole build (all fixed); an empty PATH and silently skipped tools (fixed). Not changed: a tool's bin dir inside a collector (`~/.local/share/<manager>/bin`) still grants that manager's folder; workspace links reached through `.pnpm/…/node_modules` still point at the main checkout's source.
+
 ## v4.66.0 — 2026-12-10
 
 **dev** — Owner's decision of 10.12.2026: two leads built and fixed phases themselves (Bash heredocs, `sed -i`, Edit; seven fix rounds of their own edits, no Fix agent, no build chain). During build and gate the main session now writes no product code; every fix goes to a fix dispatch, build chain first. A hook enforces it.
