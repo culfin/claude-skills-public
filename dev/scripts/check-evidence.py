@@ -248,7 +248,7 @@ def is_slim(text, repair=False):
 # Rules added after a gate was written must not fail it later (a merge helper checks old gate commits with today's
 # checker). `check --as-of <YYYY-MM-DD>` (the evidence commit's date) skips every rule released after that date.
 RULE_SINCE = {"round criticals": "2026-11-28", "slim summary criticals line": "2026-11-28", "path line": "2026-11-30",
-              "base run": "2026-12-09", "ci job": "2026-12-09"}
+              "path line all tiers": "2026-12-10", "base run": "2026-12-09", "ci job": "2026-12-09"}
 AS_OF = None
 
 
@@ -326,7 +326,7 @@ def path_problems(text, name):
         return []
     sensitive = re.search(r"^- Tier: large\b", text, re.M) or re.search(r"^- Gate: slim\b[^\n]*\btriggers:[^\n]*\bsecurity\b", text, re.M)
     m = re.search(r"^- Path: (.*)$", text, re.M)
-    if not m and not sensitive:
+    if not sensitive and (not m or not rule_applies("path line all tiers")):
         return []
     if not m:
         return [f"gate summary {name}: a large or security phase needs a 'Path:' line "

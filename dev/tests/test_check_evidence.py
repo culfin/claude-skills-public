@@ -1088,6 +1088,12 @@ class EvidenceTests(unittest.TestCase):
         self.assertTrue(summary("small", "0 dispatched, 2 built inline (two small edits)"))
         self.assertEqual(summary("small", "0 dispatched, 1 built inline (generated)"), [])
         self.assertEqual(summary("small", None), [])                                            # line optional below large
+        try:
+            ce.AS_OF = "2026-12-05"   # a small gate written before v4.66.0 still passes
+            self.assertEqual(summary("small", "0 dispatched, 2 built inline (two small edits)"), [])
+            self.assertTrue(summary("large", "1 dispatched, 1 built inline (task 2: small, context loaded)"))
+        finally:
+            ce.AS_OF = None
 
     def test_slim_gate_summary_needs_a_criticals_line(self):
         dev = self.root / ".dev"; dev.mkdir(exist_ok=True)

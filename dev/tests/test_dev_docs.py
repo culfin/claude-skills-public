@@ -145,7 +145,7 @@ class DevDocsTests(unittest.TestCase):
         self.assertIn("go to one foreground fix dispatch", g)
         # Owner 29.11.2026: replays built planned tasks in the main session without a trace; the ledger names the path.
         x = " ".join((text("execution.md") + text("execution-waves.md")).split())
-        self.assertIn("Task 5: built inline — <reason> (main session; limits: `gate.md` Path)", x)
+        self.assertIn("Task 5: built inline — <reason> (main session; limits: `gate.md` Path; docs-only, generated: name the files)", x)
         # Owner 30.11.2026: large or security phases build inline only for the listed reasons (check-evidence.py).
         g2 = " ".join(text("gate.md").split())
         # v4.66.0: every tier (a lead built and fixed a whole phase itself).
@@ -1466,6 +1466,10 @@ class DevDocsTests(unittest.TestCase):
         self.assertIn("Never the main session's own edits, not even one line (`hooks/lead-edit-check.py` denies them).", g)
         self.assertIn("attempt 1 not sensitive: `build-chain.py` first", g)
         self.assertIn("writes no product code until the gate commit", " ".join(text("execution.md").split()))
+        # review C1: the debug flow inside a phase dispatches too (the hook would deny its own fix)
+        self.assertIn("the debugger flow to one subagent with `debugger.md` as its brief",
+                      " ".join(text("commands.md").split()))
+        self.assertIn("red → fix dispatch", text("gate-slim.md"))
         setup = " ".join((DEV.parent / "SETUP.md").read_text().split())
         self.assertIn("cmd = 'python3 \"$HOME/.claude/skills/dev/hooks/lead-edit-check.py\"'", setup)
         self.assertIn('"matcher": "Edit|Write|MultiEdit|NotebookEdit|Bash"', setup)

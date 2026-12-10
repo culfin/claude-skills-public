@@ -107,16 +107,18 @@ The once-only memory is one empty file per denied call in `$TMPDIR/dev-ui-questi
 fixes go to a dispatch, the build chain first when not sensitive. This PreToolUse hook on `Edit`, `Write`,
 `MultiEdit`, `NotebookEdit` and `Bash` holds that line. It acts only when all hold: the call comes from the
 main session (a subagent's call carries `agent_id` and passes), `/dev` is loaded in the session, the file has
-a code extension under a checkout with ROADMAP.md (not docs/, .dev/, .claude/, node_modules/ and the like),
+a code extension under a checkout with ROADMAP.md (`.html` and `.sh` count; not the top-level docs/, .dev/,
+.claude/ and the like, nor any node_modules/),
 and that ROADMAP.md has a `[~]` or `[!]` phase claimed by the checkout's current branch.
 
 - **Edit and Write:** denied every time, with the dispatch to use instead.
-- **Bash:** write targets are read from the command (`>`, `>>`, `tee`, `sed -i`, python or node code that
-  opens a file for writing). Shell is guessed, so the call is denied once; the identical call repeated in
-  the same session passes. A file the same command puts back or removes (a red-proof mutation, a probe) passes.
-- **Passes:** a merge, rebase, cherry-pick or revert in progress (conflicts), and a phase whose phase file
-  records `built inline — <reason>` for an allowed reason (docs-only, generated, revert, no-agent: no
-  subagent tool).
+- **Bash:** write targets are read from the command (`>`, `>>`, `&>`, `tee`, `sed -i`, `dd of=`, python or
+  node code that opens a file for writing; a heredoc is data, e.g. a brief, unless python, node or a shell in its pipeline takes it). Shell is
+  guessed, so the call is denied once; the identical command repeated in the same session passes. A file the
+  same command puts back or removes by name (a red-proof mutation, a probe) passes.
+- **Passes:** a merge, rebase, cherry-pick or revert in progress (conflicts), and a ledger line
+  `built inline — <reason>` in the phase file or this phase's SDD ledger (`progress.md`): revert or no-agent (no
+  subagent tool) for the phase, docs-only or generated for the files named on that line.
 
 Measured on 945 recent `/dev` transcripts: 2,818 main-session writes of product code inside an active phase
 (262 sessions), both incidents that led to the hook among them; of 100 checked by hand, 6 were legitimate

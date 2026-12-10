@@ -110,7 +110,7 @@ class LeadEditCheck(unittest.TestCase):
         ]
         for cmd in cmds:
             with self.subTest(cmd=cmd):
-                self.assertIn("Repeat this exact call", self.run_hook("Bash", {"command": cmd}))
+                self.assertIn("Repeat this exact command", self.run_hook("Bash", {"command": cmd}))
                 self.assertIsNone(self.run_hook("Bash", {"command": cmd}))
 
     def test_bash_reads_and_non_code_writes_pass(self):
@@ -128,6 +128,96 @@ class LeadEditCheck(unittest.TestCase):
                     "open('/tmp/out.txt', 'w').write(str(d) + 'src/b.ts')\nEOF"):
             with self.subTest(cmd=cmd):
                 self.assertIsNone(self.run_hook("Bash", {"command": cmd}))
+
+    def test_sdd_workspace_ledger_counts(self):
+        # SDD workspace ledger counts as well as the phase file (review C2)
+        ws = os.path.join(self.repo, ".superpowers", "sdd", "phase-3-abc1234")
+        os.makedirs(ws)
+        with open(os.path.join(ws, "progress.md"), "w") as fh:
+            fh.write("# SDD ledger — plan: x\nTask 1: built inline — revert of task 1\n")
+        self.assertIsNone(self.edit("src/LineChart.tsx"))
+
+    def test_docs_only_and_generated_cover_only_the_named_files(self):
+        # review M1: one docs-only/generated line must not open the whole phase
+        with open(os.path.join(self.repo, ".dev", "phase-3.md"), "a") as fh:
+            fh.write("Task 2: built inline — generated (src/api/client.ts from openapi)\n")
+        self.assertIsNone(self.edit("src/api/client.ts"))
+        self.assertIsNotNone(self.edit("src/LineChart.tsx"))
+        self.assertIsNotNone(self.edit("src/api/client.tsx"))
+
+    def test_exempt_dirs_only_at_top_level(self):
+        # review M3: app/docs/[slug]/page.tsx is product code
+        self.assertIsNotNone(self.edit("app/docs/[slug]/page.tsx"))
+        self.assertIsNone(self.edit("docs/snippets/example.ts"))
+        self.assertIsNone(self.edit("packages/ui/node_modules/x/index.js"))
+
+    def test_undo_must_name_the_same_path(self):
+        # review M2: an unrelated restore/stash list does not undo the write
+        for cmd in ("sed -i '' 's/a/b/' src/a.ts && npm test; git restore --staged src/a.ts",
+                    "sed -i '' 's/a/b/' src/a.ts && npm test; git stash list",
+                    "sed -i '' 's/a/b/' src/a.ts && npm test; git checkout -- src/other.ts",
+                    "echo x > src/a.ts; cp /tmp/bak src/b.ts"):
+            with self.subTest(cmd=cmd):
+                self.assertIsNotNone(self.run_hook("Bash", {"command": cmd}))
+        for cmd in ("sed -i '' 's/a/b/' src/a.ts && npm test; git restore src/a.ts",
+                    "sed -i '' 's/a/b/' src/a.ts && npm test; git checkout HEAD -- src",
+                    "sed -i '' 's/a/b/' src/a.ts && npm test; git stash"):
+            with self.subTest(cmd=cmd):
+                self.assertIsNone(self.run_hook("Bash", {"command": cmd}))
+
+    def test_heredoc_bodies_are_data_unless_code_or_shell(self):
+        # review M5: writing a brief that quotes shell commands passes
+        brief = ("cat > .dev/fix-1.md <<'EOF'\nFix: run sed -i '' 's/a/b/' src/a.ts, then\n"
+                 "echo x > src/b.ts and cd src && tee c.ts\nEOF")
+        self.assertIsNone(self.run_hook("Bash", {"command": brief}))
+        self.assertIsNotNone(self.run_hook("Bash", {"command": "bash <<'EOF'\necho x > src/b.ts\nEOF"}))
+
+    def test_retry_key_is_the_command_and_more_write_forms(self):
+        # review M6, L1, L2
+        cmd = "echo x &> src/log.ts"
+        self.assertIsNotNone(self.run_hook("Bash", {"command": cmd, "description": "one"}))
+        self.assertIsNone(self.run_hook("Bash", {"command": cmd, "description": "two"}))
+        self.assertIsNotNone(self.run_hook("Bash", {"command": "dd if=/tmp/x of=src/a.js"}))
+        self.assertIsNotNone(self.run_hook("Bash", {"command": "sed --in-place 's/a/b/' src/q.ts"}))
+        self.assertIsNone(self.run_hook("Bash", {"command": "perl -Ilib -ne 'print' src/a.py"}))
+
+    def test_fix_review_write_forms(self):
+        # fix review M1, M2, L6: in-place clusters, heredocs piped to an interpreter, here-strings
+        for cmd in ("perl -0pi -e 's/a/b/' src/a.ts", "sed -ibak 's/a/b/' src/b.ts", "sed -ie 's/a/b/' src/c.ts",
+                    "perl -pie 's/a/b/' src/d.ts", "ruby -i -pe 'gsub(/a/,\"b\")' src/e.rb",
+                    "cat <<'EOF' | python3\nopen('src/f.py', 'w').write('x')\nEOF",
+                    "cat <<'EOF' | bash\necho x > src/g.ts\nEOF",
+                    "grep -c x <<< \"$v\"; echo x > src/h.ts",
+                    "echo $((1<<4)); echo x > src/i.ts",
+                    "cat > .dev/n.md <<'A'; bash <<'B'\nnote\nA\necho x > src/j.ts\nB"):
+            with self.subTest(cmd=cmd):
+                self.assertIsNotNone(self.run_hook("Bash", {"command": cmd}))
+        for cmd in ("cat docs/python-fix.md > /tmp/x.txt\necho 'open(\"src/a.py\", \"w\")'",
+                    "cat > .dev/brief.md <<'EOF'\nrun: python3 -c \"open('src/a.py','w')\"\nEOF"):
+            with self.subTest(cmd=cmd):
+                self.assertIsNone(self.run_hook("Bash", {"command": cmd}))
+
+    def test_fix_review_stale_workspace_restore_s_and_dot_slash(self):
+        # fix review M3: a workspace of another phase does not exempt this one
+        ws = os.path.join(self.repo, ".superpowers", "sdd", "phase-2-def5678")
+        os.makedirs(ws)
+        with open(os.path.join(ws, "progress.md"), "w") as fh:
+            fh.write("Task 1: built inline — revert of task 1\n")
+        self.assertIsNotNone(self.edit("src/LineChart.tsx"))
+        # @plan: stem names the workspace of a planned phase
+        self.roadmap("- [!] Phase 3 — Stats @plan:docs/plans/stats-v2.md @claim:phase-3@2026-12-10")
+        ws = os.path.join(self.repo, ".superpowers", "sdd", "stats-v2")
+        os.makedirs(ws)
+        with open(os.path.join(ws, "progress.md"), "w") as fh:
+            fh.write("Task 4: built inline — generated (./src/api/gen.ts)\n")
+        self.assertIsNone(self.edit("src/api/gen.ts"))
+        # fix review L5: -S is staged only
+        self.assertIsNotNone(self.run_hook("Bash", {"command": "sed -i '' 's/a/b/' src/k.ts; git restore -S src/k.ts"}))
+        self.assertIsNone(self.run_hook("Bash", {"command": "sed -i '' 's/a/b/' src/l.ts; git restore -SW src/l.ts"}))
+
+    def test_fix_review_long_command_is_fast(self):
+        # fix review L4: bounded repeats (was 42 s; a regression shows as a slow suite, not a wall-clock assert)
+        self.assertIsNone(self.run_hook("Bash", {"command": "sed " * 45000}))
 
     def test_bad_input_passes(self):
         out = subprocess.run([sys.executable, HOOK], input="not json", capture_output=True, text=True)
