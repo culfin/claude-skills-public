@@ -2,6 +2,14 @@
 
 Why things changed, not just what. Rules in the skills stay free of history; it lives here.
 
+## v4.64.1 — 2026-12-10
+
+**dev** — Owner decision of 10.12.2026. A static site served from `public/` with a PHP start page (`public/index.php`, bessersehen.la) was detected as `groups: none`, so `/dev` never loaded the "platform web" design rows for it.
+
+**Now**
+- `stack/INDEX.md`, row `web`: `index.php` with `<html` counts as well (root or one folder down, like `index.html`). Only an `index.php` that renders HTML counts, so a PHP API without markup stays undetected.
+- Test `test_html_rendering_index_php_in_a_subfolder_is_web` covers both cases.
+
 ## v4.64.0 — 2026-12-09
 
 **dev** — Owner decision of 09.12.2026 after an assessment of Unslop and Hallmark. Three gaps in the design phase:

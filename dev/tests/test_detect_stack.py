@@ -109,6 +109,14 @@ class DetectionTests(unittest.TestCase):
         f.package(deps=["svelte"])
         self.assertEqual(detected(f.root), {"stacks": ["svelte"], "groups": ["web"]})
 
+    def test_html_rendering_index_php_in_a_subfolder_is_web(self):
+        # v4.64.1: a static site served from public/ with a PHP start page (bessersehen.la) was "groups: none",
+        # so the "platform web" design rows never loaded. A PHP API without HTML stays undetected.
+        f = Fixture(self).write("public/index.php", "<?php $x = 1; ?>\n<!DOCTYPE html>\n<html lang=\"de\">")
+        self.assertEqual(detected(f.root), {"stacks": ["web"], "groups": ["web"]})
+        g = Fixture(self).write("public/index.php", "<?php echo json_encode(['ok' => true]);")
+        self.assertEqual(detected(g.root), {"stacks": [], "groups": []})
+
     def test_wordpress_plugin_header(self):
         f = Fixture(self).write("my-plugin.php", "<?php\n/*\n * Plugin Name: Demo\n */\n")
         self.assertEqual(detected(f.root)["stacks"], ["wordpress"])
