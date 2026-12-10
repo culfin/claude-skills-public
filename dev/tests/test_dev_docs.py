@@ -145,10 +145,11 @@ class DevDocsTests(unittest.TestCase):
         self.assertIn("go to one foreground fix dispatch", g)
         # Owner 29.11.2026: replays built planned tasks in the main session without a trace; the ledger names the path.
         x = " ".join((text("execution.md") + text("execution-waves.md")).split())
-        self.assertIn("Task 5: built inline — <reason> (main session; limits: `gate.md` Path)", x)
+        self.assertIn("Task 5: built inline — <reason> (main session; limits: `gate.md` Path; docs-only, generated: name the files)", x)
         # Owner 30.11.2026: large or security phases build inline only for the listed reasons (check-evidence.py).
         g2 = " ".join(text("gate.md").split())
-        self.assertIn("- Path: <n> dispatched, <n> built inline (<reasons>) | no plan — large/security: inline only "
+        # v4.66.0: every tier (a lead built and fixed a whole phase itself).
+        self.assertIn("- Path: <n> dispatched, <n> built inline (<reasons>) | no plan — inline only "
                       "`docs-only`, `generated`, `revert`, `no-agent: no subagent tool`", g2)
 
     def test_security_review_ignores_the_tier(self):
@@ -1458,14 +1459,32 @@ class DevDocsTests(unittest.TestCase):
         self.assertIn("dev/hooks/ui-question-check.py", text("tests/check-setup.sh"))
         self.assertTrue(os.access(DEV / "hooks" / "ui-question-check.py", os.X_OK))
 
+    def test_lead_does_not_write_product_code(self):
+        # 2026-12-10: two leads built and fixed phases themselves (Bash heredocs, sed -i, Edit; seven own fix
+        # rounds, no Fix agent, no build chain). Owner: dispatch, build chain first; a hook enforces it.
+        g = " ".join(text("gate.md").split())
+        self.assertIn("Never the main session's own edits, not even one line (`hooks/lead-edit-check.py` denies them).", g)
+        self.assertIn("attempt 1 not sensitive: `build-chain.py` first", g)
+        self.assertIn("writes no product code until the gate commit", " ".join(text("execution.md").split()))
+        # review C1: the debug flow inside a phase dispatches too (the hook would deny its own fix)
+        self.assertIn("the debugger flow to one subagent with `debugger.md` as its brief",
+                      " ".join(text("commands.md").split()))
+        self.assertIn("red → fix dispatch", text("gate-slim.md"))
+        setup = " ".join((DEV.parent / "SETUP.md").read_text().split())
+        self.assertIn("cmd = 'python3 \"$HOME/.claude/skills/dev/hooks/lead-edit-check.py\"'", setup)
+        self.assertIn('"matcher": "Edit|Write|MultiEdit|NotebookEdit|Bash"', setup)
+        self.assertIn("dev/hooks/lead-edit-check.py", text("tests/check-setup.sh"))
+        self.assertTrue(os.access(DEV / "hooks" / "lead-edit-check.py", os.X_OK))
+
     def test_setup_hook_registration_is_idempotent(self):
         # v4.65.0 review: `cmd in json.dumps(e)` never matched (json escapes the quotes in cmd), so a second run
         # added the hook again and it ran twice.
         import json, subprocess, sys, tempfile
         setup = (DEV.parent / "SETUP.md").read_text()
         snippets = re.findall(r"^python3 - (.*?)<<'PY'\n(.*?)\nPY$", setup, re.M | re.S)
-        hooks = {"gate-check.py": "Stop", "agent-model-check.py": "PreToolUse", "ui-question-check.py": "PreToolUse"}
-        self.assertEqual(len(snippets), 3)
+        hooks = {"gate-check.py": "Stop", "agent-model-check.py": "PreToolUse", "ui-question-check.py": "PreToolUse",
+                 "lead-edit-check.py": "PreToolUse"}
+        self.assertEqual(len(snippets), 4)
         for args, code in snippets:
             name = next(h for h in hooks if h in code)
             with self.subTest(hook=name), tempfile.TemporaryDirectory() as home:

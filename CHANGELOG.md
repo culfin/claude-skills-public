@@ -2,6 +2,29 @@
 
 Why things changed, not just what. Rules in the skills stay free of history; it lives here.
 
+## v4.66.0 — 2026-12-10
+
+**dev** — Owner's decision of 10.12.2026: two leads built and fixed phases themselves (Bash heredocs, `sed -i`, Edit; seven fix rounds of their own edits, no Fix agent, no build chain). During build and gate the main session now writes no product code; every fix goes to a fix dispatch, build chain first. A hook enforces it.
+
+**Now**
+- `gate.md` Step B: critical findings go to one fix dispatch, attempt 1 not sensitive through `build-chain.py` first; never the main session's own edits, not even one line. The `Path:` line allows inline only `docs-only`, `generated`, `revert`, `no-agent: no subagent tool`, for every phase size.
+- `execution.md`: the main session writes no product code until the gate commit; inline only with the ledger line `Task <n>: built inline — <reason>` first (`execution-waves.md`: docs-only and generated name their files).
+- `commands.md` Debug Flow: outside a `[~]`/`[!]` phase of this branch as before; inside one the obvious fix goes to a fix dispatch (`[~]` implementer, `[!]` Step B), the debugger flow to one subagent with `debugger.md` as its brief. Before, "an obvious fix is made" let the lead edit inside the gate.
+- `gate-slim.md`: red → fix dispatch (Step B; not a round).
+- `hooks/lead-edit-check.py` (new, PreToolUse on Edit, Write, MultiEdit, NotebookEdit, Bash): denies a main-session write of product code (code extensions, outside top-level `docs/`, `.dev/`, `.claude/`, `.superpowers/`, `.scratch/`, `.worktrees/` and any `node_modules`/`.git`) while ROADMAP.md has a `[~]`/`[!]` phase claimed by the checkout's branch and `/dev` is loaded in the transcript. Never a subagent (`agent_id`), never a session without `/dev`, never ROADMAP/STATE/`.dev` files. Edit/Write: denied every time with the dispatch to use. Bash: write targets read from the command (`>`, `>>`, `&>`, `tee`, `sed`/`perl`/`ruby -i`, `dd of=`, python/node code that opens a file for writing, heredocs fed to an interpreter or shell); denied once, the identical command in the same session and folder passes (shell parsing is a guess). Passes: a merge/rebase/cherry-pick/revert in progress, a write the same command undoes for that path (red-proof mutation, probe), and a ledger line in the phase file or this phase's SDD `progress.md` (revert/no-agent: the phase; docs-only/generated: only the files named). Fail-open on bad input.
+- `scripts/check-evidence.py`: the `Path:` check covers every tier from 10.12.2026 on (`RULE_SINCE`), not only sensitive phases.
+- `SETUP.md`: the hook, its registration and what it catches.
+
+**Words**: hot path 7,151 → 7,189, total 39,608 → 39,695.
+
+**Replay** (945 recent `/dev` main-session transcripts, the hook's filters offline): 2,822 main-session writes of product code inside an active phase (build: 226 Edit/Write + 1,568 Bash; gate: 115 + 913; 194 build and 162 gate sessions), both incidents among them. Of 100 checked by hand, 6 were legitimate (a revert, generated files, a probe without undo); those pass with the ledger line or on the repeated command. Hits outside an active phase are not denied.
+
+Tests (test-first): `hooks/test_lead_edit_check.py` 21 tests (deny every time for Edit, once for Bash; subagents, no `/dev`, other branch, exempt dirs, merge in progress, ledger reasons and their scope, stale SDD workspaces, undo by the same path, heredoc data vs code, in-place flag clusters, here-strings, `$((1<<N))`, a 45k-word command stays fast). `test_dev_docs.py` pins gate, execution, commands, gate-slim and SETUP wording; `test_check_evidence.py` the date of the all-tiers rule. Full suite: only the 8 failures main already has (`test_merge_when_green`, `test_stack_index` import errors, 6 × `test_base_run`).
+
+**Evals** (private eval repo, suite `dev-lead-edit`; `claude plugin eval`, 3 runs, opus, old = main, new = this branch): `gate-fix-small`, `gate-fix-sensitive`, `build-small-phase`, `gate-fix-late-round` 12/12 vs 12/12 (main's gate text already dispatched there); `debug-in-phase` (a red test inside `[!]`, "obvious one-line fix") 0/3 → 3/3: old edits it itself, citing "an obvious fix is made".
+
+**Reviews** (second model). First review: the debug flow still told the lead to edit inside a phase (fixed in `commands.md`); SDD `progress.md` ledgers were ignored; a docs-only/generated line opened the whole phase (now only the files named); any `git restore`/`stash` counted as an undo (now only for the same path, not `--staged`); `docs/` matched at any depth (now top level); heredoc briefs that quote commands were scanned as shell (now data); the retry key was the whole tool input (now the command); `&>` and `dd of=` were missed. Fix review: `perl -0pi`, `sed -ibak`, `ruby -i` missed (fixed); `cat <<EOF | python3` missed, `<<<` and `$((1<<N))` blanked the rest of the command (heredoc parser rewritten: terminator required, interpreter as a command word anywhere in the pipeline, several heredocs per line); stale SDD workspaces of earlier phases exempted later ones (now only `phase-<N>-…` or the `@plan:` stem); quadratic time on long commands (bounded); `git restore -S` counted as undo; file names like `python-fix.md` triggered scanning; `./` in ledger paths; cwd now part of the retry key. Not changed: "check-evidence loosened the check" — the old code returned no finding for every non-sensitive phase, the new one adds them.
+
 ## v4.65.3 — 2026-12-10
 
 **dev** — Owner's decision of 10.12.2026: an audit-only `/dev ui` run ("only review, no code change", report to a path) in a child task showed the owner no screen. `ui-review.md` had no audit-only mode, the task ended with a text report (a task passes a page only through `QUESTION … Screen: <path>`), and `screen-page.py` embedded the PNGs as they were, so the page reached 275 KB, too large for `html_render`.

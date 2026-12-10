@@ -2,7 +2,7 @@
 
 Only with ROADMAP.md frontmatter `defaults.gate: slim`. Replaces `gate.md`'s checklist and Steps A–C except Step B's triage (5); the rest stays.
 
-1. **Deterministic checks first:** Step D; red → fix (not a round). **Green rule:** every test or guard
+1. **Deterministic checks first:** Step D; red → fix dispatch (Step B; not a round). **Green rule:** every test or guard
    script the project defines (`package.json` `test:*`/`check:*`/`guard*`, the jobs CI runs) that the diff
    can reach also runs at the gate commit. A red one is a gap for a fix round, never a note or a follow-up;
    pre-existing only with the same red run on the phase base (both runs as evidence). Still red after

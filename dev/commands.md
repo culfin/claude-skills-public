@@ -63,8 +63,10 @@ On "drop it", "do something else", "stop", "cancel" or similar during an active 
 ## Debug Flow
 
 On `/dev debug [<description>]`; "fix crash", "why is this broken", "find bug". Red runs inside the gate: `gate.md` (Step B, Step D), not this flow.
-An obvious fix (typo, missing import or dependency, outdated test expectation — under 2 minutes) is
-made. Otherwise read and follow `debugger.md`, then back to the `[~]` phase.
+Outside a `[~]`/`[!]` phase of this branch, an obvious fix (typo, missing import or dependency, outdated test
+expectation — under 2 minutes) is made, else read and follow `debugger.md`. Inside one the main session writes
+no product code: the obvious fix goes to a fix dispatch (`[~]`: implementer, `execution.md`; `[!]`: `gate.md`
+Step B), the debugger flow to one subagent with `debugger.md` as its brief; then back to the phase.
 
 ## Skip Phase (`/dev skip`)
 
