@@ -39,17 +39,24 @@ def pytest_style_modules():
 
 def make_test(path):
     def run(self):
-        # `-p no:unittest`: a module's TestCase classes already run under unittest itself, not twice.
         # No PYTEST_ADDOPTS: `--collect-only` or `-k` there would pass without running the tests.
         env = {k: v for k, v in os.environ.items() if k != "PYTEST_ADDOPTS"}
-        r = subprocess.run([pytest_python(), "-m", "pytest", "-q", "-p", "no:cacheprovider", "-p", "no:unittest",
-                            str(path)], cwd=HERE.parents[1], env=env, capture_output=True, text=True)
+        # `-p no:unittest` only at the top: unittest runs a module's TestCase classes itself there, not twice;
+        # it never sees a subfolder without `__init__.py`, so pytest runs those classes there.
+        top = ["-p", "no:unittest"] if path.parent == HERE else []
+        r = subprocess.run([pytest_python(), "-m", "pytest", "-q", "-p", "no:cacheprovider", *top, str(path)],
+                           cwd=HERE.parents[1], env=env, capture_output=True, text=True)
         self.assertEqual(r.returncode, 0, f"pytest failed for {path.name}:\n{r.stdout}\n{r.stderr}")
     return run
 
 
 def load_tests(loader, standard_tests, pattern):
-    members = {f"test_{p.relative_to(HERE).with_suffix('').as_posix().replace('/', '_')}_under_pytest": make_test(p) for p in pytest_style_modules()}
+    members = {}
+    for p in pytest_style_modules():
+        name = "test_" + p.relative_to(HERE).with_suffix("").as_posix().replace("/", "__") + "_under_pytest"
+        if name in members:
+            raise RuntimeError(f"two modules map to {name}; rename one")  # never drop a module silently
+        members[name] = make_test(p)
     cls = type("PytestModules", (unittest.TestCase,), members)
     cls.__module__ = __name__
     return unittest.TestSuite([loader.loadTestsFromTestCase(cls)])
