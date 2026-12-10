@@ -2,6 +2,25 @@
 
 Why things changed, not just what. Rules in the skills stay free of history; it lives here.
 
+## v4.69.0 — 2026-12-10
+
+**dev** — Owner's request of 10.12.2026: close the known limits of the Codex sandbox from v4.67.0 (heavy runs invisible to other sessions, whole collector bin folders readable, `.pnpm` workspace links into the main checkout, `lsof` unchecked) and tidy the load brake.
+
+**Now**
+- Load brake across sessions: a `heavy run` inside the Codex sandbox asks the host. `codex-build.sh` starts `machine.py heavy broker <repo>` before the run; the sandbox writes a token to a want file in its private state copy, the broker holds a real slot for the repo in the shared state (renewed each minute) and answers `granted` or `wait <reason>` in a dir Codex can only read. heavy_max and the one-per-project rule now count Codex's runs. The slot goes when the last sandbox run ends (want file removed), on SIGTERM, when `codex-build.sh` dies (`--parent`), and the cleanup also runs `heavy unlock`. The broker reads the want file without following links, at most 65 bytes, only a 32-hex token counts.
+- Tools in a shared folder (`~/.local/bin`, a folder directly in `$HOME`, in a collector or directly in one, e.g. `~/.local/share/fnm`, `~/Library/pnpm`): only the tool's file is granted, linked from `tools/bin` at the front of the shells' PATH; never the folder. A tool inside a repo or credential folder is still skipped. pnpm's home is no longer granted, only its `store`.
+- `.pnpm` workspace links: node resolves dependencies through their real paths, so a workspace package reached through `node_modules/.pnpm` (hoisted or a package's own dependency) stays the main checkout's copy. It is now readable with every untracked path in it denied (`.env`, build output; its own `node_modules` stays readable); a package git does not track, and the checkout root, get no grant.
+- `lsof` works in the sandbox (real probe); binding a port does not (network off). `port take` there now says so and exits 3 instead of reporting every port as taken.
+- `machine.py` removes `.state-*.tmp` files a killed writer left (older than 10 min; the file or link itself, never a target or dir) on the next locked pass.
+- Permission probe (`RULE_REV` 10): a stand-in broker dir is readable and not writable.
+- `DEV_CODEX_LINK_FAIL=1` (tests only) makes the dependency linking fail after its first dir.
+
+**Words**: no change to the skill text (scripts only).
+
+**Decision** (owner, 10.12.2026): the Fix review stays **standard** (sonnet), no Opus final review: both found 36/36 planted defects, Opus cost 2.5 times as much. Reconsider only after a second, harder multi-file test. `models.md` and `gate.md` already say so; nothing to change.
+
+Tests: `test_codex_build.py` (shared slot held during a Codex heavy run and freed after; a slot another session takes after Codex started blocks it at heavy_max 1; file grant plus PATH link for a tool in `~/.local/bin`, nothing of the folder; collector, `$HOME` and deep-install cases; a tool in a repo skipped; pnpm home only its store; `.pnpm` workspace targets read with `.env` and build output denied, root and untracked packages left out; a failing link-deps run leaves no links and the build goes on) — red on main, green here; `test_machine.py` (broker grant, wait reason, release, junk or linked want files, parent gone, temp sweep incl. links and fresh files, `port take` without bind permission). Real Codex probes: sandbox `heavy run` showed up in the host's shared state for the run's 6 s and was freed after it; broker dir and shared state not writable or readable from the sandbox; single-file grants through a PATH link run a binary and a script, the sibling files and the folder listing stay blocked; `lsof` runs.
+
 ## v4.68.0 — 2026-12-10
 
 **dev** — Owner's decision of 10.12.2026: gate fix rounds cascaded — each Fix review found one more small finding (a loose assertion, a display detail) and started another round. From fix round 3 on such findings go to the quality register; real criticals keep blocking.

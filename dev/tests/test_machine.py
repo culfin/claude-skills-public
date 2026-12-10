@@ -578,3 +578,173 @@ def test_stop_is_off_in_the_codex_sandbox(tmp_path):
     r = m(tmp_path, "port", "free", "5999", "--holder", "a", "--stop", DEV_MACHINE_SANDBOX="1")
     assert r.returncode == 4 and "sandbox" in r.stderr
     assert not (tmp_path / "state.json").exists()
+
+
+def test_stale_state_temp_files_are_removed_on_the_next_lock(tmp_path):
+    # A writer killed between mkstemp and os.replace leaves .state-*.tmp behind: the next locked pass removes
+    # those older than 10 min, never another name, a fresh one (a writer may still use it) or a link's target.
+    old = time.time() - 11 * 60
+    victim = tmp_path / "victim.txt"
+    victim.write_text("keep\n")
+    home = tmp_path / "mh"
+    home.mkdir()
+    for name in (".state-old.tmp", ".state-new.tmp", "other.tmp", ".state-old.json"):
+        (home / name).write_text("{}")
+    (home / ".state-link.tmp").symlink_to(victim)
+    (home / ".state-dir.tmp").mkdir()
+    for name in (".state-old.tmp", "other.tmp", ".state-old.json", ".state-dir.tmp"):
+        os.utime(home / name, (old, old))
+    os.utime(home / ".state-link.tmp", (old, old), follow_symlinks=False)
+    assert m(home, "status").returncode == 0
+    left = sorted(p.name for p in home.iterdir())
+    assert ".state-old.tmp" not in left and ".state-link.tmp" not in left
+    assert {".state-new.tmp", "other.tmp", ".state-old.json", ".state-dir.tmp"} <= set(left)
+    assert victim.read_text() == "keep\n"
+
+
+def _broker(host, reply, want, parent, holder="codex-build:t", project="repo"):
+    e = {**os.environ, "DEV_MACHINE_HOME": str(host), "DEV_LOAD": "0", "DEV_BROKER_POLL": "0.05"}
+    return subprocess.Popen([sys.executable, str(SCRIPT), "heavy", "broker", project, "--holder", holder,
+                             "--want", str(want), "--reply", str(reply), "--parent", str(parent)],
+                            env=e, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+
+
+def _until(cond, secs=5.0):
+    end = time.monotonic() + secs
+    while time.monotonic() < end:
+        if cond():
+            return True
+        time.sleep(0.05)
+    return cond()
+
+
+def _host_heavy(host):
+    try:
+        return json.loads((host / "state.json").read_text()).get("heavy", {})
+    except FileNotFoundError:
+        return {}
+
+
+def _layout(tmp_path):
+    host, sbx, reply = tmp_path / "host", tmp_path / "sbx", tmp_path / "reply"
+    for d in (host, sbx, reply):
+        d.mkdir()
+    return host, sbx, reply
+
+
+def _sandbox(sbx, reply, *args):
+    return m(sbx, *args, DEV_MACHINE_SANDBOX="1", DEV_MACHINE_BROKER=str(reply), DEV_HEAVY_POLL="0.05")
+
+
+def test_a_codex_heavy_run_holds_a_slot_in_the_shared_state_while_it_runs(tmp_path):
+    # Codex's heavy runs counted only in its private copy; the host's broker now holds a real slot for them.
+    host, sbx, reply = _layout(tmp_path)
+    b = _broker(host, reply, sbx / "host-slot.want", os.getpid())
+    try:
+        probe = ("import json,sys; h=json.load(open(sys.argv[1]))['heavy'];"
+                 "sys.exit(0 if h.get('repo',{}).get('holder')=='codex-build:t' else 9)")
+        r = _sandbox(sbx, reply, "heavy", "run", "/wt", "--holder", "codex-build", "--wait-min", "0.2", "--",
+                     sys.executable, "-c", probe, str(host / "state.json"))
+        assert r.returncode == 0, r.stderr
+        assert _until(lambda: "repo" not in _host_heavy(host)), _host_heavy(host)
+        assert not (sbx / "host-slot.want").exists()
+    finally:
+        b.terminate()
+        b.wait(5)
+
+
+def test_a_codex_heavy_run_waits_for_heavy_max_across_sessions(tmp_path):
+    host, sbx, reply = _layout(tmp_path)
+    (host / "config.json").write_text('{"heavy_max": 1}')
+    assert m(host, "heavy", "lock", "other", "--holder", "x").returncode == 0
+    b = _broker(host, reply, sbx / "host-slot.want", os.getpid())
+    try:
+        r = _sandbox(sbx, reply, "heavy", "run", "/wt", "--holder", "codex-build", "--wait-min", "0.01", "--",
+                     sys.executable, "-c", "pass")
+        assert r.returncode == 5 and "runs 1 of 1" in r.stderr, r.stderr
+        assert "codex-build" not in json.dumps(_host_heavy(host))
+        assert _until(lambda: not (sbx / "host-slot.want").exists())
+        assert m(host, "heavy", "unlock", "other", "--holder", "x").returncode == 0
+        r = _sandbox(sbx, reply, "heavy", "run", "/wt", "--holder", "codex-build", "--wait-min", "0.2", "--",
+                     sys.executable, "-c", "pass")
+        assert r.returncode == 0, r.stderr
+    finally:
+        b.terminate()
+        b.wait(5)
+
+
+def test_the_broker_frees_its_slot_when_its_parent_is_gone_or_it_is_stopped(tmp_path):
+    host, sbx, reply = _layout(tmp_path)
+    parent = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)"])
+    b = _broker(host, reply, sbx / "host-slot.want", parent.pid)
+    try:
+        assert _sandbox(sbx, reply, "heavy", "lock", "/wt", "--holder", "codex-build", "--wait-min", "0.2").returncode == 0
+        assert _until(lambda: "repo" in _host_heavy(host))
+        parent.kill()
+        parent.wait()
+        assert b.wait(5) == 0
+        assert "repo" not in _host_heavy(host)
+    finally:
+        parent.kill()
+        b.kill()
+    b = _broker(host, reply, sbx / "host-slot.want", os.getpid())
+    assert _until(lambda: "repo" in _host_heavy(host))      # the sandbox's lock is still there
+    b.terminate()
+    assert b.wait(5) == 0 and "repo" not in _host_heavy(host)
+
+
+def test_the_broker_ignores_a_planted_want_link_or_junk(tmp_path):
+    host, sbx, reply = _layout(tmp_path)
+    secret = tmp_path / "secret"
+    secret.write_text("abcdef0123456789\n")
+    (sbx / "host-slot.want").symlink_to(secret)
+    b = _broker(host, reply, sbx / "host-slot.want", os.getpid())
+    try:
+        time.sleep(0.5)
+        assert "repo" not in _host_heavy(host)
+        (sbx / "host-slot.want").unlink()
+        (sbx / "host-slot.want").write_text("not a token; rm -rf /\n" * 100)
+        time.sleep(0.5)
+        assert "repo" not in _host_heavy(host)
+        assert not (reply / "granted").exists()
+    finally:
+        b.terminate()
+        b.wait(5)
+
+
+def test_port_take_says_so_where_binding_is_not_permitted(tmp_path, monkeypatch, capsys):
+    # Probe 10.12.2026 in the real Codex sandbox (network off): bind and loopback connect fail with EPERM, lsof
+    # works. Every port looked taken and `port take` said "no free port"; now it names the cause.
+    import errno
+    import importlib.util
+    spec = importlib.util.spec_from_file_location("machine_mod2", SCRIPT)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    monkeypatch.setenv("DEV_MACHINE_HOME", str(tmp_path))
+
+    class Sock:
+        def __init__(self, *a):
+            pass
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *a):
+            return False
+
+        def settimeout(self, t):
+            pass
+
+        def connect_ex(self, addr):
+            return errno.EPERM
+
+        def bind(self, addr):
+            raise PermissionError(errno.EPERM, "Operation not permitted")
+
+        def close(self):
+            pass
+
+    monkeypatch.setattr(mod.socket, "socket", Sock)
+    rc = mod.main(["port", "take", "p", "--holder", "a", "--from", "3000", "--to", "3001"])
+    assert rc == 3
+    assert "not permitted here" in capsys.readouterr().err

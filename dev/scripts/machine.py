@@ -11,6 +11,7 @@
   python3 machine.py heavy unlock <project> --holder <name>
   python3 machine.py heavy status          the heavy locks only
   python3 machine.py status                ports and heavy locks
+  python3 machine.py heavy broker <project> --holder <name> --want <file> --reply <dir> --parent <pid>   codex-build.sh only
 
 A heavy run is a full test suite, a release build, a container build, a base run. The brake: at most one per
 project and heavy_max per machine (default 2), and none starts while the 1-minute load average is above
@@ -30,7 +31,13 @@ A port is free when no entry holds it and nothing listens on it. Entries expire 
 after 3 h), so a crashed session blocks nobody for long; a `heavy run` entry goes as soon as its process is gone
 and stays while it lives, at most 12 h. Renew by taking again with the same holder. A link port (`port take --link`, the server behind a Prototype:/URL: link) keeps its entry while its
 server listens, past 12 h (--keep <port> renews one): taken even though it listens, exit 4 when another holder has it.
-State: $DEV_MACHINE_HOME/state.json (default ~/.claude/dev-machine), guarded by a file lock.
+State: $DEV_MACHINE_HOME/state.json (default ~/.claude/dev-machine), guarded by a file lock; temp files a killed
+writer left (.state-*.tmp, over 10 min old) go on the next pass.
+Codex sandbox ($DEV_MACHINE_SANDBOX, a private state copy; codex-build.sh): with $DEV_MACHINE_BROKER (a dir the host
+writes, Codex only reads) a heavy slot is asked of the host's `heavy broker`, which holds a real one in the shared state
+while the sandbox holds any (`<--want file>` exists), so heavy_max counts Codex's runs too; it frees it when the want
+file goes, on SIGTERM or when --parent ends. `port free --stop` is off there; `port take` says so where binding a port
+is not permitted (network off).
 Exit codes: 0 ok, 2 usage (an unknown command lists the valid ones), 3 no free port, 4 not the holder (`--stop` of a
 port nobody took kills nothing), 7 `port check` found a server still up or `--stop` could not end it or the listener
 is a container runtime/system service (never stopped), 5 heavy
@@ -44,6 +51,8 @@ import fcntl
 import json
 import math
 import os
+import re
+import secrets
 import signal
 import socket
 import stat
@@ -112,6 +121,23 @@ def valid(e, port=False) -> bool:
             and isinstance(pids, list) and all(isinstance(p, int) and not isinstance(p, bool) for p in pids))
 
 
+TEMP_TTL = 600
+
+
+def sweep_temps():
+    """Remove .state-*.tmp a killed writer left (older than TEMP_TTL, judged by lstat): the file or link itself,
+    never a link's target, never a dir or another name. Runs under the lock, so no writer is between its steps."""
+    now = time.time()
+    with contextlib.suppress(OSError), os.scandir(home()) as it:
+        for e in it:
+            if not (e.name.startswith(".state-") and e.name.endswith(".tmp")):
+                continue
+            with contextlib.suppress(OSError):
+                st = e.stat(follow_symlinks=False)
+                if (stat.S_ISREG(st.st_mode) or stat.S_ISLNK(st.st_mode)) and now - st.st_mtime > TEMP_TTL:
+                    os.unlink(e.path)
+
+
 @contextlib.contextmanager
 def state():
     """The state dict, locked for the whole block and saved after it; expired and invalid entries dropped.
@@ -125,6 +151,7 @@ def state():
         if not stat.S_ISREG(os.fstat(fd).st_mode):
             raise Broken(f"{home() / 'state.lock'} is not a regular file; remove it by hand")
         fcntl.flock(lock, fcntl.LOCK_EX)
+        sweep_temps()
         path = home() / "state.json"
         try:
             text = read_plain(path)
@@ -233,6 +260,19 @@ def listening(port: int) -> bool:
     return False
 
 
+def bind_denied() -> bool:
+    """Binding any local port is refused (EPERM/EACCES: the Codex sandbox with network off), so listening() would
+    call every port taken."""
+    with socket.socket(socket.AF_INET) as s:
+        try:
+            s.bind(("127.0.0.1", 0))
+        except PermissionError:
+            return True
+        except OSError:
+            return False
+    return False
+
+
 def lsof_pids(port: int):
     """Pids of this user's processes listening on the port, or None where lsof is missing."""
     try:
@@ -319,6 +359,10 @@ def cmdline(pid: int) -> str:
 
 
 def port_take(a) -> int:
+    if bind_denied():
+        print("port take: binding a port is not permitted here (Codex sandbox, network off): no server can run; "
+              "name what needs one under open:", file=sys.stderr)
+        return 3
     with state() as st:
         if a.keep is not None:
             e = st["ports"].get(str(a.keep))
@@ -388,11 +432,67 @@ def port_check(a) -> int:
     return 7 if left else 0
 
 
+WANT = "host-slot.want"
+
+
+def broker_dir():
+    """The host broker's reply dir, only in the Codex sandbox; None elsewhere."""
+    d = os.environ.get("DEV_MACHINE_BROKER")
+    return Path(d) if d and os.environ.get("DEV_MACHINE_SANDBOX") else None
+
+
+def read_small(path, limit=200):
+    """At most `limit` bytes of a regular file, never through a symlink; None if missing or unusable."""
+    try:
+        fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | getattr(os, "O_NONBLOCK", 0))
+    except OSError:
+        return None
+    try:
+        if not stat.S_ISREG(os.fstat(fd).st_mode):
+            return None
+        return os.read(fd, limit).decode("utf-8", "replace")
+    except OSError:
+        return None
+    finally:
+        os.close(fd)
+
+
+def token_of(path):
+    """The token of a want file: 32 hex digits, else None (junk or a planted link counts as no request)."""
+    t = (read_small(path, 65) or "").strip()
+    return t if re.fullmatch(r"[0-9a-f]{32}", t) else None
+
+
+def want_token():
+    """The sandbox's request for a host slot (created when missing); the caller holds the state lock."""
+    path = home() / WANT
+    tok = token_of(path)
+    if tok:
+        return tok
+    with contextlib.suppress(FileNotFoundError):
+        os.unlink(path)                         # junk or a link: replaced, never followed
+    tok = secrets.token_hex(16)
+    fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
+    with os.fdopen(fd, "w") as fh:
+        fh.write(tok + "\n")
+    return tok
+
+
+def drop_want(st):
+    """No slot of this sandbox left: withdraw the request, so the host frees its slot."""
+    if broker_dir() is not None and not any(e.get("sbx") for e in st["heavy"].values()):
+        with contextlib.suppress(FileNotFoundError):
+            os.unlink(home() / WANT)
+
+
 def acquire(project, holder, wait_min, pid=None):
-    """Take or join the project's heavy slot: (0, None), or (5, why it was not taken). pid None = `heavy lock`."""
-    limit, max_load = limits()
-    deadline = time.monotonic() + wait_min * 60
-    poll = float(os.environ.get("DEV_HEAVY_POLL") or 30)
+    """Take or join the project's heavy slot: (0, None), or (5, why it was not taken). pid None = `heavy lock`.
+    In the Codex sandbox with a broker the host decides (its slot counts in the shared state); the private copy
+    only tracks this sandbox's own runs."""
+    brk = broker_dir()
+    limit, max_load = limits() if brk is None else (0, 0.0)
+    deadline = time.monotonic() + (wait_min * 60 if brk is None else max(wait_min * 60, 5))  # the host polls each second
+    poll = float(os.environ.get("DEV_HEAVY_POLL") or (30 if brk is None else 0.5))  # the broker's answer is a file
     told = None
     while True:
         with state() as st:
@@ -404,24 +504,38 @@ def acquire(project, holder, wait_min, pid=None):
                 if pid is not None:
                     mine.setdefault("pids", []).append(pid)
                 return 0, None
-            load = load1()
-            if mine:
-                why = f"{project} already runs one ({mine['holder']})"
-            elif len(st["heavy"]) >= limit:
-                why = f"the machine runs {len(st['heavy'])} of {limit}"
-            elif load > max_load:
-                why = f"load {load:g} > {max_load:g} (1-minute load average; DEV_HEAVY_LOAD or config.json heavy_load)"
+            if brk is not None:
+                tok = want_token()
+                if mine:
+                    why = f"{project} already runs one ({mine['holder']})"
+                elif read_small(brk / "granted", 65) == tok + "\n":
+                    st["heavy"][project] = ({"holder": holder, "at": time.time(), "lock": True, "sbx": True}
+                                           if pid is None else
+                                           {"holder": holder, "at": time.time(), "pids": [pid], "sbx": True})
+                    return 0, None
+                else:
+                    why = ((read_small(brk / "wait") or "").strip().splitlines() or [""])[0]
+                if time.monotonic() >= deadline:
+                    drop_want(st)
             else:
-                st["heavy"][project] = ({"holder": holder, "at": time.time(), "lock": True} if pid is None
-                                        else {"holder": holder, "at": time.time(), "pids": [pid]})
-                return 0, None
+                load = load1()
+                if mine:
+                    why = f"{project} already runs one ({mine['holder']})"
+                elif len(st["heavy"]) >= limit:
+                    why = f"the machine runs {len(st['heavy'])} of {limit}"
+                elif load > max_load:
+                    why = f"load {load:g} > {max_load:g} (1-minute load average; DEV_HEAVY_LOAD or config.json heavy_load)"
+                else:
+                    st["heavy"][project] = ({"holder": holder, "at": time.time(), "lock": True} if pid is None
+                                            else {"holder": holder, "at": time.time(), "pids": [pid]})
+                    return 0, None
         if time.monotonic() >= deadline:
-            return 5, why + (f", gave up after {wait_min:g} min" if wait_min else "")
+            return 5, (why or "the host's load brake did not answer") + (f", gave up after {wait_min:g} min" if wait_min else "")
         reason = "load" if why.startswith("load ") else why  # a changing load value is the same reason
-        if reason != told:
+        if reason and reason != told:
             told = reason
             print(f"waiting: {why}", file=sys.stderr, flush=True)
-        time.sleep(min(poll, max(0.1, deadline - time.monotonic())))
+        time.sleep(min(poll, max(0.1 if brk is None else 0.02, deadline - time.monotonic())))
 
 
 def heavy_lock(a) -> int:
@@ -444,6 +558,7 @@ def release(project, holder, pid):
         e["pids"] = [p for p in e.get("pids", []) if p != pid]
         if not e["pids"] and not e.get("lock"):
             st["heavy"].pop(project, None)
+            drop_want(st)
 
 
 def heavy_run(a) -> int:
@@ -501,7 +616,76 @@ def heavy_unlock(a) -> int:
             e.pop("lock", None)
         else:
             st["heavy"].pop(a.project, None)
+            drop_want(st)
     return 0
+
+
+def put(path, text):
+    """Write a reply file of the broker atomically (its dir is the host's; Codex only reads it)."""
+    fd, tmp = tempfile.mkstemp(dir=path.parent, prefix=".reply-")
+    try:
+        with os.fdopen(fd, "w") as fh:
+            fh.write(text)
+        os.replace(tmp, path)
+    except BaseException:
+        with contextlib.suppress(OSError):
+            os.unlink(tmp)
+        raise
+
+
+def heavy_broker(a) -> int:
+    """codex-build.sh: while the sandbox's want file holds a token, hold a heavy slot for it in the shared state
+    (a lock of --holder, renewed each minute) and answer `granted` with that token, else `wait` with the reason.
+    The want file is Codex's: read without following links, at most 65 bytes, only a 32-hex token counts."""
+    poll = float(os.environ.get("DEV_BROKER_POLL") or 1)
+    reply, want = Path(a.reply), Path(a.want)
+    stop = []
+    for sig in (signal.SIGTERM, signal.SIGHUP, signal.SIGINT):
+        signal.signal(sig, lambda signum, _f: stop.append(signum))
+    have, granted, renewed, said = False, None, 0.0, None
+
+    def parent_alive():
+        try:
+            os.kill(a.parent, 0)
+        except ProcessLookupError:
+            return False
+        except PermissionError:
+            return True
+        return True
+
+    try:
+        while not stop and parent_alive():
+            tok = token_of(want)
+            if tok:
+                if not have or time.time() - renewed > 60:
+                    rc, why = acquire(a.project, a.holder, 0)
+                    if rc == 0:
+                        have, renewed = True, time.time()
+                    elif not have and why != said:
+                        put(reply / "wait", why + "\n")
+                        said = why
+                if have and granted != tok:
+                    put(reply / "granted", tok + "\n")
+                    granted = tok
+            elif have:
+                with contextlib.suppress(FileNotFoundError):
+                    os.unlink(reply / "granted")
+                unlock(a.project, a.holder)
+                have, granted = False, None
+            time.sleep(poll)
+    finally:
+        with contextlib.suppress(FileNotFoundError):
+            os.unlink(reply / "granted")
+        if have:
+            unlock(a.project, a.holder)
+    return 0
+
+
+def unlock(project, holder):
+    with state() as st:
+        e = st["heavy"].get(project)
+        if e and e["holder"] == holder:
+            st["heavy"].pop(project, None)
 
 
 def _heavy_lines(st, now):
@@ -532,7 +716,7 @@ def status(_a) -> int:
     return 0
 
 
-COMMANDS = "port take, port free, port check, heavy run, heavy lock, heavy unlock, heavy status, status"
+COMMANDS = "port take, port free, port check, heavy run, heavy lock, heavy unlock, heavy status, status"  # + heavy broker (codex-build.sh)
 
 
 class Parser(argparse.ArgumentParser):
@@ -578,6 +762,13 @@ def main(argv=None) -> int:
     unlock.add_argument("--holder", required=True)
     unlock.set_defaults(fn=heavy_unlock)
     heavy.add_parser("status").set_defaults(fn=heavy_status)
+    broker = heavy.add_parser("broker")
+    broker.add_argument("project")
+    broker.add_argument("--holder", required=True)
+    broker.add_argument("--want", required=True)
+    broker.add_argument("--reply", required=True)
+    broker.add_argument("--parent", type=int, required=True)
+    broker.set_defaults(fn=heavy_broker)
     sub.add_parser("status").set_defaults(fn=status)
     argv = list(sys.argv[1:] if argv is None else argv)
     cmd = argv[argv.index("--") + 1:] if "--" in argv else []  # heavy run's command, kept apart from its options

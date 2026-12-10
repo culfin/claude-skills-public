@@ -18,6 +18,7 @@ an unreadable directory ends the command with exit 4 and `unreadable: <path>` or
 failed`, never a silently shorter list.
 """
 import argparse
+import contextlib
 import fnmatch
 import json
 import re
@@ -475,10 +476,18 @@ def unsafe(d, home, blocked):
     return any(d == b or inside(d, b) or inside(b, d) or under(d, b) for b in blocked)
 
 
+def collected(d, home):
+    """A folder directly in a collector (~/.local/bin, ~/.local/share/fnm, ~/Library/pnpm): one manager's or
+    many tools' home, with more in it than the tool."""
+    return inside(d, home) and os.path.dirname(os.path.relpath(d, home)) in COLLECTORS
+
+
 def cmd_toolchain(a):
     """`read <dir>` per toolchain prefix (node, pnpm, python3 ... as found on --path, resolved through
-    symlinks: ~/.local/bin/node lands in its install dir), `bin <dir>` per real bin dir and `skip <tool> <dir>`
-    per tool whose dir cannot be granted."""
+    symlinks: ~/.local/bin/node lands in its install dir), `bin <dir>` per real bin dir, `file <tool> <file>`
+    per tool whose folder is shared (in $HOME directly, a collector or a folder directly in one: only the
+    file is granted, the caller puts a link to it on PATH) and `skip <tool> <dir>` per tool that cannot be
+    granted at all (in a repo or credential folder)."""
     home = os.path.realpath(a.home)
     blocked = [os.path.realpath(b) for b in a.block]
     seen, reads = set(), []
@@ -491,11 +500,13 @@ def cmd_toolchain(a):
         if system_dir(d):
             continue                    # readable already (:minimal)
         prefix = os.path.dirname(d) if os.path.basename(d) == "bin" else d
-        if unsafe(prefix, home, blocked):
-            prefix = d
-            if unsafe(prefix, home, blocked):
+        if unsafe(prefix, home, blocked) or collected(prefix, home):
+            if any(real == b or inside(real, b) or under(real, b) for b in blocked) or not os.path.isfile(real):
                 print(f"skip {tool} {d}")       # the prompt names it: no chasing a missing tool
-                continue
+            elif f"file {tool}" not in seen:
+                seen.add(f"file {tool}")
+                print(f"file {tool} {real}")
+            continue
         lines = [] if any(prefix == r or inside(prefix, r) for r in reads) else [f"read {prefix}"]
         reads += [prefix] if lines else []
         if os.path.basename(real) == tool and os.path.basename(d) == "bin":   # its bin dir may stand in for a symlink dir
@@ -539,6 +550,50 @@ def link_entry(src, dest, main, top):
     os.symlink(target, dest, target_is_directory=os.path.isdir(target))
 
 
+def pnpm_workspace_targets(src, main, top):
+    """Workspace packages that node_modules/.pnpm links to (hoisted `.pnpm/node_modules/<pkg>` or a package's
+    own `.pnpm/<pkg>@<v>/node_modules/<dep>`): dirs in the main checkout outside any node_modules. Node resolves
+    a dependency through its real path, so these links reach the main checkout from the worktree too."""
+    found = set()
+    store = os.path.join(src, ".pnpm")
+
+    def scan(nm):
+        try:
+            entries = os.listdir(nm)
+        except OSError:
+            return
+        for e in entries:
+            p = os.path.join(nm, e)
+            if e.startswith("@") and os.path.isdir(p) and not os.path.islink(p):
+                scan(p)
+            elif os.path.islink(p):
+                t = os.path.realpath(p)
+                rel = os.path.relpath(t, main)
+                if (inside(t, main) and not inside(t, top) and t != top and os.path.isdir(t)
+                        and "node_modules" not in rel.split(os.sep) and rel.split(os.sep)[0] != ".git"):
+                    found.add(t)
+    if os.path.isdir(store) and not os.path.islink(store):
+        scan(os.path.join(store, "node_modules"))
+        with contextlib.suppress(OSError):
+            for e in os.listdir(store):
+                if e != "node_modules":
+                    scan(os.path.join(store, e, "node_modules"))
+    return sorted(found)
+
+
+def untracked(main, pkg):
+    """The untracked paths (ignored ones too: .env, build output) of a package dir in the main checkout, as git
+    lists them (an untracked dir once), except node_modules; None if git cannot tell."""
+    try:
+        out = subprocess.run(["git", "-C", main, "-c", "core.fsmonitor=", "ls-files", "-z", "--others",
+                              "--directory", "--", os.path.relpath(pkg, main)],
+                             capture_output=True, check=True, timeout=60).stdout
+    except (OSError, subprocess.SubprocessError):
+        return None
+    paths = [os.fsdecode(x).rstrip("/") for x in out.split(b"\0") if x]
+    return [os.path.join(main, x) for x in paths if os.path.basename(x) != "node_modules"]
+
+
 def cmd_link_deps(a):
     """For a linked worktree without any node_modules of its own: each node_modules of the main checkout
     (not nested in another) whose worktree twin is missing and git-ignored becomes a real directory there
@@ -548,7 +603,10 @@ def cmd_link_deps(a):
     each created dir (NUL-separated) as soon as it exists, for the cleanup, which removes them again.
     Each created dir holds a marker file; one a killed run left behind (marked, or still empty) is
     removed first, also when another one is an install of its own. A dir that fails to fill is removed
-    and skipped: linking is a convenience, never a reason to lose the build."""
+    and skipped: linking is a convenience, never a reason to lose the build. A workspace package that
+    node_modules/.pnpm links to (a dependency reaches it through its real path, the main checkout's) is
+    printed as `read <dir>`, each untracked path in it (ignored ones too) as `deny <path>`, its own
+    node_modules excepted; one git does not track is skipped."""
     main, top = os.path.realpath(a.main), os.path.realpath(a.top)
     plan, own = [], False
     # Unreadable folders are skipped; only folders the worktree has too are entered, so build output
@@ -577,6 +635,7 @@ def cmd_link_deps(a):
             own = True                  # the worktree has an install of its own: mix nothing in
     if own:
         return 0
+    linked = []
     with open(a.made, "wb") as made:
         for src, dest in plan:
             reldest = os.path.relpath(dest, top)
@@ -587,6 +646,8 @@ def cmd_link_deps(a):
                 try:
                     os.mkdir(dest)
                     made.write(reldest.encode("utf-8", "surrogateescape") + b"\0"); made.flush()
+                    if os.environ.get("DEV_CODEX_LINK_FAIL"):
+                        raise SystemExit("link-deps: failing on purpose (DEV_CODEX_LINK_FAIL, tests)")
                     open(os.path.join(dest, LINKS_MARK), "w").close()
                     for entry in sorted(os.listdir(src)):
                         if entry not in NODE_CACHES:
@@ -596,6 +657,17 @@ def cmd_link_deps(a):
                     print(f"skip {reldest}: {exc.strerror or exc}", file=sys.stderr)
                     continue
                 print(f"read {os.path.realpath(src)}")
+                linked.append(src)
+    # Workspace packages reached through .pnpm stay the main checkout's: readable, but only what git tracks
+    # there (and their node_modules); every untracked path in them (.env, build output) is denied.
+    for pkg in sorted({t for src in linked for t in pnpm_workspace_targets(src, main, top)}):
+        deny = untracked(main, pkg)
+        if deny is None or pkg in deny:
+            print(f"skip {os.path.relpath(pkg, main)}: not tracked by git", file=sys.stderr)
+            continue
+        for p in deny:
+            print(f"deny {p}")
+        print(f"read {pkg}")
     return 0
 
 
