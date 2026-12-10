@@ -189,7 +189,7 @@ substitute counts (same analyzer in another subagent, or an equivalent tool), ne
   ADR or the threat model; `Q` for the owner. **`F` in a changed file or against a criterion is critical.**
   **So is a weak test in a file the phase diff changes** (cannot fail, green on the phase base, too loose,
   a mock or copy instead of the real path, a guard that misses cases — a guard test globs its files and reports a
-  planted `self-test` violation): it joins this gate's fix dispatch; `add` refuses it.
+  planted `self-test` violation): it joins this gate's fix dispatch; `add` refuses it before round 3.
   FP → `Not findings:` with reason and reference; Q → `add --class Q --priority <P1–P3>` as
   below (the next Quality phase asks it, no halt now) and `Questions:`.
   The rest, one entry per cause however small: `python3 "$DEV_DIR/scripts/quality-register.py" add --class
@@ -204,10 +204,15 @@ substitute counts (same analyzer in another subagent, or an equivalent tool), ne
   requirement (a weakened criterion is critical), only on the fix diff against the wave's `@state`, untracked files included:
   `git diff <@state of the wave> $(python3 "$DEV_DIR/scripts/check-evidence.py" id)`. Add `- [ ] Fix review` (and
   `- [ ] Similar-bugs scan` if a defect was fixed) now; tick Fix review with the merged result.
-- A Fix review with a new critical finding starts the next round. Two analyses disagree → the
+- A Fix review with a new critical finding starts the next round k (fix dispatches run + 1). **From k = 3 on (full
+  gate only)** it goes to the register (`add … --round <k>`) and `Register: … late: <ids>` instead, only if all hold:
+  critical by the triage alone (`F` in a changed file, a weak test); no analyzer rated it critical; no broken
+  criterion, regression of an earlier fix, security, data-loss or `R-reachable` risk; it touches neither the fix
+  diff's lines nor a fixed finding's file or `--key`. Else, or in doubt, it blocks; in a fixed finding's area it is
+  that finding's next attempt (`models.md` tier), in every round. A red run always blocks. Two analyses disagree → the
   requirement's wording decides; it does not → ask the user (once per run). **The limit counts attempts per
   finding, not rounds:** halt and report when the same critical finding — or a regression caused by
-  an earlier fix — is still open after 3 attempts. New, different findings neither reset nor use up a count; rounds that only implement a user decision, only change test code, or only take along notes do not count. Backstop: halt after 6 counted rounds.
+  an earlier fix — is still open after 3 attempts. Other new findings neither reset nor use up a count; rounds that only implement a user decision, only change test code, or only take along notes do not count. Backstop: halt after 6 counted rounds.
 
 ## Step C — Similar-bugs
 
@@ -250,7 +255,7 @@ In `docs/gates/phase-<N>.md` before the gate commit:
 - Criteria: <C1 met (<test>); C2 untested → test added; …>; effect probe: <C2 red | none>
 - Criticals: <finder — what; finder — what (Codex alone, Step D too) | none>
 - Skipped checks: <none | check — reason, one per skipped item>
-- Register: <n new, m repeats — ids | none>; Not findings: <finder — what — reason, reference | none>
+- Register: <n new, m repeats — ids; late: ids | none>; Not findings: <finder — what — reason, reference | none>
 - Questions: <ids | none>
 - Known pre-existing failures: <none | test, evidence it fails on the base, follow-up>
 ```

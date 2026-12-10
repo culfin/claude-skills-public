@@ -1143,7 +1143,7 @@ class DevDocsTests(unittest.TestCase):
             self.assertIn(needle, step_b)
         self.assertNotIn("Minor (deferred)", gate)
         self.assertIn("complex ones: one register entry per pattern", gate.split("## Step C", 1)[1])
-        for needle in ("- Register: <n new, m repeats — ids | none>; Not findings:", "- Questions:",
+        for needle in ("- Register: <n new, m repeats — ids; late: ids | none>; Not findings:", "- Questions:",
                        "`docs/quality/` included", "the settled decisions (the phase's `Decisions:`",
                        "a finding against one is FP", "Exit 3 → `skipped: codex failed — <fallback line>`, never a substitute."):
             self.assertIn(needle, gate)
@@ -1336,7 +1336,7 @@ class DevDocsTests(unittest.TestCase):
         self.assertIn("`W-test` a test gap outside the phase's own tests", gate)
         self.assertIn("**So is a weak test in a file the phase diff changes** (cannot fail, green on the phase base, "
                       "too loose, a mock or copy instead of the real path, a guard that misses cases — a guard test globs its "
-                      "files and reports a planted `self-test` violation): it joins this gate's fix dispatch; `add` refuses it.", gate)
+                      "files and reports a planted `self-test` violation): it joins this gate's fix dispatch; `add` refuses it before round 3.", gate)
         self.assertIn("on unchanged lines, and so is a weak test there (`gate.md` Step B): it goes into the next fix round", slim)
         # A guard test without its planted violation is fixed, never undone or allowed away.
         self.assertIn("undo it (`guard-…`: add the self-test or glob instead)", gate)
@@ -1499,6 +1499,21 @@ class DevDocsTests(unittest.TestCase):
                 entries = json.load(open(p))["hooks"][hooks[name]]
                 self.assertEqual(sum(name in json.dumps(e) for e in entries), 1)
                 self.assertLessEqual(len([f for f in os.listdir(os.path.dirname(p)) if ".bak-" in f]), 1)
+
+    def test_late_fix_rounds_do_not_cascade(self):
+        # v4.68.0 (owner 10.12.2026): fix rounds cascaded; from round 3 new triage-only criticals go to the
+        # register, a new finding in a fixed finding's area is its next attempt (capable tier); real criticals block.
+        g = " ".join(text("gate.md").split())
+        self.assertIn("starts the next round k (fix dispatches run + 1). **From k = 3 on (full gate only)** it goes to "
+                      "the register (`add … --round <k>`) and `Register: … late: <ids>` instead, only if all hold", g)
+        self.assertIn("no analyzer rated it critical; no broken criterion, regression of an earlier fix, security, "
+                      "data-loss or `R-reachable` risk; it touches neither the fix diff's lines nor a fixed finding's "
+                      "file or `--key`", g)
+        self.assertIn("Else, or in doubt, it blocks; in a fixed finding's area it is that finding's next "
+                      "attempt (`models.md` tier), in every round. A red run always blocks.", g)
+        self.assertIn("Other new findings neither reset nor use up a count", g)
+        self.assertIn("- Register: <n new, m repeats — ids; late: ids | none>", g)
+        self.assertIn("`add` refuses it before round 3", g)
 
     def test_word_budget(self):
         # Keep /dev lean: hot path read on every phase (models.md included since v4), whole skill not above v2.
