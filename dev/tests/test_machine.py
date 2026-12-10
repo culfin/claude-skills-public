@@ -748,3 +748,40 @@ def test_port_take_says_so_where_binding_is_not_permitted(tmp_path, monkeypatch,
     rc = mod.main(["port", "take", "p", "--holder", "a", "--from", "3000", "--to", "3001"])
     assert rc == 3
     assert "not permitted here" in capsys.readouterr().err
+
+
+def test_a_sandbox_run_stopped_while_waiting_withdraws_its_request(tmp_path):
+    # Its request stayed when it was stopped before it got a slot: the host kept a slot for a command never run.
+    host, sbx, reply = _layout(tmp_path)
+    r = subprocess.Popen([sys.executable, str(SCRIPT), "heavy", "run", "/wt", "--holder", "codex-build",
+                          "--wait-min", "1", "--", sys.executable, "-c", "pass"],
+                         env={**os.environ, "DEV_MACHINE_HOME": str(sbx), "DEV_MACHINE_SANDBOX": "1",
+                              "DEV_MACHINE_BROKER": str(reply), "DEV_HEAVY_POLL": "0.05"},
+                         stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+    try:
+        assert _until(lambda: (sbx / "host-slot.want").exists())
+        r.terminate()
+        assert r.wait(5) != 0
+        assert not (sbx / "host-slot.want").exists()
+    finally:
+        r.kill()
+
+
+def test_a_copied_host_lock_neither_blocks_nor_admits_a_sandbox_run(tmp_path):
+    # The sandbox's state is a copy: a host lock in it is stale. Only the broker decides about host capacity.
+    host, sbx, reply = _layout(tmp_path)
+    copied = {"ports": {}, "heavy": {"/wt": {"holder": "codex-build", "at": time.time(), "lock": True}}}
+    (sbx / "state.json").write_text(json.dumps(copied))
+    r = _sandbox(sbx, reply, "heavy", "run", "/wt", "--holder", "codex-build", "--wait-min", "0.01", "--",
+                 sys.executable, "-c", "pass")
+    assert r.returncode == 5, r.stderr                       # no broker answered: not run
+    copied["heavy"]["/wt"]["holder"] = "someone-else"
+    (sbx / "state.json").write_text(json.dumps(copied))
+    b = _broker(host, reply, sbx / "host-slot.want", os.getpid())
+    try:
+        r = _sandbox(sbx, reply, "heavy", "run", "/wt", "--holder", "codex-build", "--wait-min", "0.2", "--",
+                     sys.executable, "-c", "pass")
+        assert r.returncode == 0, r.stderr
+    finally:
+        b.terminate()
+        b.wait(5)

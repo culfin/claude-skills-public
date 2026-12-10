@@ -497,6 +497,9 @@ def cmd_toolchain(a):
             continue
         real = os.path.realpath(found)
         d = os.path.dirname(real)
+        if ctrl(found) or ctrl(real):
+            print(f"skip {tool} (a control character in its path)")
+            continue
         if system_dir(d):
             continue                    # readable already (:minimal)
         prefix = os.path.dirname(d) if os.path.basename(d) == "bin" else d
@@ -581,6 +584,18 @@ def pnpm_workspace_targets(src, main, top):
     return sorted(found)
 
 
+def ctrl(path):
+    """A control character (newline and the like) in a path: such a path is never passed on, as one could
+    forge a record of its own in the shell that reads them."""
+    return any(ord(c) < 32 or ord(c) == 127 for c in path)
+
+
+def record(kind, path):
+    """One NUL-terminated `<kind> <path>` record for codex-build.sh (`read -d ''`)."""
+    sys.stdout.buffer.write(os.fsencode(f"{kind} {path}") + b"\0")
+    sys.stdout.flush()
+
+
 def untracked(main, pkg):
     """The untracked paths (ignored ones too: .env, build output) of a package dir in the main checkout, as git
     lists them (an untracked dir once), except node_modules; None if git cannot tell."""
@@ -599,7 +614,8 @@ def cmd_link_deps(a):
     (not nested in another) whose worktree twin is missing and git-ignored becomes a real directory there
     whose entries link to the main checkout's (caches stay the worktree's own). A workspace package link
     (target in the main checkout outside any node_modules) points at the worktree's copy instead, so
-    tests import the code under change. Prints `read <dir>` per linked main node_modules; --made gets
+    tests import the code under change. Prints `read <dir>` per linked main node_modules (all records
+    NUL-terminated; a path with a control character is skipped); --made gets
     each created dir (NUL-separated) as soon as it exists, for the cleanup, which removes them again.
     Each created dir holds a marker file; one a killed run left behind (marked, or still empty) is
     removed first, also when another one is an install of its own. A dir that fails to fill is removed
@@ -640,7 +656,9 @@ def cmd_link_deps(a):
         for src, dest in plan:
             reldest = os.path.relpath(dest, top)
             parent = os.path.dirname(dest)
-            if (os.path.isdir(parent) and os.path.realpath(parent) == parent and under(parent, top)
+            if ctrl(os.path.realpath(src)) or ctrl(dest):
+                print(f"skip {reldest!r}: a control character in its path", file=sys.stderr)
+            elif (os.path.isdir(parent) and os.path.realpath(parent) == parent and under(parent, top)
                     and inside(dest, top)
                     and git(a, "check-ignore", "-q", "--no-index", reldest + "/") is not None):
                 try:
@@ -656,7 +674,7 @@ def cmd_link_deps(a):
                     shutil.rmtree(dest, ignore_errors=True)
                     print(f"skip {reldest}: {exc.strerror or exc}", file=sys.stderr)
                     continue
-                print(f"read {os.path.realpath(src)}")
+                record("read", os.path.realpath(src))
                 linked.append(src)
     # Workspace packages reached through .pnpm stay the main checkout's: readable, but only what git tracks
     # there (and their node_modules); every untracked path in them (.env, build output) is denied.
@@ -665,9 +683,12 @@ def cmd_link_deps(a):
         if deny is None or pkg in deny:
             print(f"skip {os.path.relpath(pkg, main)}: not tracked by git", file=sys.stderr)
             continue
+        if ctrl(pkg) or any(ctrl(p) for p in deny):    # a deny it cannot pass on safely: no grant at all
+            print(f"skip {os.path.relpath(pkg, main)!r}: a control character in a path in it", file=sys.stderr)
+            continue
         for p in deny:
-            print(f"deny {p}")
-        print(f"read {pkg}")
+            record("deny", p)
+        record("read", pkg)
     return 0
 
 

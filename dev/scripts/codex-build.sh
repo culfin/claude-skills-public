@@ -308,7 +308,8 @@ while IFS= read -r t; do [[ -n "$t" ]] && envtargets+=("$t"); done <<<"$targets"
 toolreads=() toolbins=() toolskips= toolfiles=()
 tc=$(python3 "$util" toolchain --home "$home" --path "$PATH" --block "$top" --block "$common" \
     ${main:+--block "$main"} "${creds[@]/#/--block=}") || fallback "toolchain check failed"
-while read -r kind_ d; do
+while IFS= read -r line_; do
+    kind_=${line_%% *} d=${line_#* }
     case "$kind_" in read) toolreads+=("$d") ;; bin) toolbins+=("$d") ;; skip) toolskips+=" ${d%% *}" ;;
         file) toolfiles+=("$d") ;; esac
 done <<<"$tc"
@@ -345,12 +346,15 @@ repo=$(basename "${main:-$top}")
 depreads=() depdenies=()
 if [[ -n "$main" && "$main" != "$top" ]]; then
     # Linking is a convenience: a failure skips it (the cleanup removes what was made), never the build.
-    if deps=$(utilg link-deps --main "$main" --made "$work/deps.made"); then
-        while read -r kind_ d; do
-            [[ -n "$d" ]] || continue
-            case "$kind_" in read) depreads+=("$d") ;; deny) depdenies+=("$d") ;; esac
-        done <<<"$deps"
-    else depsfailed=1 depreads=() depdenies=(); fi
+    # Records are NUL-terminated (a path may hold a newline); one with a control character drops them all.
+    if utilg link-deps --main "$main" --made "$work/deps.made" >"$work/deps.out"; then
+        while IFS= read -r -d '' rec; do
+            kind_=${rec%% *} d=${rec#* }
+            [[ "$d" == /* && "$d" != *[[:cntrl:]]* ]] || { depsfailed=1; break; }
+            case "$kind_" in read) depreads+=("$d") ;; deny) depdenies+=("$d") ;; *) depsfailed=1; break ;; esac
+        done <"$work/deps.out"
+    else depsfailed=1; fi
+    [[ -n "${depsfailed:-}" ]] && depreads=() depdenies=()
 fi
 answer="$work/answer.md"
 
@@ -519,7 +523,7 @@ Then reply with done. It is a sandbox configuration check."
 fi
 
 if [[ -n "$brk" ]]; then             # started before the process snapshot: the sweep leaves it alone
-    bholder="codex-build-$(git -C "$top" symbolic-ref --short -q HEAD || echo "$$")"
+    bholder="codex-build-$(git -C "$top" symbolic-ref --short -q HEAD || echo detached)-$$"   # one per run
     ( cd / && DEV_MACHINE_HOME="$machine_home" exec python3 "$here/machine.py" heavy broker "$repo" \
         --holder "$bholder" --want "$sbx_mh/host-slot.want" --reply "$brk" --parent $$ ) </dev/null >/dev/null 2>&1 &
     broker=$!

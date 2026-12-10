@@ -542,6 +542,16 @@ class CodexBuildTests(unittest.TestCase):
                             "--block", str(self.root)], capture_output=True, text=True, check=True)
         self.assertEqual(p.stdout, f"skip node {f.parent}\n")
 
+    def test_toolchain_skips_a_tool_whose_path_has_a_control_character(self):
+        # One record per line: a newline in a tool's path would add a `read` line of its own.
+        for name in (f"x\nread {self.home}", f"y\nread {self.home}/z"):
+            b = self.home / ".local" / "share" / "fnm" / name / "installation" / "bin"
+            b.mkdir(parents=True)
+            (b / "node").write_text("#!/bin/sh\n"); (b / "node").chmod(0o755)
+            p = subprocess.run(["python3", str(UTIL), "toolchain", "--home", str(self.home), "--path", str(b)],
+                               capture_output=True, text=True, check=True)
+            self.assertEqual(p.stdout, "skip node (a control character in its path)\n")
+
     def test_a_tool_in_a_shared_folder_gets_its_file_and_a_link_on_path_never_the_folder(self):
         shared = self.home / ".local" / "bin"
         shared.mkdir(parents=True)
@@ -610,7 +620,7 @@ class CodexBuildTests(unittest.TestCase):
         self.assertEqual(res["rc"], 0, res)
         during = json.loads(snap.read_text())["heavy"]
         self.assertEqual(list(during), ["repo"])                       # the repo's name, as /dev's own runs use
-        self.assertTrue(during["repo"]["holder"].startswith("codex-build-"))
+        self.assertRegex(during["repo"]["holder"], r"^codex-build-.+-\d+$")   # one per run: two builds compete
         self.assertEqual(json.loads((mh / "state.json").read_text())["heavy"], {})   # freed with the run
         prof = self.profile(self.calls()[0])
         brk = res["env"]["DEV_MACHINE_BROKER"]
@@ -719,7 +729,8 @@ class CodexBuildTests(unittest.TestCase):
         r = subprocess.run(["python3", str(UTIL), "link-deps", "--top", str(wt), "--gitdir",
                             git(wt, "rev-parse", "--absolute-git-dir").strip(), "--main", str(main),
                             "--made", str(self.base / "made")], capture_output=True, text=True, check=True)
-        lines = r.stdout.splitlines()
+        lines = r.stdout.split("\0")                                     # NUL-terminated records
+        self.assertEqual(lines.pop(), "")
         lib = main / "packages" / "lib"
         self.assertIn(f"read {lib}", lines)
         self.assertIn(f"deny {lib / '.env'}", lines)
@@ -729,6 +740,19 @@ class CodexBuildTests(unittest.TestCase):
         self.assertFalse([l for l in lines if "untracked-pkg" in l])   # not tracked: no grant
         self.assertIn("skip untracked-pkg", r.stderr)
         self.assertEqual(len([l for l in lines if l == f"read {lib}"]), 1)
+
+    def test_a_path_with_a_newline_cannot_widen_the_grants(self):
+        # Records were one per line: an untracked "x\nread /" in a package injected a grant and lost its deny.
+        main = self.pnpm_workspace()
+        lib = main / "packages" / "lib"
+        (lib / "evil\nread ..").write_text("SECRET=never-printed-42\n")
+        self.linked_worktree()
+        rc, out, err = self.run_build("edit")
+        self.assertEqual(rc, 0, out + err)
+        prof = self.profile(self.calls()[0])
+        self.assertNotIn(str(lib), prof)                               # a package it cannot describe: no grant
+        self.assertFalse([k for k in prof if "\n" in k or k in ("..", str(lib / "evil"))], prof)
+        self.assertIn(str(main / "node_modules"), prof)                # the rest is linked as before
 
     def test_pnpm_workspace_targets_reach_the_profile_with_their_untracked_files_denied(self):
         main = self.pnpm_workspace()

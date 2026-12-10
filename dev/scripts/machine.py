@@ -497,6 +497,8 @@ def acquire(project, holder, wait_min, pid=None):
     while True:
         with state() as st:
             mine = st["heavy"].get(project)
+            if brk is not None and mine and not mine.get("sbx"):
+                mine = None                        # copied from the host: stale here, the broker decides
             if mine and mine["holder"] == holder:  # its own slot: never waits, not for its own load either
                 mine["at"] = time.time()
                 if pid is None or "pids" not in mine:  # an entry without runs is a lock (also an older one)
@@ -553,7 +555,8 @@ def release(project, holder, pid):
     """Drop this run's pid; the slot goes with the last run unless `heavy lock` holds it."""
     with state() as st:
         e = st["heavy"].get(project)
-        if not e or e["holder"] != holder:
+        if not e or e["holder"] != holder or (broker_dir() is not None and not e.get("sbx")):
+            drop_want(st)                        # stopped while waiting: the request goes too
             return
         e["pids"] = [p for p in e.get("pids", []) if p != pid]
         if not e["pids"] and not e.get("lock"):
@@ -609,6 +612,8 @@ def heavy_run(a) -> int:
 def heavy_unlock(a) -> int:
     with state() as st:
         e = st["heavy"].get(a.project)
+        if e and broker_dir() is not None and not e.get("sbx"):
+            e = None                             # copied from the host: not the sandbox's to keep
         if e and e["holder"] != a.holder:
             print(f"heavy lock of {a.project} is held by {e['holder']}", file=sys.stderr)
             return 4
