@@ -13,7 +13,7 @@ Why things changed, not just what. Rules in the skills stay free of history; it 
 
 **Review** (Codex): a `PYTEST_ADDOPTS` with `--collect-only` or `-k` let the bridge pass without running the tests (now dropped for the bridge's pytest); class-only and nested pytest modules were missed and a mixed module would run its TestCase classes twice (now found; pytest runs with `-p no:unittest` for top-level modules, whose TestCase classes unittest runs itself); two modules mapping to one test name now fail loudly; a failed venv setup was retried by every caller (now remembered); the stand-in hid a broken installed pytest (now only where none is installed). Not changed: on a cold uv cache the venv fetches pytest from the package index; a pytest class whose own base is named `TestCase` counts as unittest-style.
 
-Tests: `unittest discover`: 914 OK (1 skipped, the opt-in real-Codex smoke test); `pytest dev/tests`: 1208 passed, 1 skipped.
+Tests: `unittest discover`: 932 tests, 0 failures (1 skipped, the opt-in real-Codex smoke test; skips inside a bridged module show in its pytest output); `pytest dev/tests`: 1240 passed, 1 skipped (the same). A `pytest` already loaded as a stub (`test_source_dirs` probe) no longer breaks `pytest_support`.
 
 ## v4.69.2 — 2026-12-10
 

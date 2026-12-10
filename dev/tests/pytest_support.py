@@ -11,7 +11,7 @@ import sys
 import tempfile
 from pathlib import Path
 
-if importlib.util.find_spec("pytest") is not None:
+if "pytest" in sys.modules or importlib.util.find_spec("pytest") is not None:   # find_spec fails on a loaded stub
     import pytest  # an installed but broken pytest fails here, not later
 else:
     class _NoPytest:
@@ -48,7 +48,7 @@ def pytest_python():
         if isinstance(_cached[0], Exception):
             raise _cached[0]
         return _cached[0]
-    if importlib.util.find_spec("pytest") is not None:
+    if "pytest" in sys.modules or importlib.util.find_spec("pytest") is not None:   # find_spec fails on a loaded stub
         found = sys.executable
     else:
         venv = Path(tempfile.mkdtemp(prefix="dev-tests-pytest-"))
