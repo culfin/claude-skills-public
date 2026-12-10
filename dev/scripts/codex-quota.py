@@ -32,8 +32,9 @@ messages anyone or starts anything; it only decides and lists. First word of the
 `--json`):
   review  status burn, fewer than review_hours (4) to the reset and at least review_min_left (5) percent left:
           Codex reviews the week's merged changes read-only (wins over nudge)
-  nudge   status burn and at least nudge_min_left (10) percent left: ask the /dev projects to build
-  none    otherwise (also unknown, exhausted, or an estimated reading: 0% after a reset is a guess)
+  nudge   status burn, at least nudge_min_left (10) percent left and at least one candidate: ask the /dev projects
+          to build
+  none    otherwise (also unknown, exhausted, an estimated reading: 0% after a reset is a guess, or no candidate)
 Decided on the unrounded values. The rest of the line: `status=`, `stage=`, `hours_left=` (to the reset, `?` if
 unknown), `left=` (as above), `weekly=`, `estimated=`.
 For nudge, one line per candidate, most open items first: `candidate <open phases> <path>`. Candidates are the
@@ -41,14 +42,25 @@ directories directly under the projects root (projects_root, default ~/Projekte;
 checkout (git-dir equals git-common-dir, so no worktree copies; a symlink to one is listed once), whose ROADMAP.md
 in the working tree has phases not started (top-level `- [ ]` lines outside code fences; `[~]` and `[!]` are being
 built already) and whose frontmatter does not set `defaults.builder` to anything but codex (e.g. `builder: claude`:
-skipped). `--json`: {decision, status, stage, hours_left, left, weekly, estimated, resets_at, read_at, candidates:
-[{path, open}]}. Exits 0.
+skipped). Of those, two kinds are listed as `skipped <reason> <path>` instead, after the candidates:
+  skip-list  named in burn_skip: a directory name, or a path (with a `/`; `~` and paths relative to the projects
+             root work); config a list (or one string), DEV_CODEX_BURN_SKIP separated by `:` (`;` on Windows),
+             the variable wins when set and not empty
+  paused     its STATE.md or ROADMAP.md has, outside code fences, a line starting with `pausiert seit`,
+             `**pausiert`, `paused since` or `**paused` (any case; after `#`, `>`, list marks, `Status:` or `Projekt`),
+             e.g. `**Paused** since 2026-12-01: <why>` in STATE.md. Prose such as "was paused since" is no marker.
+             `/dev pause` pauses one phase session, not the project, and writes no such line.
+No candidate left: `none` (nobody to ask; the skipped lines still say why). `skipped` is filled only when the quota
+said nudge. `--json`: {decision, status, stage,
+hours_left, left, weekly, estimated, resets_at, read_at, candidates: [{path, open}], skipped: [{path, reason}]}.
+Exits 0.
 
 Settings in $DEV_CODEX_CONFIG (default ${XDG_CONFIG_HOME:-~/.config}/dev/codex.json), each overridden by its
 DEV_CODEX_<NAME in upper case>: max_build (DEV_CODEX_MAX_BUILD), max_review (DEV_CODEX_MAX_REVIEW), burn_hours
 (DEV_CODEX_BURN_HOURS), burn_max (DEV_CODEX_BURN_MAX), final_hours (DEV_CODEX_FINAL_HOURS), nudge_min_left
 (DEV_CODEX_NUDGE_MIN_LEFT), review_hours (DEV_CODEX_REVIEW_HOURS), review_min_left (DEV_CODEX_REVIEW_MIN_LEFT),
-projects_root (DEV_CODEX_PROJECTS_ROOT); an unreadable number keeps the default.
+projects_root (DEV_CODEX_PROJECTS_ROOT), burn_skip (DEV_CODEX_BURN_SKIP, above); an unreadable number keeps the
+default.
 
 Source: Codex writes `rate_limits` events into its session logs, `$CODEX_HOME/sessions/YYYY/MM/DD/rollout-*.jsonl`
 (and `archived_sessions/`; DEV_CODEX_SESSIONS points elsewhere), e.g. `{"primary": {"used_percent": 12.0,
@@ -88,7 +100,7 @@ def say(msg):
     print(msg, flush=True)
 
 
-def config():
+def config_data():
     path = os.environ.get("DEV_CODEX_CONFIG") or os.path.join(
         os.environ.get("XDG_CONFIG_HOME") or os.path.expanduser("~/.config"), "dev", "codex.json")
     try:
@@ -96,7 +108,11 @@ def config():
             data = json.load(fh)
     except (OSError, ValueError):
         data = {}
-    data = data if isinstance(data, dict) else {}
+    return data if isinstance(data, dict) else {}
+
+
+def config():
+    data = config_data()
     out = {}
     for name, default in DEFAULTS.items():
         val = default
@@ -368,6 +384,10 @@ def cmd_usage(a):
 
 
 OPEN_PHASE = re.compile(r"- \[ \] \S")                      # not started; criteria are indented
+# a pause marker starts its line (after heading, quote or list marks, a `Status:` label or "Projekt"), so history in
+# prose ("was paused since …"), "unpaused" and inline code are no marker
+PAUSED = re.compile(r"^[\s#>*+-]*(?:(?:\*\*)?status:?(?:\*\*)?:?\s*)?(?:(?:projekt|project|repo)\s+(?:ist\s+|is\s+)?)?"
+                    r"(?:\*\*(?:pausiert|paused)\b|(?:pausiert\s+seit|paused\s+since)\b)", re.I)
 
 
 def roadmap_builder(text):
@@ -396,6 +416,54 @@ def open_phases(text):
     return n
 
 
+def unfenced(text):
+    """The lines outside code fences."""
+    fence = False
+    for line in text.splitlines():
+        if line.lstrip().startswith(("```", "~~~")):
+            fence = not fence
+        elif not fence:
+            yield line
+
+
+def paused(d, roadmap):
+    """True when STATE.md or ROADMAP.md marks the project as paused (a line outside code fences)."""
+    texts = [roadmap]
+    try:
+        with open(os.path.join(d, "STATE.md"), encoding="utf-8", errors="replace") as fh:
+            texts.append(fh.read())
+    except OSError:
+        pass
+    return any(PAUSED.search(line) for t in texts for line in unfenced(t))
+
+
+def skip_list():
+    """burn_skip: DEV_CODEX_BURN_SKIP (os.pathsep-separated) when set and not empty, else the config's list."""
+    raw = os.environ.get("DEV_CODEX_BURN_SKIP", "")
+    if raw.strip():
+        items = raw.split(os.pathsep)
+    else:
+        items = config_data().get("burn_skip") or []
+        items = items.split(os.pathsep) if isinstance(items, str) else items if isinstance(items, list) else []
+    return [x.strip() for x in items if isinstance(x, str) and x.strip()]
+
+
+def skipped_by_list(path, names, skip, root):
+    """An entry with a `/` (or the OS separator) is a path, `~` expanded, relative to the projects root; else a
+    directory name (the entry's or its target's)."""
+    for x in skip:
+        if "/" in x or os.sep in x or (os.altsep and os.altsep in x):
+            p = os.path.join(root, os.path.expanduser(x))           # an absolute path stays as it is
+            try:
+                if os.path.samefile(p, path):                       # case-insensitive file systems, symlinks
+                    return True
+            except OSError:
+                pass
+        elif x in names:
+            return True
+    return False
+
+
 def main_checkout(d):
     """True when d is a git work tree whose git dir is the common one (not a linked worktree)."""
     try:
@@ -411,13 +479,14 @@ def main_checkout(d):
 
 
 def candidates(root):
-    """[{path, open}] of the main checkouts directly under root with open ROADMAP.md phases, most open first."""
+    """([{path, open}], [{path, reason}]): the main checkouts directly under root with open ROADMAP.md phases, most
+    open first, and those of them skipped by burn_skip or a pause line."""
     root = os.path.expanduser(root)
     try:
         names = sorted(os.listdir(root))
     except OSError:
-        return []
-    out, seen = [], set()
+        return [], []
+    out, skipped, seen, skip = [], [], set(), skip_list()
     for name in names:
         d = os.path.join(root, name)
         if os.path.realpath(d) in seen:
@@ -430,9 +499,15 @@ def candidates(root):
         n = open_phases(text)
         b = roadmap_builder(text)
         if n and (b is None or b == "codex") and main_checkout(d):
-            seen.add(os.path.realpath(d))
-            out.append({"path": os.path.realpath(d), "open": n})
-    return sorted(out, key=lambda c: (-c["open"], c["path"]))
+            path = os.path.realpath(d)
+            seen.add(path)
+            listed = skipped_by_list(path, {name, os.path.basename(path)}, skip, root)
+            reason = "skip-list" if listed else "paused" if paused(d, text) else None
+            if reason:
+                skipped.append({"path": path, "reason": reason})
+            else:
+                out.append({"path": path, "open": n})
+    return sorted(out, key=lambda c: (-c["open"], c["path"])), skipped
 
 
 def burn_decision(s, cfg, now):
@@ -449,10 +524,12 @@ def cmd_burn_plan(a):
     now = a.now if a.now is not None else time.time()
     s, cfg, _ = current(now)
     decision = burn_decision(s, cfg, now)
+    found, skipped = candidates(a.root or cfg["projects_root"]) if decision == "nudge" else ([], [])
+    if decision == "nudge" and not found:
+        decision = "none"                                           # nobody to ask
     plan = {"decision": decision, "status": s["status"], "stage": s.get("stage"), "hours_left": s.get("hours_left"),
             "left": s.get("left"), "weekly": s.get("weekly"), "estimated": s.get("estimated"),
-            "resets_at": s.get("resets_at"), "read_at": s.get("read_at"),
-            "candidates": candidates(a.root or cfg["projects_root"]) if decision == "nudge" else []}
+            "resets_at": s.get("resets_at"), "read_at": s.get("read_at"), "candidates": found, "skipped": skipped}
     if a.json:
         print(json.dumps(plan))
         return 0
@@ -463,6 +540,8 @@ def cmd_burn_plan(a):
                                                                   "estimated")]))
     for c in plan["candidates"]:
         say(f"candidate {c['open']} {c['path']}")
+    for c in plan["skipped"]:
+        say(f"skipped {c['reason']} {c['path']}")
     return 0
 
 
