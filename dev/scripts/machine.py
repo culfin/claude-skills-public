@@ -161,6 +161,7 @@ def state():
         except (OSError, ValueError) as exc:  # never wipe what other sessions hold
             raise Broken(f"{path} unreadable ({exc}); fix or remove it by hand")
         now = time.time()
+        raw_waiting = st.get("waiting")
         for k in ("ports", "heavy"):
             if not isinstance(st.get(k, {}), dict):
                 raise Broken(f"{path}: {k} is no object; fix or remove it by hand")
@@ -169,6 +170,9 @@ def state():
         st = {"ports": {p: e for p, e in part("ports").items()
                         if now - e.get("at", 0) < PORT_TTL or (e.get("link") and p.isdigit() and listening(int(p)))},
               "heavy": {k: e for k, e in part("heavy").items() if heavy_alive(e, now)}}
+        if isinstance(raw_waiting, dict) and raw_waiting:   # sandbox runs waiting for the broker: pid -> since
+            st["waiting"] = {p: t for p, t in raw_waiting.items() if p.isdigit() and isinstance(t, (int, float))
+                             and not isinstance(t, bool) and now - HEAVY_TTL < t <= now + 300 and alive(p)}
         yield st
         tfd, tmp = tempfile.mkstemp(dir=home(), prefix=".state-", suffix=".tmp")
         try:
@@ -441,14 +445,16 @@ def broker_dir():
     return Path(d) if d and os.environ.get("DEV_MACHINE_SANDBOX") else None
 
 
-def read_small(path, limit=200):
-    """At most `limit` bytes of a regular file, never through a symlink; None if missing or unusable."""
+def read_small(path, limit=200, dir_fd=None):
+    """At most `limit` bytes of a regular file of this user with one link, never through a symlink; None if
+    missing or unusable (a hard link could point anywhere)."""
     try:
-        fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | getattr(os, "O_NONBLOCK", 0))
+        fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | getattr(os, "O_NONBLOCK", 0), dir_fd=dir_fd)
     except OSError:
         return None
     try:
-        if not stat.S_ISREG(os.fstat(fd).st_mode):
+        st = os.fstat(fd)
+        if not stat.S_ISREG(st.st_mode) or st.st_nlink != 1 or st.st_uid != os.getuid():
             return None
         return os.read(fd, limit).decode("utf-8", "replace")
     except OSError:
@@ -457,9 +463,9 @@ def read_small(path, limit=200):
         os.close(fd)
 
 
-def token_of(path):
+def token_of(path, dir_fd=None):
     """The token of a want file: 32 hex digits, else None (junk or a planted link counts as no request)."""
-    t = (read_small(path, 65) or "").strip()
+    t = (read_small(path, 65, dir_fd) or "").strip()
     return t if re.fullmatch(r"[0-9a-f]{32}", t) else None
 
 
@@ -478,9 +484,14 @@ def want_token():
     return tok
 
 
-def drop_want(st):
-    """No slot of this sandbox left: withdraw the request, so the host frees its slot."""
-    if broker_dir() is not None and not any(e.get("sbx") for e in st["heavy"].values()):
+def drop_want(st, waiter=None):
+    """No slot of this sandbox left and no run waiting for one: withdraw the request, so the host frees its slot.
+    `waiter`: the pid that stops waiting now."""
+    waiting = st.get("waiting", {})
+    waiting.pop(str(waiter), None)
+    if not waiting:
+        st.pop("waiting", None)
+    if broker_dir() is not None and not waiting and not any(e.get("sbx") for e in st["heavy"].values()):
         with contextlib.suppress(FileNotFoundError):
             os.unlink(home() / WANT)
 
@@ -493,7 +504,7 @@ def acquire(project, holder, wait_min, pid=None):
     limit, max_load = limits() if brk is None else (0, 0.0)
     deadline = time.monotonic() + (wait_min * 60 if brk is None else max(wait_min * 60, 5))  # the host polls each second
     poll = float(os.environ.get("DEV_HEAVY_POLL") or (30 if brk is None else 0.5))  # the broker's answer is a file
-    told = None
+    told, waiter = None, pid or os.getpid()
     while True:
         with state() as st:
             mine = st["heavy"].get(project)
@@ -503,22 +514,24 @@ def acquire(project, holder, wait_min, pid=None):
                 mine["at"] = time.time()
                 if pid is None or "pids" not in mine:  # an entry without runs is a lock (also an older one)
                     mine["lock"] = True
-                if pid is not None:
-                    mine.setdefault("pids", []).append(pid)
+                if pid is not None and pid not in mine.setdefault("pids", []):
+                    mine["pids"].append(pid)
                 return 0, None
             if brk is not None:
                 tok = want_token()
+                st.setdefault("waiting", {})[str(waiter)] = time.time()
                 if mine:
                     why = f"{project} already runs one ({mine['holder']})"
                 elif read_small(brk / "granted", 65) == tok + "\n":
                     st["heavy"][project] = ({"holder": holder, "at": time.time(), "lock": True, "sbx": True}
                                            if pid is None else
                                            {"holder": holder, "at": time.time(), "pids": [pid], "sbx": True})
+                    drop_want(st, waiter)                  # no longer waiting; its slot keeps the request
                     return 0, None
                 else:
                     why = ((read_small(brk / "wait") or "").strip().splitlines() or [""])[0]
                 if time.monotonic() >= deadline:
-                    drop_want(st)
+                    drop_want(st, waiter)
             else:
                 load = load1()
                 if mine:
@@ -556,7 +569,7 @@ def release(project, holder, pid):
     with state() as st:
         e = st["heavy"].get(project)
         if not e or e["holder"] != holder or (broker_dir() is not None and not e.get("sbx")):
-            drop_want(st)                        # stopped while waiting: the request goes too
+            drop_want(st, pid)                   # stopped while waiting: its request goes, unless another waits
             return
         e["pids"] = [p for p in e.get("pids", []) if p != pid]
         if not e["pids"] and not e.get("lock"):
@@ -640,14 +653,23 @@ def put(path, text):
 
 def heavy_broker(a) -> int:
     """codex-build.sh: while the sandbox's want file holds a token, hold a heavy slot for it in the shared state
-    (a lock of --holder, renewed each minute) and answer `granted` with that token, else `wait` with the reason.
-    The want file is Codex's: read without following links, at most 65 bytes, only a 32-hex token counts."""
+    (a run of the broker's own pid, so it goes with the broker; renewed each minute, taken again if lost) and
+    answer `granted` with that token, else `wait` with the reason. The want file is Codex's: read in the dir
+    opened at the start (a link put there later is never followed), only a plain file of one link, at most
+    65 bytes, only a 32-hex token counts. A failing pass withdraws the grant and the broker goes on."""
     poll = float(os.environ.get("DEV_BROKER_POLL") or 1)
+    renew = float(os.environ.get("DEV_BROKER_RENEW") or 60)
     reply, want = Path(a.reply), Path(a.want)
+    try:
+        wdir = os.open(want.parent, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+    except OSError as exc:
+        print(f"heavy broker: {want.parent}: {exc.strerror or exc}", file=sys.stderr)
+        return 2
     stop = []
     for sig in (signal.SIGTERM, signal.SIGHUP, signal.SIGINT):
         signal.signal(sig, lambda signum, _f: stop.append(signum))
-    have, granted, renewed, said = False, None, 0.0, None
+    me = os.getpid()
+    have, granted, renewed, said, failed = False, None, 0.0, None, None
 
     def parent_alive():
         try:
@@ -658,31 +680,57 @@ def heavy_broker(a) -> int:
             return True
         return True
 
-    try:
-        while not stop and parent_alive():
-            tok = token_of(want)
-            if tok:
-                if not have or time.time() - renewed > 60:
-                    rc, why = acquire(a.project, a.holder, 0)
-                    if rc == 0:
-                        have, renewed = True, time.time()
-                    elif not have and why != said:
-                        put(reply / "wait", why + "\n")
-                        said = why
-                if have and granted != tok:
-                    put(reply / "granted", tok + "\n")
-                    granted = tok
-            elif have:
-                with contextlib.suppress(FileNotFoundError):
-                    os.unlink(reply / "granted")
-                unlock(a.project, a.holder)
-                have, granted = False, None
-            time.sleep(poll)
-    finally:
+    def withdraw():
+        nonlocal granted
         with contextlib.suppress(FileNotFoundError):
             os.unlink(reply / "granted")
+        granted = None
+
+    def still_mine():
+        with state() as st:
+            e = st["heavy"].get(a.project)
+            if e and e["holder"] == a.holder and me in e.get("pids", []):
+                e["at"] = time.time()
+                return True
+        return False
+
+    try:
+        while not stop and parent_alive():
+            try:
+                tok = token_of(want.name, wdir)
+                if tok:
+                    if have and time.time() - renewed > renew:
+                        have = still_mine()
+                        renewed = time.time()
+                    if not have:
+                        withdraw()
+                        rc, why = acquire(a.project, a.holder, 0, me)
+                        if rc == 0:
+                            have, renewed = True, time.time()
+                        elif why != said:
+                            put(reply / "wait", why + "\n")
+                            said = why
+                    if have and granted != tok:
+                        put(reply / "granted", tok + "\n")
+                        granted = tok
+                elif have:
+                    withdraw()
+                    unlock(a.project, a.holder)
+                    have = False
+                failed = None
+            except (Broken, OSError) as exc:     # e.g. a state file another session broke: no grant meanwhile
+                withdraw()
+                have = False
+                if str(exc) != failed:
+                    failed = str(exc)
+                    print(f"heavy broker: {exc}", file=sys.stderr, flush=True)
+            time.sleep(poll)
+    finally:
+        withdraw()
         if have:
-            unlock(a.project, a.holder)
+            with contextlib.suppress(Broken, OSError):
+                unlock(a.project, a.holder)
+        os.close(wdir)
     return 0
 
 

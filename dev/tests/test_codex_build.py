@@ -738,8 +738,65 @@ class CodexBuildTests(unittest.TestCase):
         self.assertNotIn(f"deny {lib / 'node_modules'}", lines)         # its packages stay readable
         self.assertNotIn(f"read {main}", lines)                         # the root package: never the checkout
         self.assertFalse([l for l in lines if "untracked-pkg" in l])   # not tracked: no grant
-        self.assertIn("skip untracked-pkg", r.stderr)
+        self.assertIn("skip 'untracked-pkg'", r.stderr)
         self.assertEqual(len([l for l in lines if l == f"read {lib}"]), 1)
+
+    def link_deps_records(self, main, wt):
+        r = subprocess.run(["python3", str(UTIL), "link-deps", "--top", str(wt), "--gitdir",
+                            git(wt, "rev-parse", "--absolute-git-dir").strip(), "--main", str(main),
+                            "--made", str(self.base / "made")], capture_output=True, text=True, check=True)
+        return [x for x in r.stdout.split("\0") if x], r.stderr
+
+    def test_a_package_in_a_submodule_or_nested_repo_gets_no_grant(self):
+        # git lists nothing untracked inside a submodule or a nested repo: such a package was readable whole.
+        main = self.pnpm_workspace()
+        sub = main / "packages" / "sub"
+        sub.mkdir()
+        git(sub, "init", "-q"); (sub / "index.js").write_text("x\n")
+        git(sub, "add", "-A"); git(sub, "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", "s")
+        git(main, "update-index", "--add", "--cacheinfo", f"160000,{git(sub, 'rev-parse', 'HEAD').strip()},packages/sub")
+        git(main, "commit", "-qm", "submodule")
+        (sub / ".env").write_text("SECRET=never-printed-42\n")
+        nested = main / "packages" / "lib" / "nested"
+        (nested / "inner").mkdir(parents=True)
+        git(nested, "init", "-q"); (nested / "inner" / ".env").write_text("SECRET=never-printed-42\n")
+        pnpm = main / "node_modules" / ".pnpm" / "node_modules"
+        (pnpm / "sub").symlink_to("../../../packages/sub")
+        (pnpm / "inner").symlink_to("../../../packages/lib/nested/inner")
+        self.head = git(main, "rev-parse", "HEAD").strip()
+        wt = self.linked_worktree()
+        recs, err = self.link_deps_records(main, wt)
+        self.assertFalse([r for r in recs if r.startswith("read ") and ("packages/sub" in r or "nested" in r)], recs)
+        self.assertIn(f"deny {main / 'packages' / 'lib' / 'nested'}", recs)
+        self.assertIn(f"read {main / 'packages' / 'lib'}", recs)
+
+    def test_a_package_keeps_skip_worktree_files_and_huge_deny_lists_closed(self):
+        main = self.pnpm_workspace()
+        lib = main / "packages" / "lib"
+        (lib / "config.js").write_text("export default {}\n")
+        git(main, "add", "-A", "packages/lib/config.js"); git(main, "commit", "-qm", "config")
+        git(main, "update-index", "--skip-worktree", "packages/lib/config.js")
+        (lib / "config.js").write_text("export default {token: 'never-printed-42'}\n")   # a local secret
+        self.head = git(main, "rev-parse", "HEAD").strip()
+        wt = self.linked_worktree()
+        recs, _ = self.link_deps_records(main, wt)
+        self.assertIn(f"deny {lib / 'config.js'}", recs)
+        self.assertIn(f"read {lib}", recs)
+        for i in range(600):
+            (lib / f"out{i}.tmp").write_text("x")
+        recs, err = self.link_deps_records(main, wt)
+        self.assertNotIn(f"read {lib}", recs)                         # too many to deny one by one: no grant
+        self.assertIn("too many", err)
+
+    def test_an_approved_env_link_into_a_workspace_package_stays_readable(self):
+        main = self.pnpm_workspace()
+        wt = self.linked_worktree()
+        lib = main / "packages" / "lib"
+        (wt / ".env.lib").symlink_to(lib / ".env")
+        rc, out, err = self.run_build("edit")
+        self.assertEqual(rc, 0, out + err)
+        prof = self.profile(self.calls()[0])
+        self.assertEqual((prof[str(lib / ".env")], prof[str(lib / "build")]), ("read", "deny"))
 
     def test_a_path_with_a_newline_cannot_widen_the_grants(self):
         # Records were one per line: an untracked "x\nread /" in a package injected a grant and lost its deny.

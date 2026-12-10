@@ -216,7 +216,9 @@ cleanup() {
         kill -TERM -- "-$pid" 2>/dev/null; sleep 1; kill -KILL -- "-$pid" 2>/dev/null
     fi
     if [[ -n "$broker" ]]; then         # the host broker frees its slot on TERM; unlock covers a broker gone
-        kill -TERM "$broker" 2>/dev/null; wait "$broker" 2>/dev/null
+        kill -TERM "$broker" 2>/dev/null
+        for _ in 1 2 3 4 5 6 7 8 9 10; do kill -0 "$broker" 2>/dev/null || break; sleep 0.3; done
+        kill -KILL "$broker" 2>/dev/null; wait "$broker" 2>/dev/null   # its slot goes with its pid
         DEV_MACHINE_HOME="$machine_home" python3 "$here/machine.py" heavy unlock "$repo" --holder "$bholder" >/dev/null 2>&1
     fi
     [[ -n "$work" && -s "$work/deps.made" && -z "$git_unsafe" ]] &&
@@ -351,6 +353,9 @@ if [[ -n "$main" && "$main" != "$top" ]]; then
         while IFS= read -r -d '' rec; do
             kind_=${rec%% *} d=${rec#* }
             [[ "$d" == /* && "$d" != *[[:cntrl:]]* ]] || { depsfailed=1; break; }
+            if [[ "$kind_" == deny ]]; then             # an approved .env link's target keeps its read grant
+                for t in ${envtargets[@]+"${envtargets[@]}"}; do [[ "$t" == "$d" ]] && continue 2; done
+            fi
             case "$kind_" in read) depreads+=("$d") ;; deny) depdenies+=("$d") ;; *) depsfailed=1; break ;; esac
         done <"$work/deps.out"
     else depsfailed=1; fi
@@ -525,7 +530,7 @@ fi
 if [[ -n "$brk" ]]; then             # started before the process snapshot: the sweep leaves it alone
     bholder="codex-build-$(git -C "$top" symbolic-ref --short -q HEAD || echo detached)-$$"   # one per run
     ( cd / && DEV_MACHINE_HOME="$machine_home" exec python3 "$here/machine.py" heavy broker "$repo" \
-        --holder "$bholder" --want "$sbx_mh/host-slot.want" --reply "$brk" --parent $$ ) </dev/null >/dev/null 2>&1 &
+        --holder "$bholder" --want "$sbx_mh/host-slot.want" --reply "$brk" --parent $$ ) </dev/null >/dev/null 2>"$work/broker.log" &
     broker=$!
 fi
 # Snapshots before the run.

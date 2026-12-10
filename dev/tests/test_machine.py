@@ -602,8 +602,8 @@ def test_stale_state_temp_files_are_removed_on_the_next_lock(tmp_path):
     assert victim.read_text() == "keep\n"
 
 
-def _broker(host, reply, want, parent, holder="codex-build:t", project="repo"):
-    e = {**os.environ, "DEV_MACHINE_HOME": str(host), "DEV_LOAD": "0", "DEV_BROKER_POLL": "0.05"}
+def _broker(host, reply, want, parent, holder="codex-build:t", project="repo", **extra):
+    e = {**os.environ, "DEV_MACHINE_HOME": str(host), "DEV_LOAD": "0", "DEV_BROKER_POLL": "0.05", **extra}
     return subprocess.Popen([sys.executable, str(SCRIPT), "heavy", "broker", project, "--holder", holder,
                              "--want", str(want), "--reply", str(reply), "--parent", str(parent)],
                             env=e, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
@@ -782,6 +782,78 @@ def test_a_copied_host_lock_neither_blocks_nor_admits_a_sandbox_run(tmp_path):
         r = _sandbox(sbx, reply, "heavy", "run", "/wt", "--holder", "codex-build", "--wait-min", "0.2", "--",
                      sys.executable, "-c", "pass")
         assert r.returncode == 0, r.stderr
+    finally:
+        b.terminate()
+        b.wait(5)
+
+
+def test_a_stopped_waiter_keeps_the_request_of_another_waiting_one(tmp_path):
+    # Stopping one of two waiting runs removed their shared request: a grant for the other one was lost.
+    host, sbx, reply = _layout(tmp_path)
+    env = {**os.environ, "DEV_MACHINE_HOME": str(sbx), "DEV_MACHINE_SANDBOX": "1", "DEV_MACHINE_BROKER": str(reply),
+           "DEV_HEAVY_POLL": "0.05"}
+    runs = [subprocess.Popen([sys.executable, str(SCRIPT), "heavy", "run", "/wt", "--holder", "codex-build",
+                              "--wait-min", "1", "--", sys.executable, "-c", "pass"],
+                             env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True) for _ in range(2)]
+    try:
+        assert _until(lambda: (sbx / "host-slot.want").exists())
+        assert _until(lambda: len(json.loads((sbx / "state.json").read_text()).get("waiting", {})) == 2)
+        runs[0].terminate()
+        assert runs[0].wait(5) != 0
+        assert (sbx / "host-slot.want").exists()             # the other one still asks
+        runs[1].terminate()
+        assert runs[1].wait(5) != 0
+        assert not (sbx / "host-slot.want").exists()         # nobody waits any more
+    finally:
+        for r in runs:
+            r.kill()
+
+
+def test_the_broker_reads_only_its_own_want_dir_and_file(tmp_path):
+    # The sandbox may swap its dir for a link, or hard-link the want file to a file of its choice.
+    host, sbx, reply = _layout(tmp_path)
+    other = tmp_path / "other"
+    other.mkdir()
+    (other / "host-slot.want").write_text("0123456789abcdef0123456789abcdef\n")
+    b = _broker(host, reply, sbx / "host-slot.want", os.getpid())
+    try:
+        time.sleep(0.3)
+        os.link(other / "host-slot.want", sbx / "host-slot.want")
+        time.sleep(0.5)
+        assert "repo" not in _host_heavy(host)                  # a hard link counts as no request
+        (sbx / "host-slot.want").unlink()
+        sbx.rename(tmp_path / "sbx-old")
+        sbx.symlink_to(other)
+        time.sleep(0.5)
+        assert "repo" not in _host_heavy(host)                  # the dir it opened at start, not the link
+    finally:
+        b.terminate()
+        b.wait(5)
+
+
+def test_a_killed_broker_leaves_no_slot_behind(tmp_path):
+    host, sbx, reply = _layout(tmp_path)
+    (sbx / "host-slot.want").write_text("0123456789abcdef0123456789abcdef\n")
+    b = _broker(host, reply, sbx / "host-slot.want", os.getpid())
+    assert _until(lambda: "repo" in _host_heavy(host))
+    b.kill()
+    b.wait(5)
+    assert m(host, "heavy", "lock", "repo", "--holder", "next").returncode == 0
+
+
+def test_the_broker_takes_its_slot_again_when_it_lost_it_and_survives_a_bad_pass(tmp_path):
+    host, sbx, reply = _layout(tmp_path)
+    tok = "0123456789abcdef0123456789abcdef"
+    (sbx / "host-slot.want").write_text(tok + "\n")
+    b = _broker(host, reply, sbx / "host-slot.want", os.getpid(), DEV_BROKER_RENEW="0.1")
+    try:
+        assert _until(lambda: "repo" in _host_heavy(host) and (reply / "granted").exists())
+        (host / "state.json").write_text("{broken")             # a pass that fails: the broker goes on
+        time.sleep(0.4)
+        assert b.poll() is None
+        assert not (reply / "granted").exists()                 # no slot it can vouch for
+        (host / "state.json").write_text(json.dumps({"ports": {}, "heavy": {}}))
+        assert _until(lambda: "repo" in _host_heavy(host) and (reply / "granted").exists())
     finally:
         b.terminate()
         b.wait(5)

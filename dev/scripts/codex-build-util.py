@@ -596,16 +596,37 @@ def record(kind, path):
     sys.stdout.flush()
 
 
-def untracked(main, pkg):
-    """The untracked paths (ignored ones too: .env, build output) of a package dir in the main checkout, as git
-    lists them (an untracked dir once), except node_modules; None if git cannot tell."""
+MAX_DENIES = 500
+
+
+def git_main(main, *args):
+    """git in the main checkout, blind to the caller's GIT_* settings, hooks and global config; stdout or None."""
+    env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
+    env.update(GIT_CONFIG_NOSYSTEM="1", GIT_CONFIG_GLOBAL="/dev/null", GIT_LITERAL_PATHSPECS="1")
     try:
-        out = subprocess.run(["git", "-C", main, "-c", "core.fsmonitor=", "ls-files", "-z", "--others",
-                              "--directory", "--", os.path.relpath(pkg, main)],
-                             capture_output=True, check=True, timeout=60).stdout
+        return subprocess.run(["git", "-C", main, "-c", "core.fsmonitor=", "-c", "core.hooksPath=/dev/null", *args],
+                              env=env, capture_output=True, check=True, timeout=60).stdout
     except (OSError, subprocess.SubprocessError):
         return None
+
+
+def untracked(main, pkg):
+    """What to deny in a package dir of the main checkout: its untracked paths (ignored ones too: .env, build
+    output; an untracked dir once) except node_modules, and tracked files git is told to ignore (skip-worktree,
+    assume-unchanged: local edits); a nested repo in it is untracked, so denied whole. None if git cannot tell
+    or the dir is not plain main-repo content (in a nested repo, in or holding a submodule: git lists nothing
+    in there)."""
+    rel = os.path.relpath(pkg, main)
+    top = git_main(pkg, "rev-parse", "--show-toplevel")
+    staged = git_main(main, "ls-files", "-z", "-s", "--", rel)
+    out = git_main(main, "ls-files", "-z", "--others", "--directory", "--", rel)
+    flagged = git_main(main, "ls-files", "-z", "-v", "--", rel)
+    if None in (top, staged, out, flagged) or os.path.realpath(os.fsdecode(top.strip())) != main:
+        return None
+    if any(x.startswith(b"160000 ") for x in staged.split(b"\0")):
+        return None                                  # a submodule in it
     paths = [os.fsdecode(x).rstrip("/") for x in out.split(b"\0") if x]
+    paths += [os.fsdecode(x[2:]) for x in flagged.split(b"\0") if x[:2] in (b"S ",) or x[:1].islower()]
     return [os.path.join(main, x) for x in paths if os.path.basename(x) != "node_modules"]
 
 
@@ -678,13 +699,15 @@ def cmd_link_deps(a):
                 linked.append(src)
     # Workspace packages reached through .pnpm stay the main checkout's: readable, but only what git tracks
     # there (and their node_modules); every untracked path in them (.env, build output) is denied.
-    for pkg in sorted({t for src in linked for t in pnpm_workspace_targets(src, main, top)}):
-        deny = untracked(main, pkg)
-        if deny is None or pkg in deny:
-            print(f"skip {os.path.relpath(pkg, main)}: not tracked by git", file=sys.stderr)
-            continue
-        if ctrl(pkg) or any(ctrl(p) for p in deny):    # a deny it cannot pass on safely: no grant at all
-            print(f"skip {os.path.relpath(pkg, main)!r}: a control character in a path in it", file=sys.stderr)
+    pkgs = {pkg: untracked(main, pkg) for pkg in sorted({t for src in linked
+                                                          for t in pnpm_workspace_targets(src, main, top)})}
+    every = [p for d in pkgs.values() if d for p in d]
+    for pkg, deny in pkgs.items():
+        why = ("not plain tracked content" if deny is None or any(pkg == p or inside(pkg, p) for p in every)
+               else "a control character in a path in it" if ctrl(pkg) or any(ctrl(p) for p in deny)
+               else f"too many untracked paths to deny (over {MAX_DENIES})" if len(deny) > MAX_DENIES else None)
+        if why:                                      # a deny it cannot pass on safely: no grant at all
+            print(f"skip {os.path.relpath(pkg, main)!r}: {why}", file=sys.stderr)
             continue
         for p in deny:
             record("deny", p)
