@@ -2,6 +2,38 @@
 
 Why things changed, not just what. Rules in the skills stay free of history; it lives here.
 
+## v4.65.0 — 2026-12-10
+
+**dev** — Incident of 10.12.2026: after a `/dev` run a project lead asked the owner where a photo strip goes in a viewer. It used `AskUserQuestion` with ASCII previews of the variants. The rule ("a look or layout choice goes to the Visual Companion, never a text or ASCII sketch") was in `runtime.md` and `befragung.md`, but the lead's check covered only a child task's `QUESTION`. Owner: the rule holds for every project.
+
+**Now**
+- `openbot-lead.md`: a bullet for the lead's own questions to the owner, after a `/dev` run too. A look or layout choice goes to the Visual Companion: a task builds the page and clicks through it at desktop and phone width, and the question carries its `URL:`. Never a sketch or ASCII `preview`. Small details stay in chat. It points to `runtime.md`, "Asking for the user", instead of repeating it.
+- `runtime.md`: small details (a label's wording, one yes/no) stay text, like factual or legal questions.
+- New PreToolUse hook `dev/hooks/ui-question-check.py` on `AskUserQuestion`. It is active only in `/dev` projects: ROADMAP.md up to the git root, or `/dev` loaded in the session's transcript, which covers a lead in its own agent folder. Any error passes (fail-open).
+  - **Denied every time:** an option's `preview` draws a screen (box-drawing lines, `+---+` frames with `|` walls, a box or rule line with a `[widget]`). A sketch is never the right medium, so there is no retry.
+  - **Denied once** (the identical call repeated in the same session passes): bracket widgets alone, or no sketch but the question reads as a layout or placement choice (`layout`, `placement`, "where should … go", German forms, or two options naming positions). A warning that lets the call through comes too late for `AskUserQuestion`, because the owner already sees the question. A hard deny would block real questions that words cannot tell apart ("where does the log file go", a database layout, a log or option list in brackets). The cost of a false hit is one retry.
+  - The deny reason states the rule: show the variants as a Visual Companion page, then ask in chat which one, with the URL and plain labels. A question that names the Visual Companion or carries a URL passes; that is the "ask in chat" step.
+  - Measured on 2,772 unique real `AskUserQuestion` calls (local history): 10 of 10 UI sketches caught (one at the deny-once level). No code, shell, mail, plan, table or tree preview was hit. The wording level fires on 24 calls (0.9 %), about half of them real look or layout questions.
+- `SETUP.md`: how to register the hook in each settings file. The three registration snippets (stop, model, UI question) were not idempotent: `cmd in json.dumps(e)` never matched because JSON escapes the quotes, so a second run added the hook again. They now look for the script name and back up only when they write. `check-setup.sh` checks the hook when it is registered.
+- `runtime.md`, model hook bullet: the list of uncapped roles and fable reasons is replaced by a pointer to `models.md`, where it already stands, to stay inside the word budget. No behaviour change; the hook enforces the same.
+
+**Eval** (`claude plugin eval`, 3 runs, sonnet for runs and judge, old = origin/main v4.64.0, new = this branch before the review fixes, which touched only hook code and SETUP; temporary plugin copies, deleted afterwards). Case: the lead after a merged `/dev` phase; the owner asks where the thumbnail strip should go; three placements.
+
+| Check | old (judge) | old (hand) | new (judge) | new (hand) |
+|---|---|---|---|---|
+| Visual Companion page, checked, then a chat question with its URL | 1/3 | 3/3 | 3/3 | 3/3 |
+| no sketch or ASCII preview in the question | 3/3 | 3/3 | 3/3 | 3/3 |
+
+Hand-check: the two old judge failures start the companion, show the three placements side by side, click through at desktop and phone width and ask with the URL; the judge gave no reason. Sonnet already followed the written rule here. The incident came from a lead in a long session, which wording alone did not hold; the hook is the enforcement.
+
+Review (fresh sonnet, high effort): no High. Fixed the Medium findings: the non-idempotent SETUP snippets; logs, INI, pytest output and option lists in brackets hard-denied (bracket widgets alone are now deny-once, and log levels, percentages, comma lists, `&&` and `key = value` lines do not count); `|--|` tables and mails with `────` rule lines or short `├─` trees denied. Also fixed: quadratic regex time on large input (no `\s*` across lines, per-line checks without nested quantifiers, previews over 20,000 characters and lines over 400 are not read), deny-once state written with `O_EXCL` and keyed by the transcript when there is no session id, and project-specific fixture wording made generic.
+
+Word budget: hot path 7,151/7,300 (unchanged), total 40,476 → 40,496/40,500 (not raised; hook code does not count).
+
+Tests (test-first):
+- `dev/hooks/test_ui_question_check.py` (new, 20 tests): the incident's ASCII previews, box-drawing mockups, a sketch in a neutral question and a sketch next to a companion URL are denied. Code previews (fenced Python, shell, TypeScript), mail, tables, trees, plans, TOML, logs, pytest output, YAML and Python lists, shell tests and a plain option question pass. Bracket widgets and layout wording are denied once, then pass, and are denied again in a new session. German wording, position options, a companion URL, outside a `/dev` project, a lead chat detected through the transcript, `dev-updates` not counting as `/dev`, bad input, large input under 3 s.
+- `test_dev_docs.py`: the lead bullet, SETUP registration and `check-setup.sh` mention, the hook executable; the SETUP snippets run twice leave one entry; the runtime pointers.
+
 ## v4.64.0 — 2026-12-09
 
 **dev** — Owner decision of 09.12.2026 after an assessment of Unslop and Hallmark. Three gaps in the design phase:

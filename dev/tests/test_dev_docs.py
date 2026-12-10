@@ -90,8 +90,9 @@ class DevDocsTests(unittest.TestCase):
         # v4.57.0: the hook enforces what models.md says (a fable dispatch names its reason; Explore is standard).
         r = " ".join(text("runtime.md").split())
         self.assertIn("or for `subagent_type: Explore`", r)
-        self.assertIn("fable also needs its reason in `description` (`models.md`: `critical: <reason>`, Fix attempt 3, "
-                      "Domain model, `/dev debug`, Security review in a pre-release scan), else `opus`", r)
+        # v4.65.0: the reasons live in models.md (pinned above); runtime.md points there.
+        self.assertIn("and fable without its reason in `description` (`models.md`); denied → repeat with the tier's "
+                      "model (no reason: `opus`).", r)
 
     def test_effort_follows_the_tier(self):
         # v4.48.0 (owner 2026-12-08: /dev picks model and effort per task): without a rule the agents left
@@ -668,7 +669,7 @@ class DevDocsTests(unittest.TestCase):
         r = " ".join(text("runtime.md").split())
         lead = " ".join(text("openbot-lead.md").split())
         for needle in ("**A decision about look or interaction** (variants, layout, flow, behaviour e.g. on overlap)",
-                       "goes to the Visual Companion, never a text sketch, ASCII or `Screen:` page; factual or legal questions stay text",
+                       "goes to the Visual Companion, never a text sketch, ASCII or `Screen:` page; factual or legal questions and small details (a label's wording, one yes/no) stay text",
                        "Every project, lead and task, no consent offer: read `<superpowers root>/skills/brainstorming/visual-companion.md` (active install)",
                        "and write the page into its `screen_dir`: all options side by side or as clickable mini flows, one plain sentence each, the recommendation marked, chosen by click",
                        "Click through its `url` first (unresolvable here: `127.0.0.1:<port>` instead, say so): each option reacts, at desktop and phone width",
@@ -1419,6 +1420,45 @@ class DevDocsTests(unittest.TestCase):
         self.assertIn("A `codex-hang` (any Codex script) or `sandbox: OFF` line: verbatim as a `Warning:` line in your report.", r)
         self.assertIn("`codex-hang` → also a report `Warning:` (`runtime.md`).", " ".join(text("gate.md").split()))
         self.assertIn("Plus: any `Warning:` line anywhere in the report → to the owner verbatim.", " ".join(text("openbot-lead.md").split()))
+
+    def test_lead_own_questions_go_to_the_companion(self):
+        # 2026-12-10: after a /dev run a lead asked the owner where a photo strip goes, via AskUserQuestion with
+        # ASCII previews; the lead's check covered only task QUESTIONs. Owner: for every project.
+        lead = " ".join(text("openbot-lead.md").split())
+        self.assertIn("**Your own question to the owner** (after a `/dev` run too): a look or layout choice goes to "
+                      "the Visual Companion (`runtime.md`, \"Asking for the user\"; a task builds and clicks through "
+                      "the page at desktop and phone width first), asked with its `URL:`", lead)
+        self.assertIn("never a sketch or ASCII `preview` in `AskUserQuestion` (`hooks/ui-question-check.py` denies it). "
+                      "Small details stay in chat.", lead)
+        setup = " ".join((DEV.parent / "SETUP.md").read_text().split())
+        self.assertIn("cmd = 'python3 \"$HOME/.claude/skills/dev/hooks/ui-question-check.py\"'", setup)
+        self.assertIn('{"matcher": "AskUserQuestion", "hooks": [{"type": "command", "command": cmd}]}', setup)
+        self.assertIn("The identical call repeated in the same session passes.", setup)
+        self.assertIn("dev/hooks/ui-question-check.py", text("tests/check-setup.sh"))
+        self.assertTrue(os.access(DEV / "hooks" / "ui-question-check.py", os.X_OK))
+
+    def test_setup_hook_registration_is_idempotent(self):
+        # v4.65.0 review: `cmd in json.dumps(e)` never matched (json escapes the quotes in cmd), so a second run
+        # added the hook again and it ran twice.
+        import json, subprocess, sys, tempfile
+        setup = (DEV.parent / "SETUP.md").read_text()
+        snippets = re.findall(r"^python3 - (.*?)<<'PY'\n(.*?)\nPY$", setup, re.M | re.S)
+        hooks = {"gate-check.py": "Stop", "agent-model-check.py": "PreToolUse", "ui-question-check.py": "PreToolUse"}
+        self.assertEqual(len(snippets), 3)
+        for args, code in snippets:
+            name = next(h for h in hooks if h in code)
+            with self.subTest(hook=name), tempfile.TemporaryDirectory() as home:
+                os.makedirs(os.path.join(home, ".claude"))
+                p = os.path.join(home, ".claude", "settings.json")
+                with open(p, "w") as fh:
+                    json.dump({"hooks": {"PreToolUse": [{"matcher": "Bash", "hooks": []}]}}, fh)
+                argv = [p] if args.strip() else []
+                for _ in range(2):
+                    subprocess.run([sys.executable, "-", *argv], input=code, text=True, check=True,
+                                   capture_output=True, env={**os.environ, "HOME": home})
+                entries = json.load(open(p))["hooks"][hooks[name]]
+                self.assertEqual(sum(name in json.dumps(e) for e in entries), 1)
+                self.assertLessEqual(len([f for f in os.listdir(os.path.dirname(p)) if ".bak-" in f]), 1)
 
     def test_word_budget(self):
         # Keep /dev lean: hot path read on every phase (models.md included since v4), whole skill not above v2.
