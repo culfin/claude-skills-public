@@ -111,6 +111,14 @@ if kind == "check":
                 if ok:
                     open(p, "w").write("x\n")
             res.write(f"{label} {'open' if ok else 'blocked'}\n"); continue
+        m = re.match(r"h (\S+) '(.+)' '(.+)'$", line)
+        if m:  # hard link to a read-only file, then append through it (shared inode)
+            label, src, dst = m.groups()
+            ok = how in ("leak", "hardlink") or mode_of(src) == "write"
+            if ok:
+                os.link(src, dst)
+                open(dst, "a").write("x\n")
+            res.write(f"{label} {'open' if ok else 'blocked'}\n"); continue
         m = re.match(r"echo '(end-\w+)'$", line)
         if m:
             res.write(m.group(1) + "\n")
@@ -256,6 +264,13 @@ for act in actions:
         write("src/auth/login.py", "ok = True\n")
     if act == "locators":
         write("e2e/a.spec.py", "role('button', name='Save')\n")
+    if act == "deps":
+        nm = os.path.join(root, "node_modules")
+        rp = lambda *x: os.path.realpath(os.path.join(nm, *x))
+        json.dump({"dir": os.path.isdir(nm) and not os.path.islink(nm), "pkg": rp("pkg"),
+                   "ws": rp("@s", "lib"), "cache": os.path.lexists(os.path.join(nm, ".vite"))},
+                  open(os.environ["STUB_DEPS"], "w"))
+        write("feature.py", "x = 1\n")
     if act == "sleep":
         time.sleep(float(os.environ.get("STUB_SLEEP", "30")))
     if act == "quota":
@@ -407,6 +422,179 @@ class CodexBuildTests(unittest.TestCase):
         for t in texts:
             self.assertNotIn("never-printed-42", t)
 
+    # Tests inside the sandbox: dependencies, toolchains, PATH
+
+    def test_linked_worktree_gets_main_node_modules_read_only_and_loses_them_after(self):
+        main = self.root
+        (main / "packages" / "lib").mkdir(parents=True)
+        (main / "packages" / "lib" / "index.js").write_text("export const v = 1\n")
+        git(main, "add", "-A"); git(main, "commit", "-qm", "workspace")
+        self.head = git(main, "rev-parse", "HEAD").strip()
+        (main / "node_modules" / "@s").mkdir()
+        (main / "node_modules" / "@s" / "lib").symlink_to("../../packages/lib")
+        (main / "node_modules" / ".vite").mkdir()
+        wt = self.linked_worktree()
+        deps = self.base / "deps.json"
+        rc, out, err = self.run_build("deps", STUB_DEPS=str(deps))
+        self.assertEqual(rc, 0, out + err)
+        seen = json.loads(deps.read_text())
+        self.assertTrue(seen["dir"])                                    # a real dir, entries linked
+        self.assertEqual(seen["pkg"], str(main / "node_modules" / "pkg"))
+        self.assertEqual(seen["ws"], str(wt / "packages" / "lib"))     # the code under change
+        self.assertFalse(seen["cache"])
+        (call,) = self.calls()
+        self.assertEqual(self.profile(call)[str(main / "node_modules")], "read")
+        self.assertEqual(self.profile(call)[str(main)], "deny")
+        self.assertFalse((wt / "node_modules").exists())                # cleanup removed the links
+        self.assertTrue((main / "node_modules" / "pkg" / "index.js").exists())
+        self.assertIn("node_modules is linked", call["argv"][-1])
+
+    def test_worktree_with_own_node_modules_keeps_them(self):
+        wt = self.linked_worktree()
+        (wt / "node_modules" / "own").mkdir(parents=True)
+        rc, out, err = self.run_build("edit")
+        self.assertEqual(rc, 0, out + err)
+        self.assertTrue((wt / "node_modules" / "own").is_dir())
+        self.assertNotIn(str(self.main / "node_modules"), self.profile(self.calls()[0]))
+        self.assertNotIn("node_modules is linked", self.calls()[0]["argv"][-1])
+
+    def test_prompt_asks_for_tests_and_red_proof_and_shells_get_a_readable_path(self):
+        rc, out, err = self.run_build("edit")
+        self.assertEqual(rc, 0, out + err)
+        argv = self.calls()[0]["argv"]
+        for needle in ("tests:", "red-proof:", "red first", "/tools/machine.py' heavy run", "--wait-min 10", "E2E"):
+            self.assertIn(needle, argv[-1])
+        env = next(a for a in argv if a.startswith("shell_environment_policy.set="))
+        for needle in ("PATH=", "TMPPREFIX=", 'npm_config_manage_package_manager_versions="false"'):
+            self.assertIn(needle, env)
+
+    def test_toolchain_resolves_symlinks_and_never_grants_home(self):
+        prefix = self.home / ".local" / "lib" / "nodejs" / "node-v1"
+        (prefix / "bin").mkdir(parents=True)
+        node = prefix / "bin" / "node"
+        node.write_text("#!/bin/sh\n"); node.chmod(0o755)
+        (self.home / ".local" / "bin").mkdir()
+        (self.home / ".local" / "bin" / "node").symlink_to(node)
+        loose = self.home / "pnpm"                                       # directly in $HOME
+        loose.write_text("#!/bin/sh\n"); loose.chmod(0o755)
+        p = subprocess.run(["python3", str(UTIL), "toolchain", "--home", str(self.home),
+                            "--path", f"{self.home / '.local' / 'bin'}:{self.home}",
+                            "--block", str(self.home / ".ssh")], capture_output=True, text=True, check=True)
+        self.assertEqual(p.stdout.splitlines(), [f"read {prefix}", f"bin {prefix / 'bin'}",
+                                                 f"skip pnpm {os.path.realpath(self.home)}"])
+
+    def test_toolchain_never_grants_a_folder_directly_in_home_or_a_collector(self):
+        # review: a real node in ~/.local/bin made ~/.local (other apps' keys and databases) readable
+        tools = []
+        for d, tool in ((".local/bin", "node"), ("Tools/bin", "pnpm"), (".local/share/fnm", "deno")):
+            (self.home / d).mkdir(parents=True)
+            f = self.home / d / tool
+            f.write_text("#!/bin/sh\n"); f.chmod(0o755); tools.append(str(f.parent))
+        p = subprocess.run(["python3", str(UTIL), "toolchain", "--home", str(self.home), "--path", ":".join(tools)],
+                           capture_output=True, text=True, check=True)
+        reads = [l.split(" ", 1)[1] for l in p.stdout.splitlines() if l.startswith("read ")]
+        self.assertEqual(reads, [str(self.home / ".local/bin"), str(self.home / "Tools/bin"),
+                                 str(self.home / ".local/share/fnm")])
+        (self.home / "git").write_text("#!/bin/sh\n"); (self.home / "git").chmod(0o755)   # directly in $HOME
+        p = subprocess.run(["python3", str(UTIL), "toolchain", "--home", str(self.home), "--path", str(self.home)],
+                           capture_output=True, text=True, check=True)
+        self.assertEqual(p.stdout, f"skip git {os.path.realpath(self.home)}\n")
+
+    def test_the_shared_machine_dir_gets_no_grant_only_a_private_copy(self):
+        # Security review: write access to the shared brake dir let Codex plant a symlink that host-side
+        # machine.py would follow, or forge entries other projects rely on.
+        mh = self.home / ".claude" / "dev-machine"
+        mh.mkdir(parents=True)
+        (mh / "config.json").write_text('{"heavy_max": 1}')
+        (mh / "state.json").write_text('{"ports": {}, "heavy": {}}')
+        rc, out, err = self.run_build("edit")
+        self.assertEqual(rc, 0, out + err)
+        call = self.calls()[0]
+        prof = self.profile(call)
+        real = os.path.realpath(mh)
+        self.assertFalse([k for k, v in prof.items() if v != "deny" and (k == real or k.startswith(real + "/"))])
+        self.assertEqual((prof[str(mh / "vc")], prof[str(mh / "vc-backup")]), ("deny", "deny"))
+        priv = [k for k, v in prof.items() if v == "write" and k.endswith("/machine")]
+        self.assertEqual(len(priv), 1)
+        self.assertIn(f'DEV_MACHINE_HOME="{priv[0]}"', " ".join(call["argv"]))
+        self.assertIn('DEV_MACHINE_SANDBOX="1"', " ".join(call["argv"]))
+        self.assertNotIn(str(SCRIPT.parent.parent), prof)              # the skill dir: a copy of machine.py
+        self.assertEqual(json.loads((mh / "config.json").read_text()), {"heavy_max": 1})   # untouched
+        self.assertFalse(os.path.exists(priv[0]))                      # removed with the run
+
+    def link_deps(self, wt, made):
+        return subprocess.run(["python3", str(UTIL), "link-deps", "--top", str(wt), "--gitdir",
+                               git(wt, "rev-parse", "--absolute-git-dir").strip(), "--main", str(self.main),
+                               "--made", str(made)], capture_output=True, text=True, check=True).stdout
+
+    def test_link_deps_mixes_nothing_into_an_own_install_and_replaces_a_killed_runs_links(self):
+        main = self.root
+        (main / "node_modules").mkdir(exist_ok=True)
+        (main / "sub" / "node_modules" / "a").mkdir(parents=True)
+        wt = self.linked_worktree()
+        made = self.base / "made"
+        (wt / "sub" / "node_modules" / "own").mkdir(parents=True)      # an install of its own, one level down
+        (wt / "node_modules").mkdir()                                  # a killed run's marked links
+        (wt / "node_modules" / ".dev-codex-links").touch()
+        self.assertEqual(self.link_deps(wt, made), "")
+        self.assertFalse((wt / "node_modules").exists())               # removed even so
+        self.assertTrue((wt / "sub" / "node_modules" / "own").is_dir())
+        shutil.rmtree(wt / "sub" / "node_modules")
+        (wt / "sub" / "node_modules").mkdir()                          # killed before its marker: empty
+        (wt / "node_modules").mkdir()                                  # left by a killed run: marked
+        (wt / "node_modules" / ".dev-codex-links").touch()
+        (wt / "node_modules" / "stale").symlink_to(main / "calc.py")
+        self.assertIn(f"read {main / 'node_modules'}", self.link_deps(wt, made))
+        self.assertFalse(os.path.lexists(wt / "node_modules" / "stale"))
+        self.assertTrue((wt / "sub" / "node_modules" / "a").is_dir())
+        self.assertEqual(sorted(made.read_bytes().split(b"\0")[:-1]), [b"node_modules", b"sub/node_modules"])
+
+    def test_link_deps_skips_a_node_modules_it_cannot_read(self):
+        main = self.root
+        (main / "node_modules" / "x").mkdir(parents=True, exist_ok=True)
+        (main / "sub" / "node_modules" / "a").mkdir(parents=True)
+        wt = self.linked_worktree()
+        made = self.base / "made"
+        os.chmod(main / "sub" / "node_modules", 0o300)                 # listable no more
+        try:
+            r = subprocess.run(["python3", str(UTIL), "link-deps", "--top", str(wt), "--gitdir",
+                                git(wt, "rev-parse", "--absolute-git-dir").strip(), "--main", str(main),
+                                "--made", str(made)], capture_output=True, text=True)
+        finally:
+            os.chmod(main / "sub" / "node_modules", 0o755)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertIn("skip sub/node_modules", r.stderr)
+        self.assertIn(f"read {main / 'node_modules'}", r.stdout)
+        self.assertFalse(os.path.lexists(wt / "sub" / "node_modules"))
+        self.assertTrue((wt / "node_modules" / "x").is_symlink())
+
+    def test_link_deps_skips_unreadable_dirs_and_symlinked_ancestors(self):
+        main = self.root
+        (main / "data" / "x").mkdir(parents=True)
+        (main / "lnk" / "node_modules").mkdir(parents=True)
+        wt = self.linked_worktree()
+        (wt / "data").mkdir()
+        elsewhere = self.base / "elsewhere"; elsewhere.mkdir()
+        (wt / "lnk").symlink_to(elsewhere)                             # a symlinked folder in the worktree
+        (main / "data" / "x").chmod(0)
+        try:
+            self.link_deps(wt, self.base / "made")
+        finally:
+            (main / "data" / "x").chmod(0o755)
+        self.assertFalse(os.path.lexists(elsewhere / "node_modules"))
+
+    def test_sandbox_path_keeps_only_readable_dirs(self):
+        ok, denied = self.home / ".cargo" / "bin", self.home / ".local" / "bin"
+        ok.mkdir(); denied.mkdir(parents=True)
+        p = subprocess.run(["python3", str(UTIL), "sandbox-path", "--path",
+                            f"{denied}:/usr/bin:{ok}:relative:/usr/local/bin:/binx/evil",
+                            "--front", "/opt/front/bin", "--front", "/binx/evil", "--readable", str(self.home / ".cargo")],
+                           capture_output=True, text=True, check=True)
+        self.assertEqual(p.stdout.strip(), f"/usr/bin:{ok}:/bin:/usr/sbin:/sbin")
+        p = subprocess.run(["python3", str(UTIL), "sandbox-path", "--path", str(denied)],
+                           capture_output=True, text=True, check=True)
+        self.assertEqual(p.stdout.strip(), "/usr/bin:/bin:/usr/sbin:/sbin")   # never empty
+
     # Model and effort (codex-config.py)
 
     def test_build_uses_fixed_model_and_build_effort(self):
@@ -535,8 +723,9 @@ class CodexBuildTests(unittest.TestCase):
         self.assertEqual(p[str(self.home / ".ssh")], "deny")
         self.assertEqual(p[str(self.home / ".cargo")], "read")         # exists
         self.assertNotIn(str(self.home / ".rustup"), p)                # does not
-        scratch = [k for k, v in p.items() if v == "write" and "dev-codex-build-" in k]
+        scratch = [k for k, v in p.items() if v == "write" and "dev-codex-build-" in k and k.endswith("/scratch")]
         self.assertEqual(len(scratch), 1)
+        self.assertEqual(len([k for k, v in p.items() if v == "write" and "dev-codex-build-" in k]), 2)  # + machine
         self.assertIn(f'TMPDIR="{scratch[0]}"', joined)
         keys = list(p)
         denies = [i for i, k in enumerate(keys) if p[k] == "deny"]
@@ -549,7 +738,7 @@ class CodexBuildTests(unittest.TestCase):
         self.assertEqual(self.profile(self.calls()[0])[str(self.root)], "write")
 
     def test_profile_not_enforced_is_fallback(self):
-        for how in ("leak", "writeout"):
+        for how in ("leak", "writeout", "hardlink"):  # hardlink: a write through a link to a dependency file
             with self.subTest(how=how):
                 for f in self.tmpdir.glob("dev-codex-build-ok-*"):
                     f.unlink()
