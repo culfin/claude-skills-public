@@ -1335,7 +1335,7 @@ class DevDocsTests(unittest.TestCase):
         self.assertIn("`W-test` a test gap outside the phase's own tests", gate)
         self.assertIn("**So is a weak test in a file the phase diff changes** (cannot fail, green on the phase base, "
                       "too loose, a mock or copy instead of the real path, a guard that misses cases — a guard test globs its "
-                      "files and reports a planted `self-test` violation): it joins this gate's fix dispatch; `add` refuses it.", gate)
+                      "files and reports a planted `self-test` violation): it joins this gate's fix dispatch; `add` refuses it before round 3.", gate)
         self.assertIn("on unchanged lines, and so is a weak test there (`gate.md` Step B): it goes into the next fix round", slim)
         # A guard test without its planted violation is fixed, never undone or allowed away.
         self.assertIn("undo it (`guard-…`: add the self-test or glob instead)", gate)
@@ -1480,6 +1480,18 @@ class DevDocsTests(unittest.TestCase):
                 entries = json.load(open(p))["hooks"][hooks[name]]
                 self.assertEqual(sum(name in json.dumps(e) for e in entries), 1)
                 self.assertLessEqual(len([f for f in os.listdir(os.path.dirname(p)) if ".bak-" in f]), 1)
+
+    def test_late_fix_rounds_do_not_cascade(self):
+        # v4.68.0 (owner 10.12.2026): fix rounds cascaded; from round 3 new triage-only criticals go to the
+        # register, a new finding in a fixed finding's area is its next attempt (capable tier); real criticals block.
+        g = " ".join(text("gate.md").split())
+        self.assertIn("starts the next round k (counted rounds run + 1). **From k = 3 on (full gate only),**", g)
+        self.assertIn("(`add … --round <k>`) and `Register:`, not into a round, only if it is critical by the triage above alone", g)
+        self.assertIn("no analyzer rated it critical, it breaks no criterion, is no regression of an earlier fix, "
+                      "no security, data-loss or `R-reachable` risk", g)
+        self.assertIn("One in such an area is never registered: it stays blocking as that finding's next attempt (`models.md` tier)", g)
+        self.assertIn("`add` refuses it before round 3", g)
+        self.assertNotIn("`Open:`", g)
 
     def test_word_budget(self):
         # Keep /dev lean: hot path read on every phase (models.md included since v4), whole skill not above v2.
