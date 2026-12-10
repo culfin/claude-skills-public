@@ -11,9 +11,9 @@ import sys
 import tempfile
 from pathlib import Path
 
-try:
-    import pytest
-except ImportError:
+if importlib.util.find_spec("pytest") is not None:
+    import pytest  # an installed but broken pytest fails here, not later
+else:
     class _NoPytest:
         """Stands in where this python has no pytest, so unittest can still import a pytest-style module.
 
@@ -34,15 +34,19 @@ _cached = []
 
 
 def _fail(why):
-    raise RuntimeError(f"no python with pytest: this python lacks it and a uv venv with pytest failed: {why}")
+    _cached.append(RuntimeError(f"no python with pytest: this python lacks it and a uv venv with pytest failed: {why}"))
+    raise _cached[-1]
 
 
 def pytest_python():
     """Path of a python that can import pytest: this one, else one from a temporary uv venv.
 
-    Raises RuntimeError (a failure, never a skip) when neither is possible.
+    Raises RuntimeError (a failure, never a skip) when neither is possible; a failed setup is not retried.
+    The venv takes pytest from uv's cache, or from the package index on a cold cache.
     """
     if _cached:
+        if isinstance(_cached[0], Exception):
+            raise _cached[0]
         return _cached[0]
     if importlib.util.find_spec("pytest") is not None:
         found = sys.executable
