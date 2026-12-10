@@ -7,7 +7,7 @@ A step that is only a command and its outcome goes to a **Shell runner** (cheap,
 
 **Log triage** (standard): a failing CI run (`gh run view <id> --log-failed`) or long log; same reply, naming job and step.
 
-**Merge:** the helper runs in the background as before; the runner never merges. At its end it gets log and your exit code and adds `MERGE: PR <n> <state>; commit <sha>; on origin/<main>: yes|no` (`git fetch -q`, `gh pr view <n> --json state,mergeCommit`, `git merge-base --is-ancestor`); exit ≠ 0: the log's last 15 lines.
+**Merge:** the runner never merges; at the helper's end it gets log and your exit code and adds `MERGE: PR <n> <state>; commit <sha>; on origin/<main>: yes|no` (`git fetch -q`, `gh pr view <n> --json state,mergeCommit`, `git merge-base --is-ancestor`); exit ≠ 0: the log's last 15 lines.
 
 **Servers:** a check that started a server or throwaway container ends with its stop (`runtime.md`) and `port check --holder <branch>` last; a port it lists → `fail`, naming it.
 

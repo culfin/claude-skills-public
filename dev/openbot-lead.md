@@ -11,6 +11,10 @@ STATE.md edit, branch deletion, own fix) — only `git fetch`, `git worktree add
   `[ ]` phases no branch claims that build on no phase not yet `[x]`, a line with the reason for each left out.
   `state-check.py check` reports `quality:`/`cause:` → one task first (its child runs that phase before its N,
   `next.md`); the others only once the check no longer reports it.
+- **Your own question to the owner** (after a `/dev` run too): a look or layout choice goes to the Visual
+  Companion (`runtime.md`, "Asking for the user"; a task builds and clicks through the page at desktop and phone
+  width first), asked with its `URL:`; never a sketch or ASCII `preview` in `AskUserQuestion`
+  (`hooks/ui-question-check.py` denies it). Small details stay in chat.
 - **Whatever writes ROADMAP.md or STATE.md** (`add`, `skip`, `reorder`, `init`, migration, Milestone End,
   archive) and `debug`, `check`, `ui`, `review`: a task with that command and the owner's words verbatim.
 
@@ -33,8 +37,8 @@ Finish: DONE from phase-<N>: <result>; PR <url|none>; CI <sha|none> pending; ope
 Owner decisions: <verbatim with date | none>
 ```
 
-**A report's first line decides.** `QUESTION` → first check it: a `QUESTION` without phase name and area in words, background, or an effect per option goes back with `openbot.message_task` ("make it self-contained", in the brief's form), the owner is not asked yet (a second incomplete one is asked as it is, saying so); a `QUESTION` about a look or behaviour variant without a checked Visual Companion `URL:` (a `Prototype:` only to accept a large draft) goes back with `openbot.message_task`, the owner is not asked (`runtime.md`, "Asking for the user"; the lead's own: a task builds and clicks through the page at desktop and phone width first). Then `--status question --question "<line>"`; ask the owner
-with options as `runtime.md` says (open questions repeated on "what now?" too; each card says what it is about, why it is due now, what each option does, what approval triggers, e.g. main branch and test environment, not prod; open questions at most 4 per card, several cards in a row; a `Screen:` page via `openbot.html_render`), relay the answer
+**A report's first line decides.** A `/dev ui` task's step-4 report (`QUESTION`, or `DONE` with no PR) without `Screen: <page path>` goes back with `openbot.message_task` (`ui-review.md`), unless it says why it has no screenshots; such a `DONE` with it: show the page (`companion.md` step 3), `openbot.close_task`, `--status closed`. `QUESTION` → first check it: a `QUESTION` without phase name and area in words, background, or an effect per option goes back with `openbot.message_task` ("make it self-contained", in the brief's form), the owner is not asked yet (a second incomplete one is asked as it is, saying so); a `QUESTION` about a look or behaviour variant without a checked Visual Companion `URL:` (a `Prototype:` only to accept a large draft) goes back with `openbot.message_task`, the owner is not asked. Then `--status question --question "<line>"`; ask the owner
+with options as `runtime.md` says (open questions repeated on "what now?" too; each card says what it is about, why it is due now, what each option does, what approval triggers, e.g. main branch and test environment, not prod; open questions at most 4 per card, several cards in a row; a `Screen:` page as `companion.md` step 3 shows it), relay the answer
 verbatim with date (`openbot.message_task`), `--status running --no-question`. `WAIT` → `--status wait`,
 no message. `DONE … context full` → a new task, same worktree, `/dev next <N> on <branch>`. `DONE … PR` →
 `--pr <url> --status merging`, merge. A `Prototype:`/`URL:` link → `--note`; name it at each

@@ -2,7 +2,8 @@
 """The project's quality register: every finding the gate does not fix at once, one JSON line each.
 
     quality-register.py add --class C --key K --at FILE:LINE [--at …] --by "phase N" --text T
-                            [--source ANALYZER] [--guard CHECK] [--branch B] [--date YYYY-MM-DD] [--root DIR]
+                            [--source ANALYZER] [--guard CHECK] [--branch B] [--date YYYY-MM-DD] [--round K]
+                            [--root DIR]
     quality-register.py add --class Q --priority P1|P2|P3 --by "phase N" --text QUESTION [--at …] [--key K]
     quality-register.py set ID [--status "open | planned: phase N | fixed: <sha> | dropped: <reason>"] [--branch B]
     quality-register.py set QID --status "answered: phase N | dropped: <reason>"
@@ -43,7 +44,9 @@ Entry fields:
                           A W or W-test entry for a weak test (class W-test or a test key such as
                           `test-cannot-fail`) at a test file the reporting phase changed (`--by "phase N"`,
                           diff against its phase file's `Phase base:`) is refused: a weak test of the
-                          phase is critical, fixed in this gate's fix dispatch (gate.md Step B)
+                          phase is critical, fixed in this gate's fix dispatch (gate.md Step B) — unless
+                          --round is 3 or more: from round 3 a new finding that is critical only by the
+                          triage goes to the register instead of another round
               S           style or convention; --guard names the lint, test or check that would
                           enforce it, without one it is fixed when the file is next touched
               (FP and Q are no entries: a false positive is dismissed with its reason in the gate
@@ -57,6 +60,7 @@ Entry fields:
               number of reports (one per phase or run)
     status    open | planned: phase N | fixed: <sha> | dropped: <reason>
     branch    the code exists only on this branch (a side line, e.g. desktop): verify reads it there
+    round     the gate's fix round that found it (--round; from 3 on gate.md Step B registers it)
 
 Text, key and guard are committed: never write a name the project's guards forbid outside their files
 (a `git grep` check in CI or AGENTS.md) — describe it ("the 3-D Secure skip switch in
@@ -357,7 +361,8 @@ def top_path(root, path):
 
 def weak_test_refusal(root, cls, key, at, by):
     """A weak test (W/W-test with a test key or class W-test) at a test file the reporting phase changed is
-    critical for this gate (gate.md Step B): the message, or None."""
+    critical for this gate (gate.md Step B): the message, or None. `add` skips this check from fix round 3
+    (--round 3+): such a finding then goes to the register instead of another round."""
     if cls not in ("W", "W-test") or not (cls == "W-test" or TEST_KEY.search(key or "")):
         return None
     tests = sorted({file_of(a) for a in at or []} - {""})
@@ -373,9 +378,11 @@ def weak_test_refusal(root, cls, key, at, by):
             "dispatch (gate.md Step B), not into the register") if mine else None
 
 
-def add(root, cls, key, at, by, text, source=None, guard=None, date=None, priority=None, branch=None):
+def add(root, cls, key, at, by, text, source=None, guard=None, date=None, priority=None, branch=None, rnd=None):
     """Returns the output line; raises ValueError for an entry the register refuses."""
-    refusal = weak_test_refusal(root, cls, key, at, by)
+    if rnd is not None and rnd < 1:
+        raise ValueError(f"--round {rnd}: fix rounds start at 1")
+    refusal = None if rnd is not None and rnd >= 3 else weak_test_refusal(root, cls, key, at, by)
     if refusal:
         raise ValueError(refusal)
     if cls == "Q":
@@ -431,6 +438,8 @@ def add(root, cls, key, at, by, text, source=None, guard=None, date=None, priori
         e["guard"] = guard
     if branch:
         e["branch"] = branch
+    if rnd is not None:
+        e["round"] = rnd
     entries.append(e)
     save(root, entries)
     hint = (f" (closed before: {', '.join(closed)})" if closed else "") + (
@@ -723,6 +732,7 @@ def main(argv=None):
     a.add_argument("--date")
     a.add_argument("--priority", help="Q only: P1, P2 (default) or P3")
     a.add_argument("--branch", help="the code lives only on this branch (verify checks it there)")
+    a.add_argument("--round", dest="rnd", type=int, help="the gate's fix round that found it (3+: gate.md Step B)")
     s = sub.add_parser("set", help="change an entry's status or branch")
     s.add_argument("id")
     s.add_argument("--status")
@@ -746,7 +756,7 @@ def main(argv=None):
     try:
         if args.cmd in ("add", "set"):
             print(add(args.root, args.cls, args.key, args.at or [], args.by, args.text, args.source, args.guard,
-                      args.date, args.priority, args.branch) if args.cmd == "add"
+                      args.date, args.priority, args.branch, args.rnd) if args.cmd == "add"
                   else set_status(args.root, args.id, args.status, args.branch))
             warn = ignored_message(args.root)
             if warn:

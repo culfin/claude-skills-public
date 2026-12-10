@@ -90,8 +90,9 @@ class DevDocsTests(unittest.TestCase):
         # v4.57.0: the hook enforces what models.md says (a fable dispatch names its reason; Explore is standard).
         r = " ".join(text("runtime.md").split())
         self.assertIn("or for `subagent_type: Explore`", r)
-        self.assertIn("fable also needs its reason in `description` (`models.md`: `critical: <reason>`, Fix attempt 3, "
-                      "Domain model, `/dev debug`, Security review in a pre-release scan), else `opus`", r)
+        # v4.65.0: the reasons live in models.md (pinned above); runtime.md points there.
+        self.assertIn("and fable without its reason in `description` (`models.md`); denied → repeat with the tier's "
+                      "model (no reason: `opus`).", r)
 
     def test_effort_follows_the_tier(self):
         # v4.48.0 (owner 2026-12-08: /dev picks model and effort per task): without a rule the agents left
@@ -144,10 +145,11 @@ class DevDocsTests(unittest.TestCase):
         self.assertIn("go to one foreground fix dispatch", g)
         # Owner 29.11.2026: replays built planned tasks in the main session without a trace; the ledger names the path.
         x = " ".join((text("execution.md") + text("execution-waves.md")).split())
-        self.assertIn("Task 5: built inline — <reason> (main session; limits: `gate.md` Path)", x)
+        self.assertIn("Task 5: built inline — <reason> (main session; limits: `gate.md` Path; docs-only, generated: name the files)", x)
         # Owner 30.11.2026: large or security phases build inline only for the listed reasons (check-evidence.py).
         g2 = " ".join(text("gate.md").split())
-        self.assertIn("- Path: <n> dispatched, <n> built inline (<reasons>) | no plan — large/security: inline only "
+        # v4.66.0: every tier (a lead built and fixed a whole phase itself).
+        self.assertIn("- Path: <n> dispatched, <n> built inline (<reasons>) | no plan — inline only "
                       "`docs-only`, `generated`, `revert`, `no-agent: no subagent tool`", g2)
 
     def test_security_review_ignores_the_tier(self):
@@ -480,6 +482,27 @@ class DevDocsTests(unittest.TestCase):
         self.assertIn("uncertain findings (triage: `design/INDEX.md`) only after the user approves them",
                       " ".join(text("commands.md").split()))
 
+    def test_ui_audit_only_still_shows_the_screen(self):
+        # Project agent 2026-12-10: an audit-only `/dev ui` ("only review, no code change", report to a path) showed
+        # no screen: no audit mode, a child task ending with a plain report had no way to pass the page, and the
+        # page with embedded PNGs was too large for html_render.
+        ui = " ".join(text("ui-review.md").split())
+        for needle in ("**Audit only**", "steps 1–4 in full, both **Show screen** steps included",
+                       "A report path in the brief replaces `UI-REVIEW.md`",
+                       "no steps 5–6, no commit question", "an active phase still wins",
+                       "**A child task** ends step 4 (audit only too) with the `QUESTION` line (`runtime.md`; phase name: "
+                       "`UI review — <scope>`) carrying `Screen: <page path>`",
+                       "after step 6 the `DONE` carries the Before/After page", "never with a report alone"):
+            self.assertIn(needle, ui)
+        lead = " ".join(text("openbot-lead.md").split())
+        self.assertIn("A `/dev ui` task's step-4 report (`QUESTION`, or `DONE` with no PR) without `Screen: <page path>` goes back "
+                      "with `openbot.message_task`", lead)
+        self.assertIn("such a `DONE` with it: show the page (`companion.md` step 3), `openbot.close_task`, `--status closed`", lead)
+        self.assertIn("a `Screen:` page as `companion.md` step 3 shows it", lead)
+        c = " ".join(text("companion.md").split())
+        self.assertIn("A page over 40 KB (`screen-page.py` says so; a `Screen:` page from a task: its file size) is too large for it: copy it where the host attaches "
+                      "files from (OpenBot: the agent's folder or Shared) and attach it with `openbot.attach_files_to_response`", c)
+
     def test_large_draft_is_a_prototype(self):
         # Owner 2026-12-05: a large UI draft is a clickable prototype in the real project, a small one stays a
         # screen in the chat; never for plans or lists. The dev machine's hostname stays in the project's AGENTS.md.
@@ -668,7 +691,7 @@ class DevDocsTests(unittest.TestCase):
         r = " ".join(text("runtime.md").split())
         lead = " ".join(text("openbot-lead.md").split())
         for needle in ("**A decision about look or interaction** (variants, layout, flow, behaviour e.g. on overlap)",
-                       "goes to the Visual Companion, never a text sketch, ASCII or `Screen:` page; factual or legal questions stay text",
+                       "goes to the Visual Companion, never a text sketch, ASCII or `Screen:` page; factual or legal questions and small details (a label's wording, one yes/no) stay text",
                        "Every project, lead and task, no consent offer: read `<superpowers root>/skills/brainstorming/visual-companion.md` (active install)",
                        "and write the page into its `screen_dir`: all options side by side or as clickable mini flows, one plain sentence each, the recommendation marked, chosen by click",
                        "Click through its `url` first (unresolvable here: `127.0.0.1:<port>` instead, say so): each option reacts, at desktop and phone width",
@@ -1120,7 +1143,7 @@ class DevDocsTests(unittest.TestCase):
             self.assertIn(needle, step_b)
         self.assertNotIn("Minor (deferred)", gate)
         self.assertIn("complex ones: one register entry per pattern", gate.split("## Step C", 1)[1])
-        for needle in ("- Register: <n new, m repeats — ids | none>; Not findings:", "- Questions:",
+        for needle in ("- Register: <n new, m repeats — ids; late: ids | none>; Not findings:", "- Questions:",
                        "`docs/quality/` included", "the settled decisions (the phase's `Decisions:`",
                        "a finding against one is FP", "Exit 3 → `skipped: codex failed — <fallback line>`, never a substitute."):
             self.assertIn(needle, gate)
@@ -1313,7 +1336,7 @@ class DevDocsTests(unittest.TestCase):
         self.assertIn("`W-test` a test gap outside the phase's own tests", gate)
         self.assertIn("**So is a weak test in a file the phase diff changes** (cannot fail, green on the phase base, "
                       "too loose, a mock or copy instead of the real path, a guard that misses cases — a guard test globs its "
-                      "files and reports a planted `self-test` violation): it joins this gate's fix dispatch; `add` refuses it.", gate)
+                      "files and reports a planted `self-test` violation): it joins this gate's fix dispatch; `add` refuses it before round 3.", gate)
         self.assertIn("on unchanged lines, and so is a weak test there (`gate.md` Step B): it goes into the next fix round", slim)
         # A guard test without its planted violation is fixed, never undone or allowed away.
         self.assertIn("undo it (`guard-…`: add the self-test or glob instead)", gate)
@@ -1419,6 +1442,78 @@ class DevDocsTests(unittest.TestCase):
         self.assertIn("A `codex-hang` (any Codex script) or `sandbox: OFF` line: verbatim as a `Warning:` line in your report.", r)
         self.assertIn("`codex-hang` → also a report `Warning:` (`runtime.md`).", " ".join(text("gate.md").split()))
         self.assertIn("Plus: any `Warning:` line anywhere in the report → to the owner verbatim.", " ".join(text("openbot-lead.md").split()))
+
+    def test_lead_own_questions_go_to_the_companion(self):
+        # 2026-12-10: after a /dev run a lead asked the owner where a photo strip goes, via AskUserQuestion with
+        # ASCII previews; the lead's check covered only task QUESTIONs. Owner: for every project.
+        lead = " ".join(text("openbot-lead.md").split())
+        self.assertIn("**Your own question to the owner** (after a `/dev` run too): a look or layout choice goes to "
+                      "the Visual Companion (`runtime.md`, \"Asking for the user\"; a task builds and clicks through "
+                      "the page at desktop and phone width first), asked with its `URL:`", lead)
+        self.assertIn("never a sketch or ASCII `preview` in `AskUserQuestion` (`hooks/ui-question-check.py` denies it). "
+                      "Small details stay in chat.", lead)
+        setup = " ".join((DEV.parent / "SETUP.md").read_text().split())
+        self.assertIn("cmd = 'python3 \"$HOME/.claude/skills/dev/hooks/ui-question-check.py\"'", setup)
+        self.assertIn('{"matcher": "AskUserQuestion", "hooks": [{"type": "command", "command": cmd}]}', setup)
+        self.assertIn("The identical call repeated in the same session passes.", setup)
+        self.assertIn("dev/hooks/ui-question-check.py", text("tests/check-setup.sh"))
+        self.assertTrue(os.access(DEV / "hooks" / "ui-question-check.py", os.X_OK))
+
+    def test_lead_does_not_write_product_code(self):
+        # 2026-12-10: two leads built and fixed phases themselves (Bash heredocs, sed -i, Edit; seven own fix
+        # rounds, no Fix agent, no build chain). Owner: dispatch, build chain first; a hook enforces it.
+        g = " ".join(text("gate.md").split())
+        self.assertIn("Never the main session's own edits, not even one line (`hooks/lead-edit-check.py` denies them).", g)
+        self.assertIn("attempt 1 not sensitive: `build-chain.py` first", g)
+        self.assertIn("writes no product code until the gate commit", " ".join(text("execution.md").split()))
+        # review C1: the debug flow inside a phase dispatches too (the hook would deny its own fix)
+        self.assertIn("the debugger flow to one subagent with `debugger.md` as its brief",
+                      " ".join(text("commands.md").split()))
+        self.assertIn("red → fix dispatch", text("gate-slim.md"))
+        setup = " ".join((DEV.parent / "SETUP.md").read_text().split())
+        self.assertIn("cmd = 'python3 \"$HOME/.claude/skills/dev/hooks/lead-edit-check.py\"'", setup)
+        self.assertIn('"matcher": "Edit|Write|MultiEdit|NotebookEdit|Bash"', setup)
+        self.assertIn("dev/hooks/lead-edit-check.py", text("tests/check-setup.sh"))
+        self.assertTrue(os.access(DEV / "hooks" / "lead-edit-check.py", os.X_OK))
+
+    def test_setup_hook_registration_is_idempotent(self):
+        # v4.65.0 review: `cmd in json.dumps(e)` never matched (json escapes the quotes in cmd), so a second run
+        # added the hook again and it ran twice.
+        import json, subprocess, sys, tempfile
+        setup = (DEV.parent / "SETUP.md").read_text()
+        snippets = re.findall(r"^python3 - (.*?)<<'PY'\n(.*?)\nPY$", setup, re.M | re.S)
+        hooks = {"gate-check.py": "Stop", "agent-model-check.py": "PreToolUse", "ui-question-check.py": "PreToolUse",
+                 "lead-edit-check.py": "PreToolUse"}
+        self.assertEqual(len(snippets), 4)
+        for args, code in snippets:
+            name = next(h for h in hooks if h in code)
+            with self.subTest(hook=name), tempfile.TemporaryDirectory() as home:
+                os.makedirs(os.path.join(home, ".claude"))
+                p = os.path.join(home, ".claude", "settings.json")
+                with open(p, "w") as fh:
+                    json.dump({"hooks": {"PreToolUse": [{"matcher": "Bash", "hooks": []}]}}, fh)
+                argv = [p] if args.strip() else []
+                for _ in range(2):
+                    subprocess.run([sys.executable, "-", *argv], input=code, text=True, check=True,
+                                   capture_output=True, env={**os.environ, "HOME": home})
+                entries = json.load(open(p))["hooks"][hooks[name]]
+                self.assertEqual(sum(name in json.dumps(e) for e in entries), 1)
+                self.assertLessEqual(len([f for f in os.listdir(os.path.dirname(p)) if ".bak-" in f]), 1)
+
+    def test_late_fix_rounds_do_not_cascade(self):
+        # v4.68.0 (owner 10.12.2026): fix rounds cascaded; from round 3 new triage-only criticals go to the
+        # register, a new finding in a fixed finding's area is its next attempt (capable tier); real criticals block.
+        g = " ".join(text("gate.md").split())
+        self.assertIn("starts the next round k (fix dispatches run + 1). **From k = 3 on (full gate only)** it goes to "
+                      "the register (`add … --round <k>`) and `Register: … late: <ids>` instead, only if all hold", g)
+        self.assertIn("no analyzer rated it critical; no broken criterion, regression of an earlier fix, security, "
+                      "data-loss or `R-reachable` risk; it touches neither the fix diff's lines nor a fixed finding's "
+                      "file or `--key`", g)
+        self.assertIn("Else, or in doubt, it blocks; in a fixed finding's area it is that finding's next "
+                      "attempt (`models.md` tier), in every round. A red run always blocks.", g)
+        self.assertIn("Other new findings neither reset nor use up a count", g)
+        self.assertIn("- Register: <n new, m repeats — ids; late: ids | none>", g)
+        self.assertIn("`add` refuses it before round 3", g)
 
     def test_word_budget(self):
         # Keep /dev lean: hot path read on every phase (models.md included since v4), whole skill not above v2.

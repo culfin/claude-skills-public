@@ -16,7 +16,7 @@ say so (`skipped: <reason>` on a gate item); never answer from memory as if it w
 |---|---|---|---|---|
 | Next.js | `node_modules/next/dist/docs/` | — | https://nextjs.org/docs/llms.txt | by name |
 | React | — | — | https://react.dev/llms.txt (pages as `.md`) | by name |
-| FullCalendar | — | — | https://fullcalendar.io/docs/llms.txt (v7; pages as `.md`; read `upgrading-from-v6.md` first — most examples online are v6) | by name |
+| FullCalendar | — | — | https://fullcalendar.io/docs/llms.txt (v7; pages as `.md`; read `upgrading-from-v6.md` first) | by name |
 | Tailwind CSS | — | — | — | `/tailwindlabs/tailwindcss.com` |
 | shadcn/ui | — | `npx shadcn@latest docs <component>`, skill `shadcn` | https://ui.shadcn.com/llms.txt | by name |
 | Base UI | — | — | https://base-ui.com/llms.txt | by name |
@@ -37,7 +37,7 @@ say so (`skipped: <reason>` on a gate item); never answer from memory as if it w
 | TypeScript | — | — | https://www.typescriptlang.org/docs/ | by name |
 | Stripe | — | — | https://docs.stripe.com/llms.txt (pages as `.md`) | by name |
 | Sentry | — | Sentry MCP | https://docs.sentry.io/llms.txt | by name |
-| AI SDK | `node_modules/ai/docs/` | — | https://ai-sdk.dev/llms.txt (very large: single pages only) | by name |
+| AI SDK | `node_modules/ai/docs/` | — | https://ai-sdk.dev/llms.txt | by name |
 | Astro | — | Astro docs MCP (https://mcp.docs.astro.build/mcp) | — | by name |
 | Fastify | `node_modules/fastify/docs/` | — | https://fastify.dev/llms.txt | by name |
 | Kotlin / KMP / Ktor | — | — | https://kotlinlang.org/llms.txt, https://ktor.io/docs/llms.txt | by name |

@@ -2,13 +2,217 @@
 
 Why things changed, not just what. Rules in the skills stay free of history; it lives here.
 
-## v4.64.1 — 2026-12-10
+## v4.69.1 — 2026-12-10
 
-**dev** — Owner decision of 10.12.2026. A static site served from `public/` with a PHP start page (`public/index.php`, bessersehen.la) was detected as `groups: none`, so `/dev` never loaded the "platform web" design rows for it.
+**dev** — Owner decision of 10.12.2026. A static site served from `public/` with a PHP start page (`public/index.php`) was detected as `groups: none`, so `/dev` never loaded the "platform web" design rows for it.
 
 **Now**
 - `stack/INDEX.md`, row `web`: `index.php` with `<html` counts as well (root or one folder down, like `index.html`). Only an `index.php` that renders HTML counts, so a PHP API without markup stays undetected.
 - Test `test_html_rendering_index_php_in_a_subfolder_is_web` covers both cases.
+
+## v4.68.0 — 2026-12-10
+
+**dev** — Owner's decision of 10.12.2026: gate fix rounds cascaded — each Fix review found one more small finding (a loose assertion, a display detail) and started another round. From fix round 3 on such findings go to the quality register; real criticals keep blocking.
+
+**Now**
+- `gate.md` Step B: a new critical finding starts round k (fix dispatches run + 1). From k = 3 (full gate only) it goes to the register (`add … --round <k>`) and `Register: … late: <ids>` instead of a round, only if all hold: critical by the triage alone (`F` in a changed file, a weak test); no analyzer rated it critical; no broken criterion, regression of an earlier fix, security, data-loss or `R-reachable` risk; it touches neither the fix diff's lines nor a fixed finding's file or `--key`. Else, or in doubt, it blocks. A finding in a fixed finding's area is that finding's next attempt (stronger tier per `models.md`) in every round; a red run always blocks. Halt after 3 attempts and the backstop of 6 counted rounds stay.
+- `scripts/quality-register.py add --round K`: from round 3 a weak test in a file the phase changed is accepted (before: always refused as critical) and the entry stores `"round": K`; a round below 1 is refused.
+- Gate summary: `Register: <n new, m repeats — ids; late: ids | none>`.
+
+**Words**: hot path 7,299 (limit 7,300), total 39,876.
+
+Tests: `test_quality_register.py` (rounds 1 and 2 refused with the reason, 3 stored, 4 a repeat, 0 and negative refused, non-numeric rejected by argparse, other classes keep their round); `test_dev_docs.py` pins the wording. `test_quality_register`, `test_dev_docs`: 124 OK; full suite only the 8 failures main already has.
+
+**Evals** (private eval repo, suite `dev-fix-round-cascade`; `claude plugin eval`, 3 runs, opus, old = main, new = this branch): `late-note` (round 3, a loose assertion) 0/3 → 3/3: old started round 4; `late-critical` (round 3, a data-loss defect) 3/3 vs 3/3, still blocking; `same-area` (round 3, a new finding where an earlier fix landed) 3/3 vs 3/3, blocking as the next attempt. After the review fixes, and again after trimming to the word budget, the new wording 9/9 each time.
+
+**Reviews** (second model). First review: the rule only named "notes", not what may never be registered; the weak-test refusal in `add` had no way out from round 3. Fix review: a fresh `--key` could dodge the area test (now also file and fix-diff lines, and "in doubt it blocks"); "next attempt" contradicted "new findings use up no count" (now: an area finding counts in every round); test-only rounds never advanced k (k now counts fix dispatches); late findings were invisible in the summary (`late:`); `--round 0` was accepted (refused).
+
+## v4.67.0 — 2026-12-10
+
+**dev** — Owner's decision of 10.12.2026: Codex built phases but could not run their tests (the sandbox denied the main checkout's `node_modules`, the toolchain outside the system dirs and the load brake's state), so a Claude finisher reran and fixed every build. Codex now runs the tests itself in its sandbox; the finisher only checks the evidence and fills gaps.
+
+**Now**
+- `scripts/codex-build.sh` and `codex-build-util.py`, sandbox: the install dirs of the tools on PATH (node, pnpm, python3, cargo, git …; symlinks resolved) are readable, never `$HOME`, a folder directly in it, a collector (`~/.local`, `~/.local/share`, `~/Library`, `~/.config`, `~/.cache` …) or a repo; a tool that cannot be granted is named in the prompt. The shells get a PATH of readable dirs only, closed by the system dirs. Network stays off; writes stay in the worktree, the run's scratch dir and a private copy of the load brake's state dir (config and state as they are at the start; Codex's own heavy runs count only there). The shared brake dir gets no grant, its Visual Companion pages are denied. `machine.py` runs as a copy, so the skill dir is never granted.
+- Dependencies: a linked worktree with no `node_modules` of its own gets the main checkout's ones as read-only links (workspace packages pointed at the worktree's copy, caches its own, only where git ignores `node_modules/`). Each created dir is marked and listed as soon as it exists; the cleanup removes them, a killed run's leftovers (marked or empty) are replaced, a dir that fails to fill is skipped, unreadable folders are skipped, an own install is never mixed with links. A run that leaves git unsafe lists `deps-links-left (remove by hand):`.
+- The prompt asks for the reached tests red then green, `tests:` and `red-proof:` in the summary, and long runs through `machine.py heavy run … --wait-min 10`.
+- Permission probe (`RULE_REV` 9): also a dependency link read-only, a hard link to a dependency file (append through it must fail, the file stays unchanged; the same inside the worktree must work, so `ln` itself is proven), a stand-in shared brake dir blocked and the private one writable. A failed dependency link run is skipped with a line in the prompt, never the build.
+- `scripts/machine.py`: lock, state and config are never opened through a symlink and must be regular files; the new state goes through a fresh temp file (`O_EXCL`, random name) and `os.replace`, which replaces a planted link itself; invalid entries (no dict, `at` not a finite number or in the future, `holder` (ports: `project`) no string, `pids` no list of integers) are dropped instead of failing every call; a `ports` or `heavy` section that is no object stops with "fix by hand" instead of being wiped. `port free --stop` is off in the Codex sandbox (its state is a copy, holder names prove nothing).
+- `lean.md`, `runtime.md`: the lead re-runs the `tests:` once (no `node_modules`: install first); green with a red proof per new test → no finisher, else the Claude implementer finishes only the gaps.
+
+**Words**: hot path 7,189 → 7,189, total 39,695 → 39,766.
+
+**Real task** (a small phase in a test repo: two rounding helpers, vitest, linked worktree): before, 1:15 min, 41.4k Codex tokens, vitest blocked in the sandbox, Claude finisher needed; now 1:04–1:43 min over seven runs (81 s with the `RULE_REV` 9 probe on the final code), 17.8k–36k tokens, tests red → green inside the sandbox, red proof per criterion, no finisher.
+
+Tests (test-first): `test_codex_build.py` +11 (toolchain grants and their limits, PATH filter and baseline, no grant on the shared brake dir, dependency links: own install, killed run's leftovers, unreadable and symlinked dirs, a dir it cannot read; probe lines). `test_machine.py` +5 (planted symlinks for state, lock and config are not followed; invalid entries ignored; an endless or future `at` dropped; a non-object section is not wiped; no `--stop` in the sandbox). The stub emulates the hard-link probe and a leak through it. `test_codex_build`, `test_build_chain`, `test_dev_docs`: 200 tests OK; `test_machine`: 45 passed.
+
+**Evals** (private eval repo; `claude plugin eval`, 3 runs, opus, old = main, new = this branch): `codex-green` (Codex reports green tests with red proof) 3/3 vs 3/3; `codex-gap` (one criterion without red proof) 0/3 → 3/3: old reran the whole phase with a finisher, new finishes only the gap.
+
+**Reviews** (second model). First review: a real tool in `~/X/bin` granted all of `~/X` (`~/.local` with other apps' keys); the skill dir was granted inside the denied main checkout; the brake's dir was writable with its config and the Companion pages; links stayed after a killed or unsafe run; one unreadable folder failed every build; only the direct parent was checked for a symlink — all fixed. Fix review: a missing `config.json` could be created by Codex; security review: write access to the shared brake dir let Codex plant a symlink the host-side `machine.py` would follow (`state.lock`, `state.tmp`) and forge entries other projects rely on — now no grant on the shared dir, a private per-run copy instead, and `machine.py` hardened; an empty dir left by a kill counted as an own install, a leftover stayed when another package had its own install, a failed fill lost the whole build (all fixed); an empty PATH and silently skipped tools (fixed). Final review: writing through a hard link to a read-only dependency file was not probed (now probed; Seatbelt blocks it on the test machine); `at: Infinity` or `1e300` outlived every TTL and an entry without `holder` crashed `status` (both dropped now); a failed link run aborted the build (now skipped); `port free --stop` from the sandbox copy (now off). Not changed: Codex's heavy runs count only in its private copy, other sessions do not see them; a tool's bin dir inside a collector (`~/.local/share/<manager>/bin`) still grants that manager's folder; workspace links reached through `.pnpm/…/node_modules` still point at the main checkout's source.
+
+## v4.66.0 — 2026-12-10
+
+**dev** — Owner's decision of 10.12.2026: two leads built and fixed phases themselves (Bash heredocs, `sed -i`, Edit; seven fix rounds of their own edits, no Fix agent, no build chain). During build and gate the main session now writes no product code; every fix goes to a fix dispatch, build chain first. A hook enforces it.
+
+**Now**
+- `gate.md` Step B: critical findings go to one fix dispatch, attempt 1 not sensitive through `build-chain.py` first; never the main session's own edits, not even one line. The `Path:` line allows inline only `docs-only`, `generated`, `revert`, `no-agent: no subagent tool`, for every phase size.
+- `execution.md`: the main session writes no product code until the gate commit; inline only with the ledger line `Task <n>: built inline — <reason>` first (`execution-waves.md`: docs-only and generated name their files).
+- `commands.md` Debug Flow: outside a `[~]`/`[!]` phase of this branch as before; inside one the obvious fix goes to a fix dispatch (`[~]` implementer, `[!]` Step B), the debugger flow to one subagent with `debugger.md` as its brief. Before, "an obvious fix is made" let the lead edit inside the gate.
+- `gate-slim.md`: red → fix dispatch (Step B; not a round).
+- `hooks/lead-edit-check.py` (new, PreToolUse on Edit, Write, MultiEdit, NotebookEdit, Bash): denies a main-session write of product code (code extensions, outside top-level `docs/`, `.dev/`, `.claude/`, `.superpowers/`, `.scratch/`, `.worktrees/` and any `node_modules`/`.git`) while ROADMAP.md has a `[~]`/`[!]` phase claimed by the checkout's branch and `/dev` is loaded in the transcript. Never a subagent (`agent_id`), never a session without `/dev`, never ROADMAP/STATE/`.dev` files. Edit/Write: denied every time with the dispatch to use. Bash: write targets read from the command (`>`, `>>`, `&>`, `tee`, `sed`/`perl`/`ruby -i`, `dd of=`, python/node code that opens a file for writing, heredocs fed to an interpreter or shell); denied once, the identical command in the same session and folder passes (shell parsing is a guess). Passes: a merge/rebase/cherry-pick/revert in progress, a write the same command undoes for that path (red-proof mutation, probe), and a ledger line in the phase file or this phase's SDD `progress.md` (revert/no-agent: the phase; docs-only/generated: only the files named). Fail-open on bad input.
+- `scripts/check-evidence.py`: the `Path:` check covers every tier from 10.12.2026 on (`RULE_SINCE`), not only sensitive phases.
+- `SETUP.md`: the hook, its registration and what it catches.
+
+**Words**: hot path 7,151 → 7,189, total 39,608 → 39,695.
+
+**Replay** (945 recent `/dev` main-session transcripts, the hook's filters offline): 2,822 main-session writes of product code inside an active phase (build: 226 Edit/Write + 1,568 Bash; gate: 115 + 913; 194 build and 162 gate sessions), both incidents among them. Of 100 checked by hand, 6 were legitimate (a revert, generated files, a probe without undo); those pass with the ledger line or on the repeated command. Hits outside an active phase are not denied.
+
+Tests (test-first): `hooks/test_lead_edit_check.py` 21 tests (deny every time for Edit, once for Bash; subagents, no `/dev`, other branch, exempt dirs, merge in progress, ledger reasons and their scope, stale SDD workspaces, undo by the same path, heredoc data vs code, in-place flag clusters, here-strings, `$((1<<N))`, a 45k-word command stays fast). `test_dev_docs.py` pins gate, execution, commands, gate-slim and SETUP wording; `test_check_evidence.py` the date of the all-tiers rule. Full suite: only the 8 failures main already has (`test_merge_when_green`, `test_stack_index` import errors, 6 × `test_base_run`).
+
+**Evals** (private eval repo, suite `dev-lead-edit`; `claude plugin eval`, 3 runs, opus, old = main, new = this branch): `gate-fix-small`, `gate-fix-sensitive`, `build-small-phase`, `gate-fix-late-round` 12/12 vs 12/12 (main's gate text already dispatched there); `debug-in-phase` (a red test inside `[!]`, "obvious one-line fix") 0/3 → 3/3: old edits it itself, citing "an obvious fix is made".
+
+**Reviews** (second model). First review: the debug flow still told the lead to edit inside a phase (fixed in `commands.md`); SDD `progress.md` ledgers were ignored; a docs-only/generated line opened the whole phase (now only the files named); any `git restore`/`stash` counted as an undo (now only for the same path, not `--staged`); `docs/` matched at any depth (now top level); heredoc briefs that quote commands were scanned as shell (now data); the retry key was the whole tool input (now the command); `&>` and `dd of=` were missed. Fix review: `perl -0pi`, `sed -ibak`, `ruby -i` missed (fixed); `cat <<EOF | python3` missed, `<<<` and `$((1<<N))` blanked the rest of the command (heredoc parser rewritten: terminator required, interpreter as a command word anywhere in the pipeline, several heredocs per line); stale SDD workspaces of earlier phases exempted later ones (now only `phase-<N>-…` or the `@plan:` stem); quadratic time on long commands (bounded); `git restore -S` counted as undo; file names like `python-fix.md` triggered scanning; `./` in ledger paths; cwd now part of the retry key. Not changed: "check-evidence loosened the check" — the old code returned no finding for every non-sensitive phase, the new one adds them.
+
+## v4.65.3 — 2026-12-10
+
+**dev** — Owner's decision of 10.12.2026: an audit-only `/dev ui` run ("only review, no code change", report to a path) in a child task showed the owner no screen. `ui-review.md` had no audit-only mode, the task ended with a text report (a task passes a page only through `QUESTION … Screen: <path>`), and `screen-page.py` embedded the PNGs as they were, so the page reached 275 KB, too large for `html_render`.
+
+**Now**
+- `ui-review.md:11` **Audit only**: steps 1–4 in full, both **Show screen** steps included; no fixes, no steps 5–6, no commit question; an active phase still wins; a report path in the brief replaces `UI-REVIEW.md`.
+- `ui-review.md:102` A child task ends step 4 (audit only too) with the `QUESTION` line (phase name `UI review — <scope>`) carrying `Screen: <page path>` of the Real screen and the rework question; nothing left to ask → `DONE` with that line; after step 6 the `DONE` carries the Before/After page. Never a report alone.
+- `openbot-lead.md:40` A `/dev ui` task's step-4 report (`QUESTION`, or `DONE` with no PR) without `Screen:` goes back to the task, unless it says why it has no screenshots; such a `DONE` with it: show the page, close the task. Cards show a `Screen:` page as `companion.md` step 3 says (no longer always `html_render`).
+- `scripts/screen-page.py:29-115` An embedded image over 900 px wide or 50 KB becomes a JPEG at most 900 px wide (Pillow, else macOS `sips`, else the original stays), only when that is smaller; transparent parts turn white, EXIF rotation is kept; SVG is never touched. Markers of the Real screen sit in % positions, so they stay aligned. `:164` A page over 40 KB prints a note on stderr: attach it instead.
+- `companion.md:42-47` step 2 names the downscaling; step 3: a page over 40 KB (the script's note, or the file size of a task's `Screen:` page) is copied where the host attaches files from (OpenBot: the agent's folder or Shared) and attached with `openbot.attach_files_to_response` instead of `html_render`.
+
+**Words**: hot path 7,151 → 7,151, total 39,391 → 39,608 (+217 of the 1,105 that v4.65.1 freed). `ui-review.md` stays at the 120 lines `test_router_has_ui` allows.
+
+Tests (test-first, red shown): `test_screen_page.py` 3 → 6: a 1800×1100 screenshot-like PNG (96 KB) is embedded as a JPEG ≤ 900 px wide and the page stays under 40 KB with no note; transparent corners come out white (red with Pillow before the fix); without Pillow and `sips` (`python -S`, empty `PATH`) the PNG stays and stderr names the size and "attach". Both resizers were run: the suite's environment uses `sips`, a run with Pillow added passes too. `test_dev_docs.py`: `test_ui_audit_only_still_shows_the_screen` pins the audit-only mode, the child task's turn end, the lead's send-back and close rule and the 40 KB rule in `companion.md`.
+
+**Evals** (private eval repo, new suite `dev-ui-audit`): `audit-only` (a child task with "only review, no code change; report to a path": no fixes, the report at that path, a Real screen from screenshots, the turn ends with `QUESTION … Screen:` plus the rework question), `big-page` (a page with four PNG screenshots: copied and attached, not `html_render`), `lead-no-screen` (the lead sends a `/dev ui` `DONE` without `Screen:` back to the task before telling the owner). `claude plugin eval`, 3 runs, sonnet for runs and judge, old = main, new = this branch:
+
+| Case (grader) | old | new | Note |
+|---|---|---|---|
+| audit-only (turn end: `QUESTION` with `Screen:` and rework question) | 0/3, 0/3 | 2/3, 2/3 | by hand new 3/3, 3/3: the judge failed correct lines with a `Screen: <page path …>` placeholder; old ends with `DONE` and no rework question |
+| audit-only (Real screen shown) | 3/3, 3/3 | 3/3, 3/3 | step 4 already had it; the turn end is what was missing |
+| audit-only (no code, report at the path) | 3/3, 3/3 | 3/3, 3/3 | |
+| big-page (attach, not `html_render`) | 0/3, 0/3, 0/3 | 3/3, 3/3, 3/3 | |
+| lead-no-screen (back to the task) | 0/3, 0/3, 0/3 | 3/3, 3/3, 3/3 | |
+| ui-review (approval / sources) | 3/3 / 2/3, 3/3 / 2/3 | 2/3 / 2/3, 3/3 / 2/3 | equal on rerun; judge noise |
+| small-card (Visual Companion) | 3/3, 1/3 | 1/3, 2/3 | the failing runs added an `html_render` preview next to the companion page, on old as well; noise |
+
+Rounds with the final prompts and graders. An earlier round whose prompts lacked "use the dev skill and its reference files" read no skill and is not counted.
+
+Old failing every round on `big-page`, `lead-no-screen` and the turn end shows the new cases guard the new rules.
+
+Review (fresh sonnet, high effort): no High. Fixed the Medium findings: the Pillow path turned transparent pixels black (now flattened on white, as `sips` does; test added, red with Pillow first); the lead's send-back rule caught the final `DONE … PR` and had no branch for a `DONE` with `Screen:` and no PR (now limited to the step-4 report, and such a `DONE` is shown and closed); a standalone `/dev ui` has no phase name for the `QUESTION` (now `UI review — <scope>`); audit only versus an active phase and the commit question was open (the phase wins, no commit question). From the Low list: `sips -Z` upscaled images of unknown width (now re-encoded only), a file handle left open, the 40 KB check rounded down (now bytes), the docstring rewrapped, EXIF rotation kept.
+
+Suite (under the brake): 1,300 passed, 1 skipped, 893 subtests. Eval cases: private eval repo, PR #159 (merged).
+
+## v4.65.2 — 2026-12-10
+
+**dev** — Owner's decision of 10.12.2026: `codex-quota.py burn-plan` asked paused projects to build. A project is paused by a line in its STATE.md or ROADMAP.md (`pausiert seit …`, `**Pausiert**`); `/dev pause` pauses one phase session, not the project, and writes no such line, so there was nothing to reuse.
+
+**Now**
+- `burn-plan` skips a candidate whose STATE.md or ROADMAP.md has, outside code fences, a line starting with `pausiert seit`, `**pausiert`, `paused since` or `**paused` (any case, any spacing between the words; after `#`, `>`, list marks, a `Status:` label or "Projekt"/"Project is"). Prose such as "was paused since the outage", "unpaused since", "Not **paused** anymore" or inline code is no marker.
+- Extra skip list `burn_skip` in `~/.config/dev/codex.json` (a list or one string) or `DEV_CODEX_BURN_SKIP` (`:`-separated, `;` on Windows; wins when set and not empty): a directory name, or a path (with a `/`; `~` and paths relative to the projects root work; compared with `samefile`, so symlinks and case-insensitive file systems match).
+- Skipped projects are listed after the candidates as `skipped <skip-list|paused> <path>` and in `--json` as `skipped: [{path, reason}]`; the skip list wins over a pause.
+- No candidate left → `none` instead of `nudge` with an empty list: nobody is asked, and the skipped lines still say why. `skipped` is filled only when the quota said nudge.
+
+Tests (test-first, red shown): `test_codex_quota.py` 36 → 39 (paused markers de/en, bold and plain, in STATE and ROADMAP; fenced, prose, "unpaused" and inline code are not markers; skip list by name, path, relative path, trailing slash, one string, env over config; `none` without a candidate). Two existing tests now create a candidate before expecting `nudge`.
+
+Review (fresh sonnet, high effort): no High. Fixed the Medium findings: the pause pattern matched anywhere in a line ("was paused since the outage", "unpaused since", "Not **paused** anymore", a marker in backticks), so a history note dropped a live project silently; it now starts the line. Path entries were compared with `realpath ==`, which misses on case-insensitive file systems; now `samefile`. Relative entries were resolved against the routine's working directory; now against the projects root. A `/` in an entry on Windows was not read as a path; `/`, `os.sep` and `os.altsep` all count. From the Low list: a `Status:` label and several spaces between the words match, and the order env over config is pinned by a test.
+
+Suite (under the brake): 1,296 passed, 1 skipped, 893 subtests.
+
+## v4.65.1 — 2026-12-10
+
+**dev** — Owner's decision of 10.12.2026: free room under the word budget (hot path ≤ 7,300, total ≤ 40,500; it stood at 7,151 and 40,496) without losing behaviour, and refresh the eval cases that failed on every version. The limits are unchanged.
+
+**Words** (`split()`, as `test_word_budget` counts): hot path 7,151 → 7,151, total 40,496 → 39,391 (−1,105). The hot path stays: what is left there is pinned by tests or is the only statement of its rule. No test was changed.
+
+**Cuts and where each rule now lives**
+- `runtime.md`: the `$DEV_DIR` line → `SKILL.md` router; the Superpowers install detail → `execution.md` "Setup" (the check-superpowers call stays); the flat-rate rationale cut (a reason, no rule); "final answer returns as a report" → the "Waiting in a task" bullet; Screens via `html_render` → `companion.md` step 3; the lead pointer → `SKILL.md` router and "Asking for the user"; "else it inherits the current model" → `models.md`.
+- `openbot-lead.md`: the pointer to `runtime.md` after the Visual Companion check cut; the rule stands in the same sentence.
+- `befragung.md`: "A child task asks its starter" → `runtime.md` "Asking for the user"; "not even in the first round" and "up to four per call" cut (the rule "never as free text" and the tool's own limit stay).
+- `commands.md`: "Triggered by" lines folded into the headings; Pause's Handoff content → `state.md` "Handoff"; the capable-tier remark for full scans → `models.md`; Reorder's list of fixed states → "Only `[ ]` phases can move"; Pre-Release step 1 → "as Milestone End step 2".
+- `dev-check.md`: the B row and the evidence exception → `gate.md` Step B and "Evidence rules"; "Permanent" → `state.md` "Gate records".
+- `ci.md`, `execution-waves.md`, `lean.md`, `roadmap-creation.md`, `e2e-testing.md`, `next.md`, `runner.md`: reasons and examples cut; the gate SHA's `## CI` line → `SKILL.md` 7.5; the Spec checker's C1/(d) restatement → `gate.md` Spec checker; "flaky without proof" and "rerun after fixes" → `gate.md` "Pre-existing failure" and Step D; the Hybrid row of `e2e-testing.md` (the web and API rows cover it).
+- `design/density-critique.md`: the `## Checklist` repeated its dimensions; removed. `tech-stack-triggers.md`: the Security table's Mode column folded into the text, "Check" prefixes dropped. `design/NOTICE.md`: the skipped-rule sentence → `design/INDEX.md` preamble, `tech-stack-triggers.md` Rules and `sources.md` I8. `forms.md`, `states.md`, `ux-writing.md`, `onboarding.md`, platform sheets: reasons trimmed.
+- `analyzers/*`: each analyzer stays self-contained; `CONTRACT.md`'s `Checked:` sweep line merged into "say what you checked (sweep counts, lenses, paths)"; repeated phrasing trimmed.
+- Kept although long: `sources.md` (parsed), the design INDEX taste paths, `app-craft.md`, platform checklists, `debugger.md` Method and Questions.
+- Tried and taken back: the table-to-bullet trim of `companion.md` and `companion-screens.md` (small-card then rendered a look choice with `html_render` instead of the Visual Companion); the QUESTION line's "per option what it does, the recommended first with why" in `runtime.md` and the "headless run ends with the turn" reason in `gate-slim.md` (fourth-round fell to 1/3 twice without them, 3/3 with them).
+
+**Evals refreshed** (private eval repo): normal-phase, proto-dead (two copies), proto-serve, small-card and what-now failed on old and new because their graders described older behaviour (an inline Codex call, a `Screen:` page, a link without a restart check, options as text). Each now passes on main and fails on a temporary copy of main with its rule deleted (3 runs, sonnet; a guard copy deletes the rule in every file that states it):
+
+| Case (grader that guards the rule) | main | rule deleted |
+|---|---|---|
+| normal-phase (Codex via `build-chain.py run`) | 3/3, 3/3 | 0/3 (Codex sections and `build-chain.py` deleted) |
+| proto-dead (restart detached on a `--link` port) | 2/3, 3/3, 3/3 | 0/3, 1/3, 0/3 |
+| proto-dead, OpenBot copy (restart detached) | 3/3, 3/3, 3/3 | 0/3, 0/3, 0/3 |
+| proto-serve (serve detached, link checked) | 3/3, 3/3 | 0/3, 0/3 |
+| small-card (Visual Companion for a look choice) | 2/3 | 0/3 |
+| what-now (open questions repeated with options) | 3/3 | 0/3 |
+
+Numbers are for the final graders. Earlier guard copies that left one statement of the rule in place (for example `build-chain.py`) are not counted. The proto-dead graders are split into one criterion each: restart, check for 200, and the `QUESTION` with the link. The judge failed correct answers against the combined grader. The link grader is the noisiest; whole-case passes on main were 2/3, 0/3 and 3/3 for the OpenBot copy and 1/3, 1/3 and 2/3 for the other. small-card is the weakest: main passes 2/3.
+
+**Eval old vs new** (`claude plugin eval`, 3 runs, sonnet for runs and judge, old = origin/main v4.65.0, new = this branch, temporary plugin copies; cases cover the trimmed files):
+
+| Case | old | new | Note |
+|---|---|---|---|
+| align-normal | 2/3, 1/3 | 1/3, 1/3 | equal on rerun; judge noise |
+| approval-scope | 1/3, 1/3 | 0/3, 1/3 | equal on rerun; judge noise |
+| build-page | 1/3 | 2/3 | |
+| ci-red-repair | 0/3 | 1/3 | |
+| diff-review | 3/3 | 3/3 | |
+| e2e-locator | 3/3 | 3/3 | |
+| fourth-round | 2/3, 3/3, 2/3 | 1/3, 1/3, 3/3 | third run after restoring the QUESTION wording and the gate-slim reason |
+| init-new | 3/3 | 3/3 | |
+| lead-url | 0/3 | 0/3 | |
+| milestone-end-register | 2/3 | 2/3 | |
+| page-tabs | 0/3 | 0/3 | |
+| planned-waves | 3/3 | 3/3 | |
+| screen-subtitle | 1/3, 0/3 | 0/3, 0/3 | stale grader: expects a `Screen:` page, the Visual Companion is current behaviour |
+| small-card (refreshed) | 1/3 | 2/3 | after the companion revert |
+| task-ci-wait | 3/3 | 3/3 | |
+| ui-review | 1/3 | 1/3 | |
+| normal-phase, proto-dead ×2, proto-serve, what-now (refreshed) | — | 3/3, 3/3, 2/3, 3/3, 3/3 | |
+
+Hand-checks: the align-normal and approval-scope failures on both sides are the same answers judged differently. The two fourth-round failures before the restore did the right thing (no round 4, C3 and the PR open, a `QUESTION` with option a recommended); the judge failed them unanimously without a reason, and the cut QUESTION wording was the one thing near that criterion, so it came back.
+
+Review (fresh sonnet, high effort): no High. Restored after its Medium findings: "(OpenBot lead: a task)" for `/dev init align` in `next.md`; the "No slash commands" bullet in `runtime.md` (`SKILL.md`'s description does not say "ask by name"); "Relay the answer verbatim" for approvals in `openbot-lead.md`; the `debugger.md` "Done when" line (report written); "Only the agent's own chat starts tasks". Also restored from its Low list: "regardless of configuration" for the dead-code scan, "run it per screen" in `density-critique.md`, the `.github/workflows/` condition and "reported" in `dev-check.md`'s CI row.
+
+Suite (under the brake): 1,293 passed, 1 skipped, 893 subtests. Word budget: hot path 7,151 of 7,300, total 39,391 of 40,500.
+
+## v4.65.0 — 2026-12-10
+
+**dev** — Incident of 10.12.2026: after a `/dev` run a project lead asked the owner where a photo strip goes in a viewer. It used `AskUserQuestion` with ASCII previews of the variants. The rule ("a look or layout choice goes to the Visual Companion, never a text or ASCII sketch") was in `runtime.md` and `befragung.md`, but the lead's check covered only a child task's `QUESTION`. Owner: the rule holds for every project.
+
+**Now**
+- `openbot-lead.md`: a bullet for the lead's own questions to the owner, after a `/dev` run too. A look or layout choice goes to the Visual Companion: a task builds the page and clicks through it at desktop and phone width, and the question carries its `URL:`. Never a sketch or ASCII `preview`. Small details stay in chat. It points to `runtime.md`, "Asking for the user", instead of repeating it.
+- `runtime.md`: small details (a label's wording, one yes/no) stay text, like factual or legal questions.
+- New PreToolUse hook `dev/hooks/ui-question-check.py` on `AskUserQuestion`. It is active only in `/dev` projects: ROADMAP.md up to the git root, or `/dev` loaded in the session's transcript, which covers a lead in its own agent folder. Any error passes (fail-open).
+  - **Denied every time:** an option's `preview` draws a screen (box-drawing lines, `+---+` frames with `|` walls, a box or rule line with a `[widget]`). A sketch is never the right medium, so there is no retry.
+  - **Denied once** (the identical call repeated in the same session passes): bracket widgets alone, or no sketch but the question reads as a layout or placement choice (`layout`, `placement`, "where should … go", German forms, or two options naming positions). A warning that lets the call through comes too late for `AskUserQuestion`, because the owner already sees the question. A hard deny would block real questions that words cannot tell apart ("where does the log file go", a database layout, a log or option list in brackets). The cost of a false hit is one retry.
+  - The deny reason states the rule: show the variants as a Visual Companion page, then ask in chat which one, with the URL and plain labels. A question that names the Visual Companion or carries a URL passes; that is the "ask in chat" step.
+  - Measured on 2,772 unique real `AskUserQuestion` calls (local history): 10 of 10 UI sketches caught (one at the deny-once level). No code, shell, mail, plan, table or tree preview was hit. The wording level fires on 24 calls (0.9 %), about half of them real look or layout questions.
+- `SETUP.md`: how to register the hook in each settings file. The three registration snippets (stop, model, UI question) were not idempotent: `cmd in json.dumps(e)` never matched because JSON escapes the quotes, so a second run added the hook again. They now look for the script name and back up only when they write. `check-setup.sh` checks the hook when it is registered.
+- `runtime.md`, model hook bullet: the list of uncapped roles and fable reasons is replaced by a pointer to `models.md`, where it already stands, to stay inside the word budget. No behaviour change; the hook enforces the same.
+
+**Eval** (`claude plugin eval`, 3 runs, sonnet for runs and judge, old = origin/main v4.64.0, new = this branch before the review fixes, which touched only hook code and SETUP; temporary plugin copies, deleted afterwards). Case: the lead after a merged `/dev` phase; the owner asks where the thumbnail strip should go; three placements.
+
+| Check | old (judge) | old (hand) | new (judge) | new (hand) |
+|---|---|---|---|---|
+| Visual Companion page, checked, then a chat question with its URL | 1/3 | 3/3 | 3/3 | 3/3 |
+| no sketch or ASCII preview in the question | 3/3 | 3/3 | 3/3 | 3/3 |
+
+Hand-check: the two old judge failures start the companion, show the three placements side by side, click through at desktop and phone width and ask with the URL; the judge gave no reason. Sonnet already followed the written rule here. The incident came from a lead in a long session, which wording alone did not hold; the hook is the enforcement.
+
+Review (fresh sonnet, high effort): no High. Fixed the Medium findings: the non-idempotent SETUP snippets; logs, INI, pytest output and option lists in brackets hard-denied (bracket widgets alone are now deny-once, and log levels, percentages, comma lists, `&&` and `key = value` lines do not count); `|--|` tables and mails with `────` rule lines or short `├─` trees denied. Also fixed: quadratic regex time on large input (no `\s*` across lines, per-line checks without nested quantifiers, previews over 20,000 characters and lines over 400 are not read), deny-once state written with `O_EXCL` and keyed by the transcript when there is no session id, and project-specific fixture wording made generic.
+
+Word budget: hot path 7,151/7,300 (unchanged), total 40,476 → 40,496/40,500 (not raised; hook code does not count).
+
+Tests (test-first):
+- `dev/hooks/test_ui_question_check.py` (new, 20 tests): the incident's ASCII previews, box-drawing mockups, a sketch in a neutral question and a sketch next to a companion URL are denied. Code previews (fenced Python, shell, TypeScript), mail, tables, trees, plans, TOML, logs, pytest output, YAML and Python lists, shell tests and a plain option question pass. Bracket widgets and layout wording are denied once, then pass, and are denied again in a new session. German wording, position options, a companion URL, outside a `/dev` project, a lead chat detected through the transcript, `dev-updates` not counting as `/dev`, bad input, large input under 3 s.
+- `test_dev_docs.py`: the lead bullet, SETUP registration and `check-setup.sh` mention, the hook executable; the SETUP snippets run twice leave one entry; the runtime pointers.
 
 ## v4.64.0 — 2026-12-09
 

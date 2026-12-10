@@ -26,7 +26,7 @@ The interview replaces only the conversation of `superpowers:brainstorming`; siz
    questions per call (more → further calls). Each question
    changes what gets built, names the fact it rests on (`file:line`, doc or "today: …"),
    and offers 2–4 concrete options, each with its trade-off, the recommended one first with
-   "(Recommended)". **Never as free text** with (a)/(b)/(c) — not even in the first round.
+   "(Recommended)". **Never as free text** with (a)/(b)/(c).
    - A pure building choice the user will not see also offers
      "You decide"; that answer is recorded as *delegated to the builder*, apart from the Assumptions.
    - The user picks "Other" to explain in their own words → your next message is one open question
@@ -44,7 +44,7 @@ The interview replaces only the conversation of `superpowers:brainstorming`; siz
    with the decisions as a short list in the question, one line per checklist area, each area that
    rests only on an assumption marked: "Done, write the spec" or "Keep asking" (an area may be named).
    Recommend "Keep asking" while any area rests only on an assumption, else "Done". "Keep asking" →
-   the next round on that area, else on the weakest-covered ones. A child task asks its starter. If the user only clicked
+   the next round on that area, else on the weakest-covered ones. If the user only clicked
    through recommendations, the summary names the most far-reaching one that later answers depend on.
 6. **Hand-off to `superpowers:brainstorming`** with this note, then the list:
 
@@ -54,8 +54,8 @@ The interview replaces only the conversation of `superpowers:brainstorming`; siz
    > into the spec as the section "Decisions from the interview", numbered `D-01`, `D-02`, … (tag
    > `[delegated]` or `[later]` where it applies), with "Later" for
    > capabilities moved out of scope. Every requirement in the spec traces
-   > to one of these decisions or to a cited fact; anything else goes into a section "Assumptions" —
-   > none stays silent. After the builder check, add the calls you made yourself to the phase's
+   > to one of these decisions or to a cited fact; anything else goes into a section "Assumptions".
+   > After the builder check, add the calls you made yourself to the phase's
    > `Decisions:` line in ROADMAP.md.
 
 ## Bundled round at run start
@@ -63,10 +63,10 @@ The interview replaces only the conversation of `superpowers:brainstorming`; siz
 1. Read only the remaining phases' lines in ROADMAP.md, their `Decisions:` lines included —
    never their specs or plans. Collect the clearly needed decisions only
    the user can make; look up facts (step 2).
-2. Ask them in one round as in procedure step 4 (up to four per call), each labelled with its phase,
+2. Ask them in one round as in procedure step 4, each labelled with its phase,
    all calls before the first phase starts.
-3. Record each answer in ROADMAP.md on the phase's `Decisions:` line (`state.md`) — unclaimed and own
-   phases only; one another session claimed gets no question and no line.
+3. Record each answer on the phase's `Decisions:` line (`state.md`); a phase another session claimed
+   gets no question.
 4. Nothing foreseeable → no round. Later questions are asked when they
    appear; an architectural phase still gets its interview, minus what is decided.
 5. **A `Quality:` phase** (also via `/dev next <N>`) starts 4a with one such round of every open owner question

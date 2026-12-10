@@ -9,8 +9,7 @@ License. Its `LICENSE` file is reproduced verbatim in
 `LICENSE-platform-design-skills.txt`; the copyright line names no holder
 upstream, so the repository above is the source.
 
-The wording in this repo's files is rephrased in our own words; see
-`INDEX.md` for how each file is loaded.
+The wording in this repo's files is rephrased in our own words.
 
 ## App craft sheet
 
@@ -29,5 +28,4 @@ vendored into this repository:
 - `taste-skill` — MIT License.
 - `impeccable` — Apache-2.0 License.
 
-If `$DEV_DESIGN_DIR` is unset, the default is `~/.claude/dev-design/`. If a
-checkout is missing, the step reports `skipped: <reason>` rather than passing silently.
+If `$DEV_DESIGN_DIR` is unset, the default is `~/.claude/dev-design/`.

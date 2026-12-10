@@ -352,8 +352,9 @@ class CodexQuotaTests(unittest.TestCase):
                 self.session(event(NOW - 60 + self.n, used, NOW + hours))
                 p = self.plan()
                 self.assertEqual((p["decision"], p["candidates"]), ("none", []), why)
+        self.project("alpha", 1)
         self.session(event(NOW, 85.0, NOW + 30 * 3600))
-        self.assertEqual(self.plan()["decision"], "nudge")              # exactly 10% left
+        self.assertEqual(self.plan()["decision"], "nudge")              # exactly 10% left (with a candidate)
 
     def test_burn_plan_review_in_the_last_4h(self):
         self.project("alpha", 2)
@@ -368,6 +369,7 @@ class CodexQuotaTests(unittest.TestCase):
                     self.assertEqual(p["candidates"], [])
 
     def test_burn_plan_thresholds_from_config_and_env(self):
+        self.project("alpha", 1)
         self.session(event(NOW - 60, 88.0, NOW + 30 * 3600))
         self.assertEqual(self.plan()["decision"], "none")
         self.assertEqual(self.plan(env={"DEV_CODEX_NUDGE_MIN_LEFT": "5"})["decision"], "nudge")
@@ -375,6 +377,75 @@ class CodexQuotaTests(unittest.TestCase):
         self.assertEqual(self.plan()["decision"], "review")
         self.assertEqual(self.plan(env={"DEV_CODEX_REVIEW_MIN_LEFT": "8"})["decision"], "none")
         self.assertEqual(self.plan(env={"DEV_CODEX_REVIEW_HOURS": "20"})["decision"], "none")
+
+    def test_burn_plan_skips_paused_projects(self):
+        # a paused project is not asked to build: a line in STATE.md or ROADMAP.md, German or English, any case
+        markers = {"de-state": ("STATE.md", "Projekt pausiert seit 2026-12-01 (Kunde wartet)\n"),
+                   "de-bold": ("ROADMAP.md", "**Pausiert** bis auf Weiteres\n"),
+                   "en-state": ("STATE.md", "Paused since 2026-12-01: waiting for the customer\n"),
+                   "en-bold": ("ROADMAP.md", "> **PAUSED**: no builds\n"),
+                   "de-label": ("STATE.md", "Status: pausiert  seit 1.12. (Budget)\n"),
+                   "en-heading": ("STATE.md", "## Paused since 2026-12-01\n")}
+        for name, (f, line) in markers.items():
+            d = self.project(name, 3)
+            p = d / f
+            p.write_text((p.read_text() if p.exists() else "# State\n\n") + line)
+        self.project("live", 1)
+        fenced = self.project("fenced", 2)                          # an example in a code fence is no marker
+        (fenced / "STATE.md").write_text("# State\n\n```\n**pausiert** seit 2026-01-01\n```\n")
+        word = self.project("wording", 2)                           # "pausiert" alone is not the marker
+        (word / "STATE.md").write_text("# State\n\nPhase 3 war pausiert, läuft wieder.\n")
+        # review Medium: the marker starts its line; history in prose, "unpaused" and inline code are no marker
+        prose = self.project("prose", 2)
+        (prose / "STATE.md").write_text("# State\n\nPhase 3 was paused since the outage, resumed 2026-11-02.\n"
+                                        "Unpaused since Monday. Not **paused** anymore.\n")
+        code = self.project("code", 1)
+        (code / "ROADMAP.md").write_text((code / "ROADMAP.md").read_text() + "- [x] Fix `**pausiert` parsing\n")
+        self.session(event(NOW - 60, 80.0, NOW + 30 * 3600))
+        p = self.plan()
+        self.assertEqual(p["decision"], "nudge")
+        self.assertEqual(sorted(Path(c["path"]).name for c in p["candidates"]), ["code", "fenced", "live", "prose", "wording"])
+        self.assertEqual(sorted((Path(x["path"]).name, x["reason"]) for x in p["skipped"]),
+                         [(n, "paused") for n in sorted(markers)])
+        r = self.run_q("burn-plan", env={"DEV_CODEX_PROJECTS_ROOT": str(Path(self.tmp.name) / "projects")})
+        self.assertIn(f"skipped paused {(Path(self.tmp.name) / 'projects' / 'de-bold').resolve()}",
+                      r.stdout.splitlines())
+
+    def test_burn_plan_skip_list_from_config_and_env(self):
+        a = self.project("alpha", 3)
+        self.project("beta", 2)
+        g = self.project("gamma", 1)
+        self.session(event(NOW - 60, 80.0, NOW + 30 * 3600))
+        self.cfg.write_text(json.dumps({"burn_skip": ["alpha", str(g)]}))  # a directory name or a path
+        p = self.plan()
+        self.assertEqual([Path(c["path"]).name for c in p["candidates"]], ["beta"])
+        self.assertEqual(sorted((Path(x["path"]).name, x["reason"]) for x in p["skipped"]),
+                         [("alpha", "skip-list"), ("gamma", "skip-list")])
+        p = self.plan(env={"DEV_CODEX_BURN_SKIP": os.pathsep.join(["beta", "~/nowhere"])})   # env wins
+        self.assertEqual(sorted(Path(c["path"]).name for c in p["candidates"]), ["alpha", "gamma"])
+        # review Medium: a path relative to the projects root, a trailing slash; the skip list wins over a pause
+        (a / "STATE.md").write_text("Pausiert seit 2026-12-01\n")
+        self.cfg.write_text(json.dumps({"burn_skip": ["./alpha", str(g) + "/"]}))
+        p = self.plan()
+        self.assertEqual([Path(c["path"]).name for c in p["candidates"]], ["beta"])
+        self.assertEqual(sorted((Path(x["path"]).name, x["reason"]) for x in p["skipped"]),
+                         [("alpha", "skip-list"), ("gamma", "skip-list")])
+        self.cfg.write_text(json.dumps({"burn_skip": os.pathsep.join(["gamma", "beta"])}))   # one string
+        self.assertEqual([Path(c["path"]).name for c in self.plan()["candidates"]], [])
+
+    def test_burn_plan_none_when_no_candidate_is_left(self):
+        # nobody to ask: `none`, not a nudge to an empty list; the skipped ones still show why
+        d = self.project("alpha", 2)
+        (d / "STATE.md").write_text("**Paused** since 2026-12-01\n")
+        self.project("beta", 1, builder="claude")
+        self.session(event(NOW - 60, 80.0, NOW + 30 * 3600))
+        p = self.plan()
+        self.assertEqual((p["decision"], p["status"], p["candidates"]), ("none", "burn", []))
+        self.assertEqual([x["reason"] for x in p["skipped"]], ["paused"])
+        out = self.run_q("burn-plan", env={"DEV_CODEX_PROJECTS_ROOT": str(d.parent)}).stdout.splitlines()
+        self.assertTrue(out[0].startswith("none "), out)
+        self.assertEqual(out[1].split()[:2], ["skipped", "paused"])
+        self.assertEqual(self.plan(env={"DEV_CODEX_PROJECTS_ROOT": "/nonexistent"})["decision"], "none")
 
     def test_burn_plan_none_when_exhausted_or_unknown(self):
         p = self.plan()

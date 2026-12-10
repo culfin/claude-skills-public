@@ -34,7 +34,8 @@ Is the most important thing the most visible thing?
   context and metadata are visibly secondary.
 - Look for items with equal visual weight but unequal importance.
 - Ask what the person would miss if they never hovered, expanded, or zoomed;
-  anything decision-relevant that only appears that way is a finding.
+  anything decision-relevant that only appears that way (tooltip, truncation,
+  faint text) is a finding.
 
 ## Dimension 3: scanning
 
@@ -86,17 +87,3 @@ Rating guide:
 Finish with one line: the single change with the largest effect. Fixes must be
 specific enough to implement without another question; "simplify the layout"
 is not a fix.
-
-## Checklist
-
-- [ ] The screen's primary task fits in one sentence
-- [ ] No element serves a goal unrelated to the primary task
-- [ ] Information needed to act is visible without scrolling
-- [ ] Visual weight follows importance; no row of equal-weight competitors
-- [ ] No critical information hidden in tooltips, truncation, or faint text
-- [ ] Labels aligned; numbers right-aligned with tabular figures
-- [ ] Text is chunked into headings, short paragraphs, and lists
-- [ ] Rarely used columns, fields, and options move to detail or advanced views
-- [ ] Collapsed areas never hide the primary action
-- [ ] There is one obvious starting point on the screen
-- [ ] Critique output covers all four dimensions with observation, problem, fix, rating

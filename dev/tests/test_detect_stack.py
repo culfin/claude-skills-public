@@ -110,7 +110,7 @@ class DetectionTests(unittest.TestCase):
         self.assertEqual(detected(f.root), {"stacks": ["svelte"], "groups": ["web"]})
 
     def test_html_rendering_index_php_in_a_subfolder_is_web(self):
-        # v4.64.1: a static site served from public/ with a PHP start page (bessersehen.la) was "groups: none",
+        # v4.69.1: a static site served from public/ with a PHP start page was "groups: none",
         # so the "platform web" design rows never loaded. A PHP API without HTML stays undetected.
         f = Fixture(self).write("public/index.php", "<?php $x = 1; ?>\n<!DOCTYPE html>\n<html lang=\"de\">")
         self.assertEqual(detected(f.root), {"stacks": ["web"], "groups": ["web"]})

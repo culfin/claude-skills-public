@@ -6,17 +6,29 @@
 Writes DIR/NAME.html (DIR default: ${TMPDIR:-/tmp}/dev-screens/<repo name>/, outside the repo; NAME
 default: the fragment's file name) and prints its absolute path. Relative <img src> files (resolved next to
 the fragment) are embedded as data: URLs, since a page shown by html_render loads no local paths; a missing
-file keeps its absolute path. Colours follow the host theme variables (html_render's base sheet); the
-:where(:root) fallbacks apply only where no theme sets them (a static file opened in a browser). No
-background on html/body, no outer card: html_render's frame rules.
+file keeps its absolute path. A large image (over 900 px wide or 50 KB) is embedded as a JPEG at most 900 px
+wide (Pillow, else macOS sips; neither works → the original). A page over 40 KB is too large for html_render:
+a note on stderr says so; attach the page instead (companion.md, Show screen step 3).
+
+Colours follow the host theme variables (html_render's base sheet); the :where(:root) fallbacks apply only
+where no theme sets them (a static file opened in a browser). No background on html/body, no outer card:
+html_render's frame rules.
 """
 import argparse
 import base64
+import io
 import mimetypes
 import os
 import re
+import shutil
+import struct
 import subprocess
 import sys
+import tempfile
+
+MAX_WIDTH = 900          # px of an embedded screenshot
+KEEP_BYTES = 50_000      # smaller images (icons, small shots) stay as they are
+PAGE_LIMIT_KB = 40       # html_render takes the page inline; above this, attach it
 
 STYLE = """
 :where(:root) { --background:#fff; --foreground:#1d1d1f; --card:#f5f5f7; --secondary:#e5e5e7;
@@ -50,6 +62,57 @@ img { max-width: 100%; }
 PAGE = '<!DOCTYPE html>\n<html><head><meta charset="utf-8"><title>{title}</title><style>{style}</style></head>\n<body>\n{body}\n</body></html>\n'
 
 
+def width(data):
+    """Pixel width of a PNG or JPEG, else None."""
+    if data[:8] == b"\x89PNG\r\n\x1a\n" and len(data) >= 24:
+        return struct.unpack(">I", data[16:20])[0]
+    i = 2 if data[:2] == b"\xff\xd8" else len(data)
+    while i + 9 < len(data) and data[i] == 0xFF:
+        marker, size = data[i + 1], struct.unpack(">H", data[i + 2:i + 4])[0]
+        if 0xC0 <= marker <= 0xCF and marker not in (0xC4, 0xC8, 0xCC):
+            return struct.unpack(">H", data[i + 7:i + 9])[0]
+        i += 2 + size
+    return None
+
+
+def shrink(path, data):
+    """A JPEG at most MAX_WIDTH wide for a large image, or None (small, or no resizer works)."""
+    w = width(data)
+    if (w is not None and w <= MAX_WIDTH) and len(data) <= KEEP_BYTES:
+        return None
+    if w is None and len(data) <= KEEP_BYTES:
+        return None
+    out = None
+    try:
+        from PIL import Image, ImageOps
+        im = ImageOps.exif_transpose(Image.open(io.BytesIO(data)))   # the re-save drops the EXIF rotation
+        if im.mode in ("RGBA", "LA", "PA") or "transparency" in im.info:
+            im = im.convert("RGBA")                     # transparent parts on white, as sips does, not black
+            im = Image.alpha_composite(Image.new("RGBA", im.size, (255, 255, 255, 255)), im)
+        im = im.convert("RGB")
+        if im.width > MAX_WIDTH:
+            im = im.resize((MAX_WIDTH, max(1, round(im.height * MAX_WIDTH / im.width))), Image.LANCZOS)
+        buf = io.BytesIO()
+        im.save(buf, "JPEG", quality=70, optimize=True)
+        out = buf.getvalue()
+    except Exception:                                   # no Pillow or an unreadable image: try sips
+        sips = shutil.which("sips")
+        if sips:
+            with tempfile.TemporaryDirectory() as t:
+                dst = os.path.join(t, "shot.jpg")
+                cmd = [sips, "-s", "format", "jpeg", "-s", "formatOptions", "70"]
+                if w and w > MAX_WIDTH:                 # unknown width: re-encode only (-Z would upscale)
+                    cmd += ["--resampleWidth", str(MAX_WIDTH)]
+                try:
+                    r = subprocess.run(cmd + [path, "--out", dst], capture_output=True, timeout=60)
+                    if r.returncode == 0 and os.path.isfile(dst):
+                        with open(dst, "rb") as f:
+                            out = f.read()
+                except (OSError, subprocess.SubprocessError):
+                    pass
+    return out if out and len(out) < len(data) else None
+
+
 def repo_name(cwd):
     r = subprocess.run(["git", "-C", cwd, "rev-parse", "--show-toplevel"], capture_output=True, text=True)
     return os.path.basename(r.stdout.strip()) if r.returncode == 0 and r.stdout.strip() else "screens"
@@ -80,7 +143,11 @@ def main():
         mime = mimetypes.guess_type(path)[0]
         if mime and mime.startswith("image/") and os.path.isfile(path):
             with open(path, "rb") as f:
-                path = f"data:{mime};base64,{base64.b64encode(f.read()).decode()}"
+                data = f.read()
+            small = shrink(path, data) if mime != "image/svg+xml" else None
+            if small:
+                mime, data = "image/jpeg", small
+            path = f"data:{mime};base64,{base64.b64encode(data).decode()}"
         return f'{m.group(1)}{path}{m.group(3)}'
 
     body = re.sub(r'(<img\b[^>]*?\bsrc=")([^"]+)(")', absolute, body, flags=re.I)
@@ -93,6 +160,10 @@ def main():
         f.write(PAGE.format(title=re.sub(r"<[^>]+>", "", title.group(1)).strip() if title else name,
                             style=STYLE, body=body))
     print(out)
+    size = os.path.getsize(out)
+    if size > PAGE_LIMIT_KB * 1024:
+        print(f"screen-page: {-(-size // 1024)} KB, over the {PAGE_LIMIT_KB} KB html_render takes: attach the page instead"
+              " (companion.md, Show screen step 3)", file=sys.stderr)
     return 0
 
 

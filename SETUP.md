@@ -14,9 +14,9 @@ p = os.path.expanduser('~/.claude/settings.json')
 s = json.load(open(p)) if os.path.exists(p) else {}
 cmd = 'python3 "$HOME/.claude/skills/dev/hooks/gate-check.py"'
 stop = s.setdefault('hooks', {}).setdefault('Stop', [])
-if not any(cmd in json.dumps(e) for e in stop):
+if not any('gate-check.py' in str(h.get('command')) for e in stop for h in e.get('hooks', [])):
     stop.append({"hooks": [{"type": "command", "command": cmd}]})
-open(p, 'w').write(json.dumps(s, indent=2, ensure_ascii=False) + '\n')
+    open(p, 'w').write(json.dumps(s, indent=2, ensure_ascii=False) + '\n')
 PY
 ```
 
@@ -46,11 +46,13 @@ import json, os, shutil, sys, time
 cmd = 'python3 "$HOME/.claude/skills/dev/hooks/agent-model-check.py"'
 for p in map(os.path.expanduser, sys.argv[1:]):
     s = json.load(open(p)) if os.path.exists(p) else {}
+    pre = s.setdefault('hooks', {}).setdefault('PreToolUse', [])
+    if any('agent-model-check.py' in str(h.get('command')) for e in pre for h in e.get('hooks', [])):
+        print("already registered:", p)
+        continue
     if os.path.exists(p):
         shutil.copy2(p, f"{p}.bak-model-hook-{int(time.time())}")
-    pre = s.setdefault('hooks', {}).setdefault('PreToolUse', [])
-    if not any(cmd in json.dumps(e) for e in pre):
-        pre.append({"matcher": "Agent|Task", "hooks": [{"type": "command", "command": cmd}]})
+    pre.append({"matcher": "Agent|Task", "hooks": [{"type": "command", "command": cmd}]})
     open(p, 'w').write(json.dumps(s, indent=2, ensure_ascii=False) + '\n')
     print("registered:", p)
 PY
@@ -59,6 +61,93 @@ PY
 A new account config directory needs the same entry. Remove it: delete the entry whose command
 contains `dev/hooks/agent-model-check.py` from `hooks.PreToolUse`. `dev/tests/check-setup.sh` checks
 it when it is registered in `~/.claude/settings.json`.
+
+## `/dev` UI question hook (Claude Code, also inside agent apps)
+
+`runtime.md` sends a look, layout or flow choice to the Visual Companion, never as a text or ASCII sketch.
+This PreToolUse hook on `AskUserQuestion` holds that line in `/dev` projects (ROADMAP.md in the working
+directory or above, or `/dev` loaded in the session, as for an OpenBot lead in its own folder):
+
+- **Denied every time:** an option's `preview` that draws a screen (box-drawing frames, `+---+` frames with
+  `|` walls). Code in a fenced block with its language, markdown tables, file trees and plain text pass. The
+  reason says to show the variants in the Visual Companion and ask in chat which one.
+- **Denied once:** bracket widgets alone (`[P1] [>] [Save]`; logs and option lists look alike), or no
+  sketch but the question reads as a layout or placement choice. Words cannot tell
+  "where does the strip go" from "where does the log go" or a small detail that stays in chat, and a warning
+  that lets the call through would come too late (the owner already sees the question). The identical call
+  repeated in the same session passes. A question that names the Visual Companion or carries a URL passes.
+
+Register it like the model hook, in each settings file (same backup; each account config directory too):
+
+```bash
+python3 - ~/.claude/settings.json "<each account config dir>/settings.json" <<'PY'
+import json, os, shutil, sys, time
+cmd = 'python3 "$HOME/.claude/skills/dev/hooks/ui-question-check.py"'
+for p in map(os.path.expanduser, sys.argv[1:]):
+    s = json.load(open(p)) if os.path.exists(p) else {}
+    pre = s.setdefault('hooks', {}).setdefault('PreToolUse', [])
+    if any('ui-question-check.py' in str(h.get('command')) for e in pre for h in e.get('hooks', [])):
+        print("already registered:", p)
+        continue
+    if os.path.exists(p):
+        shutil.copy2(p, f"{p}.bak-ui-question-hook-{int(time.time())}")
+    pre.append({"matcher": "AskUserQuestion", "hooks": [{"type": "command", "command": cmd}]})
+    open(p, 'w').write(json.dumps(s, indent=2, ensure_ascii=False) + '\n')
+    print("registered:", p)
+PY
+```
+
+Remove it: delete the entry whose command contains `dev/hooks/ui-question-check.py` from `hooks.PreToolUse`.
+The once-only memory is one empty file per denied call in `$TMPDIR/dev-ui-question-check/`
+(`DEV_UI_QUESTION_STATE`); deleting it is safe. `dev/tests/check-setup.sh` checks the hook when it is registered.
+
+## `/dev` lead edit hook (Claude Code, also inside agent apps)
+
+`gate.md` Step B and `execution.md` keep product code out of the main session during a phase: builds and
+fixes go to a dispatch, the build chain first when not sensitive. This PreToolUse hook on `Edit`, `Write`,
+`MultiEdit`, `NotebookEdit` and `Bash` holds that line. It acts only when all hold: the call comes from the
+main session (a subagent's call carries `agent_id` and passes), `/dev` is loaded in the session, the file has
+a code extension under a checkout with ROADMAP.md (`.html` and `.sh` count; not the top-level docs/, .dev/,
+.claude/ and the like, nor any node_modules/),
+and that ROADMAP.md has a `[~]` or `[!]` phase claimed by the checkout's current branch.
+
+- **Edit and Write:** denied every time, with the dispatch to use instead.
+- **Bash:** write targets are read from the command (`>`, `>>`, `&>`, `tee`, `sed -i`, `dd of=`, python or
+  node code that opens a file for writing; a heredoc is data, e.g. a brief, unless python, node or a shell in its pipeline takes it). Shell is
+  guessed, so the call is denied once; the identical command repeated in the same session passes. A file the
+  same command puts back or removes by name (a red-proof mutation, a probe) passes.
+- **Passes:** a merge, rebase, cherry-pick or revert in progress (conflicts), and a ledger line
+  `built inline — <reason>` in the phase file or this phase's SDD ledger (`progress.md`): revert or no-agent (no
+  subagent tool) for the phase, docs-only or generated for the files named on that line.
+
+Measured on 945 recent `/dev` transcripts: 2,818 main-session writes of product code inside an active phase
+(262 sessions), both incidents that led to the hook among them; of 100 checked by hand, 6 were legitimate
+(red-proof mutations, a probe file), 5 of which the put-back rule now passes; none was an Edit or Write.
+
+Register it like the other hooks, in each settings file (same backup; each account config directory too):
+
+```bash
+python3 - ~/.claude/settings.json "<each account config dir>/settings.json" <<'PY'
+import json, os, shutil, sys, time
+cmd = 'python3 "$HOME/.claude/skills/dev/hooks/lead-edit-check.py"'
+for p in map(os.path.expanduser, sys.argv[1:]):
+    s = json.load(open(p)) if os.path.exists(p) else {}
+    pre = s.setdefault('hooks', {}).setdefault('PreToolUse', [])
+    if any('lead-edit-check.py' in str(h.get('command')) for e in pre for h in e.get('hooks', [])):
+        print("already registered:", p)
+        continue
+    if os.path.exists(p):
+        shutil.copy2(p, f"{p}.bak-lead-edit-hook-{int(time.time())}")
+    pre.append({"matcher": "Edit|Write|MultiEdit|NotebookEdit|Bash", "hooks": [{"type": "command", "command": cmd}]})
+    open(p, 'w').write(json.dumps(s, indent=2, ensure_ascii=False) + '\n')
+    print("registered:", p)
+PY
+```
+
+Remove it: delete the entry whose command contains `dev/hooks/lead-edit-check.py` from `hooks.PreToolUse`.
+Its memory (denied Bash calls, sessions with `/dev` loaded) is one empty file each in
+`$TMPDIR/dev-lead-edit-check/` (`DEV_LEAD_EDIT_STATE`); deleting it is safe. `dev/tests/check-setup.sh`
+checks the hook when it is registered.
 
 ## Screens
 

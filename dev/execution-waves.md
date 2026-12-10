@@ -12,7 +12,7 @@ Task 2: reviewed (2 findings)          or: reviewed clean
 Task 2: fix round 1/5 (1 addressed, 1 open)
 Task 2: complete (merged 8e01b7d)
 Task 4: interrupted (worktree /abs/path, branch task-4)
-Task 5: built inline — <reason>   (main session; limits: `gate.md` Path)
+Task 5: built inline — <reason>   (main session; limits: `gate.md` Path; docs-only, generated: name the files)
 ```
 
 **Resume** reads the ledger, then `git worktree list` and the task branches: `complete` → skip.
@@ -28,12 +28,12 @@ continue from that state — review its commits, or redispatch into that same wo
    unknown or duplicate id) → fix the JSON from the plan, never guess the order.
 3. Per task: `bash "$SDD/scripts/task-brief" <plan> <N>` writes the brief. The dispatch carries the
    brief path ("read this first — it is your requirements"), interfaces from earlier tasks, your
-   rulings and the report path `…/task-<N>-report.md`, all absolute (task worktrees lack the git-ignored workspace).
+   rulings and the report path `…/task-<N>-report.md`, all absolute.
 
-**Per wave.** Before it starts, commit the phase's own work (task worktrees start from a commit; other changes stay untouched). Record the wave's BASE (`git rev-parse HEAD` on the phase branch).
+**Per wave.** Before it starts, commit the phase's own work (other changes stay untouched). Record the wave's BASE (`git rev-parse HEAD` on the phase branch).
 
 - **More than one task in the wave:** dispatch each implementer with `isolation: "worktree"` (an OpenBot task: `runtime.md`, "Subagent worktrees").
-  If the worktree does not start from the phase branch's HEAD (host-dependent), the implementer first
+  If the worktree does not start from the phase branch's HEAD, the implementer first
   creates its task branch from BASE (given in the dispatch). A
   single-task wave, or a host without worktree isolation, runs serially in the current tree.
 - **Load brake** (an OpenBot task: one check, then the wave in one message in the foreground): one Agent call per message, with `bash "$DEV_DIR/scripts/load-ok.sh"` before each. Exit 1 → one background `bash "$DEV_DIR/scripts/load-ok.sh" --wait`
@@ -49,7 +49,7 @@ continue from that state — review its commits, or redispatch into that same wo
 - **Irreversible steps** (`SKILL.md`, "Halt on Irreversible Actions") are never run by an implementer:
   it reports `BLOCKED` with the step, and the run halts for the user.
 
-**Task review as soon as a task finishes** — do not wait for the rest of the wave:
+**Task review as soon as a task finishes:**
 `bash "$SDD/scripts/review-package" <plan> <BASE> <task branch or HEAD>`, then a reviewer with
 `$SDD/task-reviewer-prompt.md`, given the brief, the report, the package and the binding constraints
 copied verbatim from the spec. Report statuses (`DONE_WITH_CONCERNS`, `NEEDS_CONTEXT`, `BLOCKED`):
@@ -59,8 +59,7 @@ copied verbatim from the spec. Report statuses (`DONE_WITH_CONCERNS`, `NEEDS_CON
 Rounds 1–3 resume the same implementer with the open findings verbatim. Fixers follow
 `receiving-code-review`: verify each finding, push back with reasons. Rounds 4–5 dispatch a fresh
 implementer one tier up (`models.md`; `description` `Fix agent (attempt 4: Task <N>)`, rounds 4–5) with brief, report and findings — **without** isolation, told
-to work only inside the task's existing worktree (its absolute path), where the task branch and its
-commits are. After each round, a scoped re-review:
+to work only inside the task's existing worktree (its absolute path). After each round, a scoped re-review:
 `review-package <plan> <head the last review saw> <new head>` and `$SDD/re-review-prompt.md`, with the
 task's acceptance criteria verbatim: a fix that weakens one (a looser value, a dropped case) is a finding.
 **Still open after round 5 — rule, don't stall:** stop dispatching for it and rule on each open

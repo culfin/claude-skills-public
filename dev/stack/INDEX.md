@@ -41,7 +41,7 @@ The skills under "Also" keep their triggers in `tech-stack-triggers.md`.
 ## 2. Trigger → load → how
 
 Trigger = `stack id` + steps + condition. Steps: 4a = context while brainstorming, 4c = context
-handed to the implementer with the task, 5c = read-only review of the changed files, 5g = the
+for the implementer's task, 5c = read-only review of the changed files, 5g = the
 gate's E2E step, debug = the `/dev debug` flow.
 
 | Trigger | Load | How |

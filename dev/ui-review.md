@@ -8,6 +8,7 @@ Standalone like `/dev check`: reviews one part of the running product, writes `U
 - Phase `[~]`/`[!]` in ROADMAP.md: the rework belongs to it. Run steps 1–4 (read-only), record the
   approved IDs in its phase file under `## UI review — approved findings` (`state.md`), stop with
   "Phase N is active — the rework is part of it; continue with `/dev next`". No steps 5–6.
+- **Audit only** (the brief or the user: review only, no code change): steps 1–4 in full, both **Show screen** steps included; no fixes, no steps 5–6, no commit question (a child task still asks the rework question, step 4, for a later run); an active phase still wins. A report path in the brief replaces `UI-REVIEW.md`.
 - All phases `[x]`/`[—]`, or no ROADMAP.md: proceed. Uncommitted changes at the start: name them —
   `/dev check` in step 6 snapshots them too; ask whether to commit or set them aside first.
 
@@ -48,14 +49,14 @@ Load only the `design/INDEX.md` rows that match the scope, never the whole index
 | any view | "design pass" (impeccable, Emil, taste; on `landing` note "4a landing"; app or dashboard: `app-craft.md`) | design subagent |
 | `ux-ui-design` available | none — the forms, states and copy rows are then not loaded | ux subagent |
 
-Dispatch per `gate.md`, "Analyzer dispatch" (`analyzers/CONTRACT.md` by path, unread), **mode `full` limited to `$UI_SCOPE`** (no diff, not the
+Dispatch per `gate.md`, "Analyzer dispatch", **mode `full` limited to `$UI_SCOPE`** (no diff, not the
 whole codebase), requirement "the view serves its primary task for its primary user",
 `$TECH_STACKS` and the kind; model explicitly per `models.md` (standard tier):
 
 - **accessibility** — `analyzers/accessibility.md`, plus the platform file named above.
 - **design-detector** — `analyzers/design-detector.md` (web only; native: `skipped: not web`).
 - **motion** — `analyzers/motion.md`; no sweep hit → `skipped: no animation in scope`.
-- **density** — `design/density-critique.md` applied to each screenshot, plus the rows above.
+- **density** — `design/density-critique.md` plus the rows above.
 - **design, ux** — the full design check (`design/INDEX.md`; ux: `ux-ui-design` Review mode) on the screenshots and `$UI_SCOPE`; ux severity 4/3/1–2 → critical/major/minor.
 
 Wait for all (15 minutes, retry once, as in the gate). Missing source under `$DEV_DESIGN_DIR`,
@@ -98,6 +99,7 @@ not found` and build them with the plain building block. The user picks in the V
 
 **Approval** — safe findings (triage: `design/INDEX.md`) are fixed without asking. Uncertain ones:
 `AskUserQuestion` "All (Recommended)", "Pick by ID", "None". Nothing to fix → stop, no `/dev check`.
+**A child task** ends step 4 (audit only too) with the `QUESTION` line (`runtime.md`; phase name: `UI review — <scope>`) carrying `Screen: <page path>` of the Real screen and this rework question (nothing left to ask: `DONE` with that line; after step 6 the `DONE` carries the Before/After page), never with a report alone: the page is how the owner sees it.
 **Triage** — app or dashboard view: the design subagent sets `Look:` (`heavy`, `light` or `none`) per
 `design/app-craft.md`, which says how each level bounds the approval of look findings (`none`: at most
 three refinements); landing or no existing look: `n/a`. Other findings are unaffected.
