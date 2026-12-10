@@ -13,6 +13,29 @@ Why things changed, not just what. Rules in the skills stay free of history; it 
 
 Tests: `unittest discover`: 914 OK (1 skipped, the opt-in real-Codex smoke test); `pytest dev/tests`: 1208 passed, 1 skipped.
 
+## v4.69.2 — 2026-12-10
+
+**dev** — In OpenBot tasks `DEV_DESIGN_DIR` was empty: `$DEV_DESIGN_DIR/emil/…` became `/emil/…` and the design pass reported impeccable, emil and taste as skipped. The scripts (`design-detect.sh`, `design-build-detector.sh`, `check-setup.sh`) already treat an unset or empty variable as `~/.claude/dev-design` (`~/.claude/dev-stack` for `DEV_STACK_DIR`); the tests did not.
+
+**Now**
+- `test_design_index.py` and `test_stack_index.py` read an empty variable as its default (`os.environ.get(VAR) or default`); before, an empty value pointed them at the current dir.
+- `test_design_detect.sh`: an empty and an unset `DEV_DESIGN_DIR` find the engine under the default; `design-build-detector.sh` with an empty value finds the built engine there and does not rebuild. The file now runs in the suite (`test_shell_scripts.py`); no suite ran it before.
+- `test_source_dirs.py`: the index tests find the sources with the variable empty or unset; every script and hook reads the two variables only with an empty-safe default (`${VAR:-…}`, `environ.get(VAR) or …`). The shell test clears `IMPECCABLE_BIN`, so a caller's override cannot bypass its fake engines.
+
+**Review** (Codex): a caller's `IMPECCABLE_BIN` reached the shell test; `${VAR-x}`, hooks and `os.getenv` were outside the static check; the CHANGELOG overstated what `design/NOTICE.md` says — all fixed.
+
+**Not changed** — no sentence in `SKILL.md`. Eval (`claude plugin eval`, opus, 3 runs each, the skill as on main): a design pass whose `ls` printed `/emil/…`, a design pass and a stack step with the variable unset — 8 of 9 runs resolved `~/.claude/dev-design` or `~/.claude/dev-stack` and reported nothing as skipped (with an earlier round that named the unset variable: 6 of 6). The one miss was the eval sandbox's missing default dir, not the skill. The defaults are named in `design/NOTICE.md`, `stack/INDEX.md` and the scripts; the hot path stays at its budget.
+
+## v4.69.1 — 2026-12-10
+
+**dev** — Owner decision of 10.12.2026. A static site served from `public/` with a PHP start page (`public/index.php`) was detected as `groups: none`, so `/dev` never loaded the "platform web" design rows for it.
+
+**Now**
+- `stack/INDEX.md`, row `web`: `index.php` with `<html` counts as well (root or one folder down, like `index.html`). Only an `index.php` with a literal, case-sensitive `<html` in its first 64 KiB counts, so a PHP API without markup stays undetected.
+- Test `test_html_rendering_index_php_in_a_subfolder_is_web`: `public/` and root count, two folders down and a PHP API do not.
+
+**Review** (Codex): the row parses as intended; the CHANGELOG overstated the check and the test missed root and two-deep cases (both fixed).
+
 ## v4.69.0 — 2026-12-10
 
 **dev** — Owner's request of 10.12.2026: close the known limits of the Codex sandbox from v4.67.0 (heavy runs invisible to other sessions, whole collector bin folders readable, `.pnpm` workspace links into the main checkout, `lsof` unchecked) and tidy the load brake.

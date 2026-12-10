@@ -1,7 +1,7 @@
 import os, re, pathlib
 DEV = pathlib.Path(__file__).resolve().parents[1]
 DESIGN = DEV / "design"
-VENDOR = pathlib.Path(os.environ.get("DEV_DESIGN_DIR", os.path.expanduser("~/.claude/dev-design")))
+VENDOR = pathlib.Path(os.environ.get("DEV_DESIGN_DIR") or os.path.expanduser("~/.claude/dev-design"))  # empty = default
 
 def rows():
     # The trigger table (Trigger | Load | How); the "Step → skills" table above it has two columns.

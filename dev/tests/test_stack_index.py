@@ -6,7 +6,7 @@ from pytest_support import pytest  # noqa: E402  (a stand-in under unittest, whi
 DEV = pathlib.Path(__file__).resolve().parents[1]
 STACK = DEV / "stack"
 INDEX = STACK / "INDEX.md"
-CHECKOUTS = pathlib.Path(os.environ.get("DEV_STACK_DIR", os.path.expanduser("~/.claude/dev-stack")))
+CHECKOUTS = pathlib.Path(os.environ.get("DEV_STACK_DIR") or os.path.expanduser("~/.claude/dev-stack"))  # empty = default
 GIT_SOURCES = {"docker", "gha", "better-auth", "postgres", "stripe", "fastify", "wordpress"}
 SOURCE_STACK = {"next": "nextjs"}  # source id -> stack id where they differ
 DOC_TECHNOLOGIES = ["Next.js", "React", "Tailwind", "shadcn", "Base UI", "Radix", "PostgreSQL",

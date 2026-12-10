@@ -25,7 +25,7 @@ phrases "counts as <group>" and "implies `<id>`"; a row it cannot parse makes it
 | `build.gradle*` / `AndroidManifest.xml` | `android` | design rows "platform Android" |
 | `app.json` with `expo`, or `"react-native"` in dependencies | `expo` | design rows "animation Expo", platform Apple/Android |
 | `svelte.config.*` or `"svelte"` in dependencies | `svelte` | `svelte:svelte-core-bestpractices`, `svelte:svelte-code-writer`, Svelte MCP; counts as web |
-| `astro.config.*`, `vite.config.*`, `index.html` (no web stack above) | `web` | design rows "platform web"; counts as web |
+| `astro.config.*`, `vite.config.*`, `index.html`, `index.php` with `<html` (no web stack above) | `web` | design rows "platform web"; counts as web |
 | `Dockerfile*`, `compose*.y*ml` or `docker-compose*.y*ml` | `docker` | — |
 | `.github/workflows/` | `gha` | — |
 | `"better-auth"` in dependencies | `better-auth` | — |

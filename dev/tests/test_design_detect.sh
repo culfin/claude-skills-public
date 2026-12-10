@@ -2,6 +2,7 @@
 # Tests for dev/scripts/design-detect.sh and dev/scripts/design-build-detector.sh.
 # Uses fake engines and a throwaway git checkout; never builds or downloads anything.
 set -u
+unset IMPECCABLE_BIN   # an override in the caller's env would bypass the fake engines
 cd "$(dirname "$0")/../.."
 fail=0
 check() { if [ "$1" = ok ]; then :; else echo "FAIL $2"; fail=1; fi; }
@@ -90,5 +91,15 @@ if grep -nE 'npx|cli/bin/cli\.js|scripts/impeccable|\b(install|hooks)\b' dev/scr
 for f in dev/scripts/design-detect.sh dev/scripts/design-build-detector.sh; do
   grep -qE '^export .*IMPECCABLE_NO_TELEMETRY=1 DO_NOT_TRACK=1 IMPECCABLE_OFFLINE=1' "$f" && check ok "12 $f" || check no "12 $f: IMPECCABLE_OFFLINE=1 not exported"
 done
+
+# 13. DEV_DESIGN_DIR empty or unset -> the default under $HOME (an OpenBot task had it empty: /emil/...)
+h="$tmp/h"; mkdir -p "$h/.claude"; ln -s "$d" "$h/.claude/dev-design"
+echo "$head" > "$d/bin/impeccable-engine.commit"
+out=$(HOME="$h" DEV_DESIGN_DIR= bash dev/scripts/design-detect.sh "$w/a.tsx"); rc=$?
+[ "$rc" = 0 ] && echo "$out" | grep -q '^args:detect' && check ok 13 || check no "13 rc=$rc out=$out"
+out=$(env -u DEV_DESIGN_DIR HOME="$h" bash dev/scripts/design-detect.sh "$w/a.tsx"); rc=$?
+[ "$rc" = 0 ] && echo "$out" | grep -q '^args:detect' && check ok 13b || check no "13b rc=$rc out=$out"
+out=$(HOME="$h" DEV_DESIGN_DIR= PATH="$tmp/fakebin:/usr/bin:/bin" bash dev/scripts/design-build-detector.sh); rc=$?
+[ "$rc" = 0 ] && ! echo "$out" | grep -q cargo-called && check ok 13c || check no "13c rc=$rc out=$out"
 
 [ "$fail" = 0 ] && echo PASS || exit 1
