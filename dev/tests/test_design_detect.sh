@@ -2,6 +2,7 @@
 # Tests for dev/scripts/design-detect.sh and dev/scripts/design-build-detector.sh.
 # Uses fake engines and a throwaway git checkout; never builds or downloads anything.
 set -u
+unset IMPECCABLE_BIN   # an override in the caller's env would bypass the fake engines
 cd "$(dirname "$0")/../.."
 fail=0
 check() { if [ "$1" = ok ]; then :; else echo "FAIL $2"; fail=1; fi; }

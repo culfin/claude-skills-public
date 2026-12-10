@@ -34,14 +34,14 @@ class SourceDirDefaults(unittest.TestCase):
                     self.assertEqual(out.stdout.strip(), want, (module, value))
 
     def test_scripts_read_the_variables_only_with_their_default(self):
-        bare = re.compile(r"\$\{?(DEV_DESIGN_DIR|DEV_STACK_DIR)(?![:A-Za-z_])")
-        for f in sorted((DEV / "scripts").iterdir()) + [TESTS / "check-setup.sh"]:
+        bare = re.compile(r"\$\{?(DEV_DESIGN_DIR|DEV_STACK_DIR)(?!:-|[A-Za-z_])")   # `${VAR-x}` keeps an empty value
+        for f in sorted((DEV / "scripts").iterdir()) + sorted((DEV / "hooks").iterdir()) + [TESTS / "check-setup.sh"]:
             if f.suffix not in (".sh", ".py") or not f.is_file():
                 continue
             defaulted = set()
             for n, line in enumerate(f.read_text().splitlines(), 1):
                 if f.suffix == ".py":
-                    self.assertNotRegex(line, r"environ(\.get)?\(\s*['\"]DEV_(DESIGN|STACK)_DIR['\"]\s*,",
+                    self.assertNotRegex(line, r"(environ(\.get)?|getenv)\(\s*['\"]DEV_(DESIGN|STACK)_DIR['\"]\s*,",
                                         f"{f.name}:{n}: use `os.environ.get(VAR) or default` (empty = default)")
                     continue
                 code = line.split("#", 1)[0]
