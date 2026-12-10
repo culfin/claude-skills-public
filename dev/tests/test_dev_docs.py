@@ -1506,9 +1506,10 @@ class DevDocsTests(unittest.TestCase):
         g = " ".join(text("gate.md").split())
         self.assertIn("starts the next round k (fix dispatches run + 1). **From k = 3 on (full gate only)** it goes to "
                       "the register (`add … --round <k>`) and `Register: … late: <ids>` instead, only if all hold", g)
-        self.assertIn("no analyzer rated it critical; it breaks no criterion; it is no regression of an earlier fix; "
-                      "no security, data-loss or `R-reachable` risk; it touches no line of the fix diff", g)
-        self.assertIn("Otherwise, or in doubt, it blocks; one in a fixed finding's area counts as that finding's next "
+        self.assertIn("no analyzer rated it critical; no broken criterion, regression of an earlier fix, security, "
+                      "data-loss or `R-reachable` risk; it touches neither the fix diff's lines nor a fixed finding's "
+                      "file or `--key`", g)
+        self.assertIn("Else, or in doubt, it blocks; in a fixed finding's area it is that finding's next "
                       "attempt (`models.md` tier), in every round. A red run always blocks.", g)
         self.assertIn("Other new findings neither reset nor use up a count", g)
         self.assertIn("- Register: <n new, m repeats — ids; late: ids | none>", g)

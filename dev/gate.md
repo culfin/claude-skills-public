@@ -206,9 +206,9 @@ substitute counts (same analyzer in another subagent, or an equivalent tool), ne
   `- [ ] Similar-bugs scan` if a defect was fixed) now; tick Fix review with the merged result.
 - A Fix review with a new critical finding starts the next round k (fix dispatches run + 1). **From k = 3 on (full
   gate only)** it goes to the register (`add … --round <k>`) and `Register: … late: <ids>` instead, only if all hold:
-  it is critical by the triage alone (`F` in a changed file, a weak test); no analyzer rated it critical; it breaks
-  no criterion; it is no regression of an earlier fix; no security, data-loss or `R-reachable` risk; it touches no line of the fix diff and no file or
-  `--key` of a finding fixed earlier. Otherwise, or in doubt, it blocks; one in a fixed finding's area counts as
+  critical by the triage alone (`F` in a changed file, a weak test); no analyzer rated it critical; no broken
+  criterion, regression of an earlier fix, security, data-loss or `R-reachable` risk; it touches neither the fix
+  diff's lines nor a fixed finding's file or `--key`. Else, or in doubt, it blocks; in a fixed finding's area it is
   that finding's next attempt (`models.md` tier), in every round. A red run always blocks. Two analyses disagree → the
   requirement's wording decides; it does not → ask the user (once per run). **The limit counts attempts per
   finding, not rounds:** halt and report when the same critical finding — or a regression caused by

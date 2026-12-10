@@ -2,6 +2,23 @@
 
 Why things changed, not just what. Rules in the skills stay free of history; it lives here.
 
+## v4.68.0 — 2026-12-10
+
+**dev** — Owner's decision of 10.12.2026: gate fix rounds cascaded — each Fix review found one more small finding (a loose assertion, a display detail) and started another round. From fix round 3 on such findings go to the quality register; real criticals keep blocking.
+
+**Now**
+- `gate.md` Step B: a new critical finding starts round k (fix dispatches run + 1). From k = 3 (full gate only) it goes to the register (`add … --round <k>`) and `Register: … late: <ids>` instead of a round, only if all hold: critical by the triage alone (`F` in a changed file, a weak test); no analyzer rated it critical; no broken criterion, regression of an earlier fix, security, data-loss or `R-reachable` risk; it touches neither the fix diff's lines nor a fixed finding's file or `--key`. Else, or in doubt, it blocks. A finding in a fixed finding's area is that finding's next attempt (stronger tier per `models.md`) in every round; a red run always blocks. Halt after 3 attempts and the backstop of 6 counted rounds stay.
+- `scripts/quality-register.py add --round K`: from round 3 a weak test in a file the phase changed is accepted (before: always refused as critical) and the entry stores `"round": K`; a round below 1 is refused.
+- Gate summary: `Register: <n new, m repeats — ids; late: ids | none>`.
+
+**Words**: hot path 7,299 (limit 7,300), total 39,876.
+
+Tests: `test_quality_register.py` (rounds 1 and 2 refused with the reason, 3 stored, 4 a repeat, 0 and negative refused, non-numeric rejected by argparse, other classes keep their round); `test_dev_docs.py` pins the wording. `test_quality_register`, `test_dev_docs`: 124 OK; full suite only the 8 failures main already has.
+
+**Evals** (private eval repo, suite `dev-fix-round-cascade`; `claude plugin eval`, 3 runs, opus, old = main, new = this branch): `late-note` (round 3, a loose assertion) 0/3 → 3/3: old started round 4; `late-critical` (round 3, a data-loss defect) 3/3 vs 3/3, still blocking; `same-area` (round 3, a new finding where an earlier fix landed) 3/3 vs 3/3, blocking as the next attempt. After the review fixes, and again after trimming to the word budget, the new wording 9/9 each time.
+
+**Reviews** (second model). First review: the rule only named "notes", not what may never be registered; the weak-test refusal in `add` had no way out from round 3. Fix review: a fresh `--key` could dodge the area test (now also file and fix-diff lines, and "in doubt it blocks"); "next attempt" contradicted "new findings use up no count" (now: an area finding counts in every round); test-only rounds never advanced k (k now counts fix dispatches); late findings were invisible in the summary (`late:`); `--round 0` was accepted (refused).
+
 ## v4.67.0 — 2026-12-10
 
 **dev** — Owner's decision of 10.12.2026: Codex built phases but could not run their tests (the sandbox denied the main checkout's `node_modules`, the toolchain outside the system dirs and the load brake's state), so a Claude finisher reran and fixed every build. Codex now runs the tests itself in its sandbox; the finisher only checks the evidence and fills gaps.
