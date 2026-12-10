@@ -2,6 +2,19 @@
 
 Why things changed, not just what. Rules in the skills stay free of history; it lives here.
 
+## v4.69.3 — 2026-12-10
+
+**dev** — `python3 -m unittest discover -s dev/tests -p "test_*.py"` had 8 failures on main with a python that has no pytest: `test_stack_index` and `test_merge_when_green` failed to load (`import pytest`), the `base-run.py` tests ran pytest with that python, and the modules written as plain `def test_…` functions (`test_machine`, `test_design_index`, `test_lead_register`, `test_morning_report`) never ran under unittest at all.
+
+**Now**
+- `dev/tests/pytest_support.py`: `pytest_python()` returns this python if it has pytest, else one from a throwaway `uv` venv (removed at exit); if neither works the test fails, never skips. A stand-in `pytest` lets unittest import the pytest-style modules.
+- `dev/tests/test_pytest_modules.py`: under unittest, each pytest-style module runs as one test through `<python with pytest> -m pytest <module>`, failing with pytest's output; under pytest it collects nothing, so nothing runs twice.
+- `test_base_run`, `test_merge_when_green`, `test_stack_index` use it; README describes both commands.
+
+**Review** (Codex): a `PYTEST_ADDOPTS` with `--collect-only` or `-k` let the bridge pass without running the tests (now dropped for the bridge's pytest); class-only and nested pytest modules were missed and a mixed module would run its TestCase classes twice (now found; pytest runs with `-p no:unittest` for top-level modules, whose TestCase classes unittest runs itself); two modules mapping to one test name now fail loudly; a failed venv setup was retried by every caller (now remembered); the stand-in hid a broken installed pytest (now only where none is installed). Not changed: on a cold uv cache the venv fetches pytest from the package index; a pytest class whose own base is named `TestCase` counts as unittest-style.
+
+Tests: `unittest discover`: 932 tests, 0 failures (1 skipped, the opt-in real-Codex smoke test; skips inside a bridged module show in its pytest output); `pytest dev/tests`: 1240 passed, 1 skipped (the same). A `pytest` already loaded as a stub (`test_source_dirs` probe) no longer breaks `pytest_support`.
+
 ## v4.69.2 — 2026-12-10
 
 **dev** — In OpenBot tasks `DEV_DESIGN_DIR` was empty: `$DEV_DESIGN_DIR/emil/…` became `/emil/…` and the design pass reported impeccable, emil and taste as skipped. The scripts (`design-detect.sh`, `design-build-detector.sh`, `check-setup.sh`) already treat an unset or empty variable as `~/.claude/dev-design` (`~/.claude/dev-stack` for `DEV_STACK_DIR`); the tests did not.
