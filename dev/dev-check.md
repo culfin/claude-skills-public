@@ -1,13 +1,11 @@
 # `/dev check` — Standalone Quality Gate
 
-Outside the phase lifecycle: the same gate steps (A–D, tier, evidence, commit, CI) as the phase gate,
-with `$CHECK_SCOPE` in place of the phase-changed files (`gate.md`).
+Outside the phase lifecycle: the same gate steps as the phase gate, with `$CHECK_SCOPE` in place of the phase-changed files (`gate.md`).
 
 ## Procedure
 
 **Precondition:** no active phase.
 - ROADMAP.md has a phase `[~]` or `[!]` claimed by the current branch: stop with "Phase N is still active (`[~]`/`[!]`). Use `/dev next` to complete its quality gate."
-- All phases `[x]` or `[—]`: proceed.
 - No ROADMAP.md: proceed, but write no Check summary file; Check-Commit is still created.
 
 **1. Snapshot scope** — before ANY skill runs:
@@ -15,7 +13,7 @@ with `$CHECK_SCOPE` in place of the phase-changed files (`gate.md`).
 ```bash
 git diff --name-only HEAD
 git diff --name-only --cached
-git ls-files --others --exclude-standard   # new, untracked files
+git ls-files --others --exclude-standard
 ```
 
 Deduplicated, they are `$CHECK_SCOPE`, fixed for the run.
@@ -30,18 +28,18 @@ commit changed against both parents (`comm -12 <(git diff --name-only HEAD^1 HEA
 
 | Step | What | Notes |
 |------|------|-------|
-| Tier | `gate-tier.py --base HEAD` | Small/large for `$CHECK_SCOPE` (uncommitted and untracked changes); full-codebase mode is always large |
+| Tier | `gate-tier.py --base HEAD` | Small/large for `$CHECK_SCOPE`; full-codebase mode is always large |
 | A | Diff review | `analyzers/diff-review.md`, scope `$CHECK_SCOPE` |
 | A | Spec checker | Only if the user names a spec; otherwise skipped with the note "no spec" |
 | A | Security review | Either tier, when the security trigger matrix matches `$CHECK_SCOPE` |
 | A | Tech-Stack, Performance, Accessibility, UX, Polish reviews, Codex | Per the Step A table in `gate.md`, evaluated against `$CHECK_SCOPE` |
-| B | Fix + Fix review | Bundled fix of all critical findings, Fix review on the fix diff |
+| B | Fix + Fix review | `gate.md` Step B |
 | C | Similar-bugs scan | Only if Step B fixed a defect |
 | D | Typecheck + lint + tests, Production Build, E2E Tests | `gate.md`, "Local or CI": full runs in CI, else locally in `heavy run` |
-| — | Check summary | Written to `docs/gates/check-<YYYY-MM-DD>-<branch slug>.md` (see below); skipped if no ROADMAP.md |
-| — | Evidence check | `check-evidence.py` needs a gate checklist; `/dev check` has none. Instead, every result line in the check summary carries its `@state` (from `check-evidence.py id`), and all must be current before the check commit (review results may keep the wave's state when a current Fix review covers the change since) |
+| — | Check summary | Step 3 below |
+| — | Evidence check | `check-evidence.py` needs a gate checklist; `/dev check` has none. Instead, every result line in the check summary carries its `@state` (`check-evidence.py id`), all current before the check commit (review results: `gate.md`, "Evidence rules") |
 | — | Check-Commit | `chore: dev check [gate-pass]` |
-| — | CI | If `.github/workflows/` exists — `ci-watch.sh` on the check commit as in `ci.md`, its SHA under `## CI` in the check file. It waits for the final status and reports it in the post-check summary; `red`/`timeout` → repair as in the gate (own SHA); `none` is reported, not green |
+| — | CI | With `.github/workflows/`: `ci-watch.sh` on the check commit per `ci.md`, its SHA under `## CI` in the check file; wait for its final status, report it in the post-check summary; `red`/`timeout` → repair as in the gate (own SHA); `none` is reported, not green |
 
 A step failure stops the run; no Check-Commit.
 
@@ -56,7 +54,7 @@ A step failure stops the run; no Check-Commit.
 - Skipped checks: <none | check — reason>
 ```
 
-In full-codebase mode `entire codebase` replaces `N files` (here and in step 4). A second check that day on that branch appends to the file. Permanent — never removed.
+In full-codebase mode `entire codebase` replaces `N files` (here and in step 4). A second check that day on that branch appends to the file.
 
 **4. Post-check summary** — after the check commit:
 

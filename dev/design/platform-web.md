@@ -10,11 +10,11 @@ loading, empty, and error states: `states.md`.
 - Use native elements for their purpose: `button` for actions, `a href` for
   navigation, `main`/`nav`/`header`/`footer`/`aside` as landmarks, `dialog`
   for dialogs. No clickable `div` or `span`.
-- Prefer native HTML over ARIA; add ARIA only where no native element exists.
+- Add ARIA only where no native element exists.
 - Every interactive element has an accessible name. Icon-only buttons get an
   `aria-label`; the decorative icon gets `aria-hidden="true"`.
 - When a control has visible text, its accessible name contains that text
-  (SC 2.5.3), so voice control works.
+  (SC 2.5.3).
 - One `h1` per page; heading levels in order, styled with classes.
 - Informative images describe content or function in `alt`; decorative: `alt=""`.
 - Dynamic updates are announced: `role="status"` or `aria-live="polite"` by
@@ -48,8 +48,8 @@ loading, empty, and error states: `states.md`.
 - Interactive targets at least 24×24 CSS px, or enough spacing that a 24 px
   circle around each does not overlap a neighbour (SC 2.5.8, AA). Below this is
   a finding.
-- On touch layouts 44×44 CSS px is recommended; below this is a hint, not a
-  failure. Enlarge the hit area with padding rather than the visual size.
+- On touch layouts 44×44 CSS px is recommended; below this is a hint.
+  Enlarge the hit area with padding rather than the visual size.
 
 ## Responsive layout
 

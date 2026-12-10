@@ -1,8 +1,8 @@
 # Design detector (web UI phases)
 
 **Question:** Does this change ship web UI with known anti-patterns — generic AI-generated tells
-(side-tab borders, purple gradients, bounce easing, dark glows, overused fonts) or plain design
-quality problems (line length, cramped padding, tiny text, skipped headings, low contrast)?
+(side-tab borders, purple gradients, bounce easing, overused fonts) or plain design quality problems
+(line length, cramped padding, tiny text, low contrast)?
 
 Scope: the changed web UI files (`*.tsx`, `*.jsx`, `*.svelte`, `*.vue`, `*.astro`, `*.html`,
 `*.css`, plus `*.scss`/`*.less` if present) and the stylesheets they import.
@@ -18,12 +18,12 @@ The sweep is one script run over the scope, not a grep:
 bash <dev-skill>/scripts/design-detect.sh <changed web UI files>
 ```
 
-- **Exit 0:** the scan completed. Every listed finding is a candidate (rule id, file, line or
-  selector, snippet). Advisory findings are candidates too, judged like the rest.
+- **Exit 0:** the scan completed. Every listed finding, advisory ones included, is a candidate
+  (rule id, file, line or selector, snippet).
 - **Exit 3:** the first line starts with `skipped:` (engine not built, no files, scan failed).
   Stop here and return `Result: skipped: <reason>` (never "no findings", `CONTRACT.md`).
-- A first line `note: engine built from <old>, checkout at <new>` means the engine is behind the
-  checkout. Use the findings, and quote the note in `Checked:` so the gate shows it.
+- A first line `note: engine built from <old>, checkout at <new>`: the engine is behind the
+  checkout. Use the findings and quote the note in `Checked:`.
 
 Do not run the detector against URLs, do not pass `--no-config` (the project's
 `.impeccable/config*.json` ignores and in-file `impeccable-disable` comments are deliberate), and
@@ -33,8 +33,8 @@ do not run any other impeccable command.
 
 Open the file at the reported place and decide:
 
-1. **Real and in scope?** The finding points at code this phase changed or now renders. A finding
-   in an untouched file the scan pulled in through an import goes under "Outside scope".
+1. **Real and in scope?** It points at code this phase changed or now renders; one in an untouched
+   file the scan pulled in through an import goes under "Outside scope".
 2. **Intentional?** The project's `DESIGN.md`, brand or design tokens may require exactly this
    (a brand font, a gradient in the logo). Then dismiss it with that reason and suggest an
    inline `impeccable-disable-line <rule>: <reason>` instead of a silent pass.

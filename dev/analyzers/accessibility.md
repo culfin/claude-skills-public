@@ -28,10 +28,8 @@ Scope: the UI files changed in the phase and the components they render.
 
 ## Platform checklists
 
-Read only the `## Checklist` section of the matching `design/platform-web.md`,
-`design/platform-apple.md` or `design/platform-android.md` — not the rest of the file. If the
-project targets several platforms, read only the checklists of the platforms the changed files
-belong to.
+Read only the `## Checklist` section of `design/platform-web.md`, `design/platform-apple.md` or
+`design/platform-android.md`, for each platform the changed files belong to.
 
 ## Platform notes
 

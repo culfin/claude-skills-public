@@ -1,8 +1,8 @@
 # Domain probes — hidden decisions per domain
 
-Read and picked per `befragung.md` step 3. Each probe names a decision teams tend to leave implicit; the chosen
-ones go into the tree as questions or looked-up facts — not a checklist to run through. Project probes:
-`.dev/probes.md`, same format.
+Picked per `befragung.md` step 3. Each probe names a decision teams tend to leave implicit; the chosen
+ones go into the tree as questions or looked-up facts — not a checklist. Project probes: `.dev/probes.md`,
+same format.
 
 ## Multi-tenant, organizations, accounts
 - Can one person own or join several organizations, and does a second one inherit or reset anything (a trial,

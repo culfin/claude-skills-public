@@ -48,14 +48,14 @@ Load only the `design/INDEX.md` rows that match the scope, never the whole index
 | any view | "design pass" (impeccable, Emil, taste; on `landing` note "4a landing"; app or dashboard: `app-craft.md`) | design subagent |
 | `ux-ui-design` available | none — the forms, states and copy rows are then not loaded | ux subagent |
 
-Dispatch per `gate.md`, "Analyzer dispatch" (`analyzers/CONTRACT.md` by path, unread), **mode `full` limited to `$UI_SCOPE`** (no diff, not the
+Dispatch per `gate.md`, "Analyzer dispatch", **mode `full` limited to `$UI_SCOPE`** (no diff, not the
 whole codebase), requirement "the view serves its primary task for its primary user",
 `$TECH_STACKS` and the kind; model explicitly per `models.md` (standard tier):
 
 - **accessibility** — `analyzers/accessibility.md`, plus the platform file named above.
 - **design-detector** — `analyzers/design-detector.md` (web only; native: `skipped: not web`).
 - **motion** — `analyzers/motion.md`; no sweep hit → `skipped: no animation in scope`.
-- **density** — `design/density-critique.md` applied to each screenshot, plus the rows above.
+- **density** — `design/density-critique.md` plus the rows above.
 - **design, ux** — the full design check (`design/INDEX.md`; ux: `ux-ui-design` Review mode) on the screenshots and `$UI_SCOPE`; ux severity 4/3/1–2 → critical/major/minor.
 
 Wait for all (15 minutes, retry once, as in the gate). Missing source under `$DEV_DESIGN_DIR`,

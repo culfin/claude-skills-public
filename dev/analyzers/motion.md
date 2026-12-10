@@ -1,10 +1,9 @@
 # Motion review (phases that change animation)
 
-**Question:** Does every animation this change adds or alters earn its place — right frequency,
-easing, duration and origin, interruptible, cheap to render, and respectful of reduced motion?
+**Question:** Does every animation this change adds or alters earn its place?
 
 Scope: the changed files that contain a sweep hit, plus the components that trigger those
-animations (to judge how often a user sees them).
+animations (for how often a user sees them).
 
 ## Standard
 
@@ -37,7 +36,7 @@ For each hit, against the standard:
 1. **Should it animate at all?** How often does a user see it (frequency table)? Is it triggered by
    the keyboard? A command palette or list navigation that animates is a finding. On a `landing`
    page kind (`CONTRACT.md`, input 4) the entrance, moments and scroll motion the page's taste rules
-   call for are not a finding here (`tech-stack-triggers.md`, "Motion — which source wins"); 2–6 still apply.
+   call for are not a finding here; 2–6 still apply.
    In app UI, decorative motion is a finding.
 2. **Easing and duration.** Enter/exit, on-screen movement, hover and constant motion each have a
    prescribed curve; `ease-in` on UI and durations outside the standard's ranges are findings.

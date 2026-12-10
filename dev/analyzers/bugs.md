@@ -6,8 +6,8 @@ can really occur?
 ## Lenses
 
 1. **Assumptions.** What must be true for this line to work — non-empty, already loaded, unique,
-   sorted, logged in, same timezone, a success return? Find where the code relies on it and where
-   the caller does not guarantee it. Especially: return values that can be an error object, `null`,
+   sorted, logged in, same timezone, a success return? Find where the caller does not guarantee
+   it. Especially: return values that can be an error object, `null`,
    `false` or an empty collection and are used as if they were the happy-path type.
 2. **Boundaries.** Zero, one, many; first and last element; empty string vs missing vs `null`;
    off-by-one in ranges and pagination; limits of integer, date and string sizes; inclusive vs
@@ -18,17 +18,14 @@ can really occur?
 4. **Data lifecycle.** Created → changed → deleted: is anything read after it was removed, written
    twice, left behind on failure, or cached past its change? Partial writes when step 2 of 3 fails.
 5. **Error paths.** What happens when a call fails, times out or returns something unexpected? Is
-   the error swallowed (`catch {}`, `|| true`, `2>/dev/null`) so that the caller carries on with a
-   wrong value? Does a failure in cleanup mask the original error?
+   the error swallowed (sweep) so that the caller carries on with a wrong value? Does a failure in cleanup mask the original error?
 6. **Time and concurrency.** Two requests at once, a job that overlaps its next run, a check-then-act
-   gap, clocks and timezones, "now" read twice in one operation, timeouts that are shorter than the
-   work.
+   gap, clocks and timezones, "now" read twice in one operation, timeouts shorter than the work.
 7. **Encoding and escaping at boundaries.** Wherever data crosses into another language or
    protocol — URL, query string, shell command, SQL, JSON, HTML, regex, CSV, file name — check that
-   *every* special character is handled, by the library meant for it. Hand-rolled escaping (a `sed`
-   or `replace` for two or three characters) is a finding: list a realistic input it breaks, and
-   check what the receiver does with the broken value — a parse error that is swallowed turns into
-   a silent wrong result.
+   *every* special character is handled, by the library meant for it. Hand-rolled escaping (sweep) is a
+   finding: list a realistic input it breaks, and check what the receiver does with the broken
+   value — a swallowed parse error turns into a silent wrong result.
 8. **Environment divergence.** What differs between where it was tested and where it runs: user and
    file permissions, locale and number formats, OS tools (GNU vs BSD), missing binaries, container
    vs host paths, feature flags, different shells.
@@ -51,7 +48,7 @@ Probe for these (adapt the syntax to the languages in scope) and judge every hit
 
 ## Language notes
 
-- **Shell:** `set -e` / `pipefail` with `grep -q`, `grep -m1` or `head` in a pipe (SIGPIPE turns a
+- **Shell:** `set -e`/`pipefail` with an early-exit reader in a pipe (sweep; SIGPIPE turns a
   success into a failure); unquoted variables; `local x=$(cmd)` hiding the exit code; `read` without
   a trailing newline; GNU-only flags on macOS.
 - **PHP / WordPress:** functions that return `WP_Error` or `false` instead of throwing (`?:` and

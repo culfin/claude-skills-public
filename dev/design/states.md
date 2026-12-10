@@ -1,7 +1,7 @@
 # States: loading, empty, error
 
-Design every state of a data view before calling a screen done. This file is the single home for empty states. Error wording follows `ux-writing.md#error-messages`; field-level validation lives
-in `forms.md`.
+Design every state of a data view before calling a screen done. Error wording follows
+`ux-writing.md#error-messages`; field-level validation lives in `forms.md`.
 
 ## The state set
 
@@ -24,15 +24,14 @@ A screen that only has "success" plus a spinner is unfinished.
 ## Loading
 
 - Acknowledge every action at once: pressed state, busy label, or an
-  optimistic update. Nothing may look frozen.
+  optimistic update.
 - Under about one second, delay the spinner so quick responses do not
   flicker.
 - For layout-heavy content, prefer a skeleton that matches the final layout so
   nothing jumps when data arrives. Reserve space for images and async blocks.
 - Use a determinate progress bar when the duration or size is known (uploads,
   imports); an indeterminate indicator only when it is not.
-- On refresh keep the old content visible and mark it as updating; do not wipe
-  the screen back to a skeleton.
+- On refresh keep the old content visible and mark it as updating.
 - Never block the whole app with a modal spinner for one region's work;
   scope the indicator to that region.
 - Announce completion of long operations to assistive technology (on the web a
@@ -40,8 +39,8 @@ A screen that only has "success" plus a spinner is unfinished.
 
 ## Empty
 
-- First use: say what will appear here and offer the one action that fills it. A small preview or illustration is optional,
-  never required.
+- First use: say what will appear here and offer the one action that fills
+  it; a preview or illustration is optional.
 - No results: name the filter or query that caused it and offer a way out.
 - Cleared ("all done"): confirm the good news briefly; no call to action is
   needed.
