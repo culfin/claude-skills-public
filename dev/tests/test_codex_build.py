@@ -271,6 +271,32 @@ for act in actions:
                    "ws": rp("@s", "lib"), "cache": os.path.lexists(os.path.join(nm, ".vite"))},
                   open(os.environ["STUB_DEPS"], "w"))
         write("feature.py", "x = 1\n")
+    if act in ("heavy", "which"):
+        # The shells' environment as codex-build.sh sets it (shell_environment_policy.set).
+        envset = next(a.split("=", 1)[1] for a in args if a.startswith("shell_environment_policy.set="))
+        shell = tomllib.loads("p = " + envset)["p"]
+    if act == "heavy":
+        # A heavy run as the prompt asks for it; the command copies the shared state while it runs.
+        mp, proj = re.search(r"python3 '([^']+/machine\.py)' heavy run '([^']+)'", prompt).groups()
+        env = dict(os.environ, **{k: v for k, v in shell.items() if k.startswith("DEV_MACHINE_")})
+        if os.environ.get("STUB_OTHER"):      # another session takes a slot after Codex has started
+            st = json.load(open(os.environ["STUB_SHARED"]))
+            st["heavy"]["other"] = {"holder": "x", "at": time.time(), "pids": [int(os.environ["STUB_OTHER"])]}
+            json.dump(st, open(os.environ["STUB_SHARED"], "w"))
+        r = subprocess.run([sys.executable, mp, "heavy", "run", proj, "--holder", "codex-build", "--wait-min",
+                            os.environ.get("STUB_HEAVY_WAIT", "1"), "--", sys.executable, "-c",
+                            "import shutil, sys; shutil.copy(sys.argv[1], sys.argv[2])",
+                            os.environ["STUB_SHARED"], os.environ["STUB_HEAVY"]],
+                           env=env, capture_output=True, text=True, timeout=120)
+        json.dump({"rc": r.returncode, "err": r.stderr, "env": {k: v for k, v in shell.items()
+                   if k.startswith("DEV_MACHINE_")}}, open(os.environ["STUB_HEAVY"] + ".json", "w"))
+        write("feature.py", "x = 1\n")
+    if act == "which":
+        first = shell["PATH"].split(":")[0]
+        node = os.path.join(first, "node")
+        json.dump({"first": first, "node": os.path.realpath(node) if os.path.lexists(node) else None,
+                   "path": shell["PATH"]}, open(os.environ["STUB_WHICH"], "w"))
+        write("feature.py", "x = 1\n")
     if act == "sleep":
         time.sleep(float(os.environ.get("STUB_SLEEP", "30")))
     if act == "quota":
@@ -481,24 +507,78 @@ class CodexBuildTests(unittest.TestCase):
                             "--path", f"{self.home / '.local' / 'bin'}:{self.home}",
                             "--block", str(self.home / ".ssh")], capture_output=True, text=True, check=True)
         self.assertEqual(p.stdout.splitlines(), [f"read {prefix}", f"bin {prefix / 'bin'}",
-                                                 f"skip pnpm {os.path.realpath(self.home)}"])
+                                                 f"file pnpm {loose}"])            # the file, never $HOME
 
     def test_toolchain_never_grants_a_folder_directly_in_home_or_a_collector(self):
-        # review: a real node in ~/.local/bin made ~/.local (other apps' keys and databases) readable
-        tools = []
-        for d, tool in ((".local/bin", "node"), ("Tools/bin", "pnpm"), (".local/share/fnm", "deno")):
-            (self.home / d).mkdir(parents=True)
+        # review: a real node in ~/.local/bin made ~/.local (other apps' keys and databases) readable; then the
+        # whole ~/.local/bin (every other tool and script in it) or a manager's ~/.local/share/<name>
+        tools, files = [], []
+        for d, tool in ((".local/bin", "node"), ("Tools/bin", "pnpm"), (".local/share/fnm", "deno"),
+                        ("Library/pnpm", "corepack")):
+            (self.home / d).mkdir(parents=True, exist_ok=True)
             f = self.home / d / tool
-            f.write_text("#!/bin/sh\n"); f.chmod(0o755); tools.append(str(f.parent))
+            f.write_text("#!/bin/sh\n"); f.chmod(0o755); tools.append(str(f.parent)); files.append((tool, f))
+        (self.home / ".local/bin/other-secret-tool").write_text("TOKEN=x\n")
         p = subprocess.run(["python3", str(UTIL), "toolchain", "--home", str(self.home), "--path", ":".join(tools)],
                            capture_output=True, text=True, check=True)
-        reads = [l.split(" ", 1)[1] for l in p.stdout.splitlines() if l.startswith("read ")]
-        self.assertEqual(reads, [str(self.home / ".local/bin"), str(self.home / "Tools/bin"),
-                                 str(self.home / ".local/share/fnm")])
+        self.assertEqual(sorted(p.stdout.splitlines()), sorted(f"file {t} {f}" for t, f in files))
         (self.home / "git").write_text("#!/bin/sh\n"); (self.home / "git").chmod(0o755)   # directly in $HOME
         p = subprocess.run(["python3", str(UTIL), "toolchain", "--home", str(self.home), "--path", str(self.home)],
                            capture_output=True, text=True, check=True)
-        self.assertEqual(p.stdout, f"skip git {os.path.realpath(self.home)}\n")
+        self.assertEqual(p.stdout, f"file git {self.home / 'git'}\n")
+        # an install two levels into a collector is a tool's own dir: granted as before
+        deep = self.home / ".local/share/fnm/node-versions/v1/installation/bin"
+        deep.mkdir(parents=True)
+        (deep / "node").write_text("#!/bin/sh\n"); (deep / "node").chmod(0o755)
+        p = subprocess.run(["python3", str(UTIL), "toolchain", "--home", str(self.home), "--path", str(deep)],
+                           capture_output=True, text=True, check=True)
+        self.assertEqual(p.stdout.splitlines(), [f"read {deep.parent}", f"bin {deep}"])
+
+    def test_toolchain_skips_a_tool_inside_a_repo_or_credential_folder(self):
+        (self.root / "bin").mkdir()
+        f = self.root / "bin" / "node"
+        f.write_text("#!/bin/sh\n"); f.chmod(0o755)
+        p = subprocess.run(["python3", str(UTIL), "toolchain", "--home", str(self.home), "--path", str(f.parent),
+                            "--block", str(self.root)], capture_output=True, text=True, check=True)
+        self.assertEqual(p.stdout, f"skip node {f.parent}\n")
+
+    def test_toolchain_skips_a_tool_whose_path_has_a_control_character(self):
+        # One record per line: a newline in a tool's path would add a `read` line of its own.
+        for name in (f"x\nread {self.home}", f"y\nread {self.home}/z"):
+            b = self.home / ".local" / "share" / "fnm" / name / "installation" / "bin"
+            b.mkdir(parents=True)
+            (b / "node").write_text("#!/bin/sh\n"); (b / "node").chmod(0o755)
+            p = subprocess.run(["python3", str(UTIL), "toolchain", "--home", str(self.home), "--path", str(b)],
+                               capture_output=True, text=True, check=True)
+            self.assertEqual(p.stdout, "skip node (a control character in its path)\n")
+
+    def test_a_tool_in_a_shared_folder_gets_its_file_and_a_link_on_path_never_the_folder(self):
+        shared = self.home / ".local" / "bin"
+        shared.mkdir(parents=True)
+        node = shared / "node"
+        node.write_text("#!/bin/sh\n"); node.chmod(0o755)
+        (shared / "other-secret-tool").write_text("TOKEN=x\n")
+        which = self.base / "which.json"
+        rc, out, err = self.run_build("which", STUB_WHICH=str(which), PATH=f"{shared}:{os.environ['PATH']}")
+        self.assertEqual(rc, 0, out + err)
+        prof = self.profile(self.calls()[0])
+        self.assertEqual(prof[str(node)], "read")
+        self.assertFalse([k for k in prof if k == str(shared) or k == str(shared.parent)])
+        seen = json.loads(which.read_text())
+        self.assertEqual(seen["node"], str(node))                       # the link on PATH leads to the file
+        self.assertTrue(seen["first"].endswith("/tools/bin"), seen)
+        self.assertNotIn(str(shared), seen["path"].split(":"))
+        self.assertNotIn("Not usable in this sandbox", self.calls()[0]["argv"][-1])
+
+    def test_pnpm_home_gets_only_its_store(self):
+        ph = self.home / "Library" / "pnpm"
+        for d in ("store/v10", "global/5", ".tools", "bin"):
+            (ph / d).mkdir(parents=True)
+        rc, out, err = self.run_build("edit", PNPM_HOME=str(ph))
+        self.assertEqual(rc, 0, out + err)
+        prof = self.profile(self.calls()[0])
+        self.assertEqual(prof[str(ph / "store")], "read")
+        self.assertNotIn(str(ph), prof)
 
     def test_the_shared_machine_dir_gets_no_grant_only_a_private_copy(self):
         # Security review: write access to the shared brake dir let Codex plant a symlink that host-side
@@ -521,6 +601,44 @@ class CodexBuildTests(unittest.TestCase):
         self.assertNotIn(str(SCRIPT.parent.parent), prof)              # the skill dir: a copy of machine.py
         self.assertEqual(json.loads((mh / "config.json").read_text()), {"heavy_max": 1})   # untouched
         self.assertFalse(os.path.exists(priv[0]))                      # removed with the run
+
+    def shared_brake(self, config, heavy=None):
+        mh = self.base / "shared-mh"
+        mh.mkdir()
+        (mh / "config.json").write_text(json.dumps(config))
+        (mh / "state.json").write_text(json.dumps({"ports": {}, "heavy": heavy or {}}))
+        return mh
+
+    def test_codex_heavy_run_holds_a_slot_in_the_shared_state_and_frees_it(self):
+        # Before, a Codex heavy run counted only in its private copy: heavy_max did not hold across sessions.
+        mh = self.shared_brake({"heavy_max": 2, "heavy_load": 1000})
+        snap = self.base / "during.json"
+        rc, out, err = self.run_build("heavy", DEV_MACHINE_HOME=str(mh), STUB_SHARED=str(mh / "state.json"),
+                                      STUB_HEAVY=str(snap))
+        self.assertEqual(rc, 0, out + err)
+        res = json.loads((self.base / "during.json.json").read_text())
+        self.assertEqual(res["rc"], 0, res)
+        during = json.loads(snap.read_text())["heavy"]
+        self.assertEqual(list(during), ["repo"])                       # the repo's name, as /dev's own runs use
+        self.assertRegex(during["repo"]["holder"], r"^codex-build-.+-\d+$")   # one per run: two builds compete
+        self.assertEqual(json.loads((mh / "state.json").read_text())["heavy"], {})   # freed with the run
+        prof = self.profile(self.calls()[0])
+        brk = res["env"]["DEV_MACHINE_BROKER"]
+        self.assertEqual(prof[brk], "read")                            # Codex reads the answers, never writes
+        self.assertEqual(prof[res["env"]["DEV_MACHINE_HOME"]], "write")
+        self.assertFalse(os.path.exists(brk))
+
+    def test_codex_heavy_run_waits_for_the_machine_limit_of_all_sessions(self):
+        mh = self.shared_brake({"heavy_max": 1, "heavy_load": 1000})
+        snap = self.base / "during.json"
+        rc, out, err = self.run_build("heavy", DEV_MACHINE_HOME=str(mh), STUB_SHARED=str(mh / "state.json"),
+                                      STUB_HEAVY=str(snap), STUB_HEAVY_WAIT="0", STUB_OTHER=str(os.getpid()))
+        self.assertEqual(rc, 0, out + err)                             # the build goes on; Codex names it
+        res = json.loads((self.base / "during.json.json").read_text())
+        self.assertEqual(res["rc"], 5, res)
+        self.assertIn("the machine runs 1 of 1", res["err"])
+        self.assertFalse(snap.exists())                                # the command never ran
+        self.assertEqual(list(json.loads((mh / "state.json").read_text())["heavy"]), ["other"])
 
     def link_deps(self, wt, made):
         return subprocess.run(["python3", str(UTIL), "link-deps", "--top", str(wt), "--gitdir",
@@ -582,6 +700,158 @@ class CodexBuildTests(unittest.TestCase):
         finally:
             (main / "data" / "x").chmod(0o755)
         self.assertFalse(os.path.lexists(elsewhere / "node_modules"))
+
+    def pnpm_workspace(self):
+        """main: packages/lib (tracked) reached through node_modules/.pnpm, with an .env and build output."""
+        main = self.root
+        (main / "packages" / "lib").mkdir(parents=True)
+        (main / "packages" / "lib" / "index.js").write_text("export const v = 1\n")
+        git(main, "add", "-A"); git(main, "commit", "-qm", "workspace")
+        self.head = git(main, "rev-parse", "HEAD").strip()
+        (main / "packages" / "lib" / ".env").write_text("SECRET=never-printed-42\n")
+        (main / "packages" / "lib" / "build").mkdir()
+        (main / "packages" / "lib" / "build" / "out.js").write_text("x\n")
+        (main / "packages" / "lib" / "node_modules" / "dep").mkdir(parents=True)
+        hoisted = main / "node_modules" / ".pnpm" / "node_modules" / "@s"
+        hoisted.mkdir(parents=True)
+        (hoisted / "lib").symlink_to("../../../../packages/lib")
+        (main / "node_modules" / ".pnpm" / "node_modules" / "root").symlink_to("../../..")   # the root package
+        ext = main / "node_modules" / ".pnpm" / "ext@1.0.0" / "node_modules"
+        (ext / "ext").mkdir(parents=True)
+        (ext / "lib2").symlink_to("../../../../packages/lib")
+        (main / "untracked-pkg").mkdir()
+        (main / "node_modules" / ".pnpm" / "node_modules" / "u").symlink_to("../../../untracked-pkg")
+        return main
+
+    def test_link_deps_grants_pnpm_workspace_targets_only_their_tracked_files(self):
+        main = self.pnpm_workspace()
+        wt = self.linked_worktree()
+        r = subprocess.run(["python3", str(UTIL), "link-deps", "--top", str(wt), "--gitdir",
+                            git(wt, "rev-parse", "--absolute-git-dir").strip(), "--main", str(main),
+                            "--made", str(self.base / "made")], capture_output=True, text=True, check=True)
+        lines = r.stdout.split("\0")                                     # NUL-terminated records
+        self.assertEqual(lines.pop(), "")
+        lib = main / "packages" / "lib"
+        self.assertIn(f"read {lib}", lines)
+        self.assertIn(f"deny {lib / '.env'}", lines)
+        self.assertIn(f"deny {lib / 'build'}", lines)
+        self.assertNotIn(f"deny {lib / 'node_modules'}", lines)         # its packages stay readable
+        self.assertNotIn(f"read {main}", lines)                         # the root package: never the checkout
+        self.assertFalse([l for l in lines if "untracked-pkg" in l])   # not tracked: no grant
+        self.assertIn("skip 'untracked-pkg'", r.stderr)
+        self.assertEqual(len([l for l in lines if l == f"read {lib}"]), 1)
+
+    def link_deps_records(self, main, wt):
+        r = subprocess.run(["python3", str(UTIL), "link-deps", "--top", str(wt), "--gitdir",
+                            git(wt, "rev-parse", "--absolute-git-dir").strip(), "--main", str(main),
+                            "--made", str(self.base / "made")], capture_output=True, text=True, check=True)
+        return [x for x in r.stdout.split("\0") if x], r.stderr
+
+    def test_a_package_in_a_submodule_or_nested_repo_gets_no_grant(self):
+        # git lists nothing untracked inside a submodule or a nested repo: such a package was readable whole.
+        main = self.pnpm_workspace()
+        sub = main / "packages" / "sub"
+        sub.mkdir()
+        git(sub, "init", "-q"); (sub / "index.js").write_text("x\n")
+        git(sub, "add", "-A"); git(sub, "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", "s")
+        git(main, "update-index", "--add", "--cacheinfo", f"160000,{git(sub, 'rev-parse', 'HEAD').strip()},packages/sub")
+        git(main, "commit", "-qm", "submodule")
+        (sub / ".env").write_text("SECRET=never-printed-42\n")
+        nested = main / "packages" / "lib" / "nested"
+        (nested / "inner").mkdir(parents=True)
+        git(nested, "init", "-q"); (nested / "inner" / ".env").write_text("SECRET=never-printed-42\n")
+        pnpm = main / "node_modules" / ".pnpm" / "node_modules"
+        (pnpm / "sub").symlink_to("../../../packages/sub")
+        (pnpm / "inner").symlink_to("../../../packages/lib/nested/inner")
+        self.head = git(main, "rev-parse", "HEAD").strip()
+        wt = self.linked_worktree()
+        recs, err = self.link_deps_records(main, wt)
+        self.assertFalse([r for r in recs if r.startswith("read ") and ("packages/sub" in r or "nested" in r)], recs)
+        self.assertIn(f"deny {main / 'packages' / 'lib' / 'nested'}", recs)
+        self.assertIn(f"read {main / 'packages' / 'lib'}", recs)
+
+    def test_a_nested_repos_git_dir_in_a_tracked_folder_is_denied(self):
+        # git never lists a `.git` entry: a repo made over tracked files kept its .git (remote URL, history) readable.
+        main = self.pnpm_workspace()
+        vendor = main / "packages" / "lib" / "vendor"
+        vendor.mkdir()
+        (vendor / "a.js").write_text("x\n")
+        git(main, "add", "-A", "packages/lib/vendor"); git(main, "commit", "-qm", "vendor")
+        git(vendor, "init", "-q")
+        git(vendor, "config", "remote.origin.url", "https://never-printed-42@example.invalid/x.git")
+        self.head = git(main, "rev-parse", "HEAD").strip()
+        wt = self.linked_worktree()
+        recs, _ = self.link_deps_records(main, wt)
+        lib = main / "packages" / "lib"
+        self.assertIn(f"read {lib}", recs)
+        self.assertIn(f"deny {vendor / '.git'}", recs)
+
+    def test_a_package_keeps_skip_worktree_files_and_huge_deny_lists_closed(self):
+        main = self.pnpm_workspace()
+        lib = main / "packages" / "lib"
+        (lib / "config.js").write_text("export default {}\n")
+        git(main, "add", "-A", "packages/lib/config.js"); git(main, "commit", "-qm", "config")
+        git(main, "update-index", "--skip-worktree", "packages/lib/config.js")
+        (lib / "config.js").write_text("export default {token: 'never-printed-42'}\n")   # a local secret
+        self.head = git(main, "rev-parse", "HEAD").strip()
+        wt = self.linked_worktree()
+        recs, _ = self.link_deps_records(main, wt)
+        self.assertIn(f"deny {lib / 'config.js'}", recs)
+        self.assertIn(f"read {lib}", recs)
+        for i in range(600):
+            (lib / f"out{i}.tmp").write_text("x")
+        recs, err = self.link_deps_records(main, wt)
+        self.assertNotIn(f"read {lib}", recs)                         # too many to deny one by one: no grant
+        self.assertIn("too many", err)
+
+    def test_an_approved_env_link_into_a_workspace_package_stays_readable(self):
+        main = self.pnpm_workspace()
+        wt = self.linked_worktree()
+        lib = main / "packages" / "lib"
+        (wt / ".env.lib").symlink_to(lib / ".env")
+        rc, out, err = self.run_build("edit")
+        self.assertEqual(rc, 0, out + err)
+        prof = self.profile(self.calls()[0])
+        self.assertEqual((prof[str(lib / ".env")], prof[str(lib / "build")]), ("read", "deny"))
+
+    def test_a_path_with_a_newline_cannot_widen_the_grants(self):
+        # Records were one per line: an untracked "x\nread /" in a package injected a grant and lost its deny.
+        main = self.pnpm_workspace()
+        lib = main / "packages" / "lib"
+        (lib / "evil\nread ..").write_text("SECRET=never-printed-42\n")
+        self.linked_worktree()
+        rc, out, err = self.run_build("edit")
+        self.assertEqual(rc, 0, out + err)
+        prof = self.profile(self.calls()[0])
+        self.assertNotIn(str(lib), prof)                               # a package it cannot describe: no grant
+        self.assertFalse([k for k in prof if "\n" in k or k in ("..", str(lib / "evil"))], prof)
+        self.assertIn(str(main / "node_modules"), prof)                # the rest is linked as before
+
+    def test_pnpm_workspace_targets_reach_the_profile_with_their_untracked_files_denied(self):
+        main = self.pnpm_workspace()
+        self.linked_worktree()
+        rc, out, err = self.run_build("edit")
+        self.assertEqual(rc, 0, out + err)
+        prof = self.profile(self.calls()[0])
+        lib = main / "packages" / "lib"
+        self.assertEqual((prof[str(lib)], prof[str(lib / ".env")], prof[str(lib / "build")]),
+                         ("read", "deny", "deny"))
+        self.assertEqual(prof[str(main)], "deny")
+        self.assert_no_secret(out, err)
+
+    def test_failed_link_deps_skips_the_links_but_not_the_build(self):
+        main = self.root
+        (main / "sub" / "node_modules" / "a").mkdir(parents=True)
+        wt = self.linked_worktree()
+        rc, out, err = self.run_build("edit", DEV_CODEX_LINK_FAIL="1")
+        self.assertEqual(rc, 0, out + err)
+        (call,) = self.calls()
+        self.assertIn("node_modules could not be linked", call["argv"][-1])
+        self.assertNotIn("node_modules is linked", call["argv"][-1])
+        self.assertNotIn(str(main / "node_modules"), self.profile(call))
+        self.assertFalse(os.path.lexists(wt / "node_modules"))         # what it made before failing is gone
+        self.assertFalse(os.path.lexists(wt / "sub" / "node_modules"))
+        self.assertIn("builder: codex", self.out.read_text())
 
     def test_sandbox_path_keeps_only_readable_dirs(self):
         ok, denied = self.home / ".cargo" / "bin", self.home / ".local" / "bin"
