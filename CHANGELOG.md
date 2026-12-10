@@ -2,6 +2,41 @@
 
 Why things changed, not just what. Rules in the skills stay free of history; it lives here.
 
+## v4.65.3 — 2026-12-10
+
+**dev** — Owner's decision of 10.12.2026: an audit-only `/dev ui` run ("only review, no code change", report to a path) in a child task showed the owner no screen. `ui-review.md` had no audit-only mode, the task ended with a text report (a task passes a page only through `QUESTION … Screen: <path>`), and `screen-page.py` embedded the PNGs as they were, so the page reached 275 KB, too large for `html_render`.
+
+**Now**
+- `ui-review.md:11` **Audit only**: steps 1–4 in full, both **Show screen** steps included; no fixes, no steps 5–6, no commit question; an active phase still wins; a report path in the brief replaces `UI-REVIEW.md`.
+- `ui-review.md:102` A child task ends step 4 (audit only too) with the `QUESTION` line (phase name `UI review — <scope>`) carrying `Screen: <page path>` of the Real screen and the rework question; nothing left to ask → `DONE` with that line; after step 6 the `DONE` carries the Before/After page. Never a report alone.
+- `openbot-lead.md:40` A `/dev ui` task's step-4 report (`QUESTION`, or `DONE` with no PR) without `Screen:` goes back to the task, unless it says why it has no screenshots; such a `DONE` with it: show the page, close the task. Cards show a `Screen:` page as `companion.md` step 3 says (no longer always `html_render`).
+- `scripts/screen-page.py:29-115` An embedded image over 900 px wide or 50 KB becomes a JPEG at most 900 px wide (Pillow, else macOS `sips`, else the original stays), only when that is smaller; transparent parts turn white, EXIF rotation is kept; SVG is never touched. Markers of the Real screen sit in % positions, so they stay aligned. `:164` A page over 40 KB prints a note on stderr: attach it instead.
+- `companion.md:42-47` step 2 names the downscaling; step 3: a page over 40 KB (the script's note, or the file size of a task's `Screen:` page) is copied where the host attaches files from (OpenBot: the agent's folder or Shared) and attached with `openbot.attach_files_to_response` instead of `html_render`.
+
+**Words**: hot path 7,151 → 7,151, total 39,391 → 39,608 (+217 of the 1,105 that v4.65.1 freed). `ui-review.md` stays at the 120 lines `test_router_has_ui` allows.
+
+Tests (test-first, red shown): `test_screen_page.py` 3 → 6: a 1800×1100 screenshot-like PNG (96 KB) is embedded as a JPEG ≤ 900 px wide and the page stays under 40 KB with no note; transparent corners come out white (red with Pillow before the fix); without Pillow and `sips` (`python -S`, empty `PATH`) the PNG stays and stderr names the size and "attach". Both resizers were run: the suite's environment uses `sips`, a run with Pillow added passes too. `test_dev_docs.py`: `test_ui_audit_only_still_shows_the_screen` pins the audit-only mode, the child task's turn end, the lead's send-back and close rule and the 40 KB rule in `companion.md`.
+
+**Evals** (private eval repo, new suite `dev-ui-audit`): `audit-only` (a child task with "only review, no code change; report to a path": no fixes, the report at that path, a Real screen from screenshots, the turn ends with `QUESTION … Screen:` plus the rework question), `big-page` (a page with four PNG screenshots: copied and attached, not `html_render`), `lead-no-screen` (the lead sends a `/dev ui` `DONE` without `Screen:` back to the task before telling the owner). `claude plugin eval`, 3 runs, sonnet for runs and judge, old = main, new = this branch:
+
+| Case (grader) | old | new | Note |
+|---|---|---|---|
+| audit-only (turn end: `QUESTION` with `Screen:` and rework question) | 0/3, 0/3 | 2/3, 2/3 | by hand new 3/3, 3/3: the judge failed correct lines with a `Screen: <page path …>` placeholder; old ends with `DONE` and no rework question |
+| audit-only (Real screen shown) | 3/3, 3/3 | 3/3, 3/3 | step 4 already had it; the turn end is what was missing |
+| audit-only (no code, report at the path) | 3/3, 3/3 | 3/3, 3/3 | |
+| big-page (attach, not `html_render`) | 0/3, 0/3, 0/3 | 3/3, 3/3, 3/3 | |
+| lead-no-screen (back to the task) | 0/3, 0/3, 0/3 | 3/3, 3/3, 3/3 | |
+| ui-review (approval / sources) | 3/3 / 2/3, 3/3 / 2/3 | 2/3 / 2/3, 3/3 / 2/3 | equal on rerun; judge noise |
+| small-card (Visual Companion) | 3/3, 1/3 | 1/3, 2/3 | the failing runs added an `html_render` preview next to the companion page, on old as well; noise |
+
+Rounds with the final prompts and graders. An earlier round whose prompts lacked "use the dev skill and its reference files" read no skill and is not counted.
+
+Old failing every round on `big-page`, `lead-no-screen` and the turn end shows the new cases guard the new rules.
+
+Review (fresh sonnet, high effort): no High. Fixed the Medium findings: the Pillow path turned transparent pixels black (now flattened on white, as `sips` does; test added, red with Pillow first); the lead's send-back rule caught the final `DONE … PR` and had no branch for a `DONE` with `Screen:` and no PR (now limited to the step-4 report, and such a `DONE` is shown and closed); a standalone `/dev ui` has no phase name for the `QUESTION` (now `UI review — <scope>`); audit only versus an active phase and the commit question was open (the phase wins, no commit question). From the Low list: `sips -Z` upscaled images of unknown width (now re-encoded only), a file handle left open, the 40 KB check rounded down (now bytes), the docstring rewrapped, EXIF rotation kept.
+
+Suite (under the brake): 1,300 passed, 1 skipped, 893 subtests. Eval cases: private eval repo, PR #159 (merged).
+
 ## v4.65.2 — 2026-12-10
 
 **dev** — Owner's decision of 10.12.2026: `codex-quota.py burn-plan` asked paused projects to build. A project is paused by a line in its STATE.md or ROADMAP.md (`pausiert seit …`, `**Pausiert**`); `/dev pause` pauses one phase session, not the project, and writes no such line, so there was nothing to reuse.
