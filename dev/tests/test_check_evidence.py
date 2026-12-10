@@ -1084,7 +1084,10 @@ class EvidenceTests(unittest.TestCase):
         self.assertEqual(summary("large", "1 dispatched, 2 built inline (docs-only; task 3: generated)"), [])
         self.assertEqual(summary("large", "0 dispatched, 1 built inline (no-agent: no subagent tool on this host)"), [])
         self.assertEqual(summary("large", "3 dispatched, 0 built inline"), [])
-        self.assertEqual(summary("small", "0 dispatched, 2 built inline (two small edits)"), [])  # small phases may
+        # v4.66.0: small phases too (a lead built and fixed a phase itself; the rule now holds for every tier)
+        self.assertTrue(summary("small", "0 dispatched, 2 built inline (two small edits)"))
+        self.assertEqual(summary("small", "0 dispatched, 1 built inline (generated)"), [])
+        self.assertEqual(summary("small", None), [])                                            # line optional below large
 
     def test_slim_gate_summary_needs_a_criticals_line(self):
         dev = self.root / ".dev"; dev.mkdir(exist_ok=True)

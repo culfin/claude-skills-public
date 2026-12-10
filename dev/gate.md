@@ -196,8 +196,9 @@ substitute counts (same analyzer in another subagent, or an equivalent tool), ne
   <c> --key <area-mechanism> --at <file:line>… --by "phase <N>" --source <analyzer> --text "<finding>"`
   (S: `--guard <check>` if one could enforce it); it counts repeats; `cause rule:` → the cause phase
   (`commands.md`, "Quality and cause phases"). Hand-overs → `## Traps`.
-- **Critical findings, all of them, go to one foreground fix dispatch** (model per `models.md`) with the Spec
-  checker's test patches; it follows `receiving-code-review`.
+- **Critical findings, all of them, go to one foreground fix dispatch** (model per `models.md`; attempt 1 not
+  sensitive: `build-chain.py` first) with the Spec checker's test patches; it follows `receiving-code-review`.
+  Never the main session's own edits, not even one line (`hooks/lead-edit-check.py` denies them).
   Lowering the floor (skipping a test, loosening a check) is not a fix. If a finding's or red run's cause is unclear, the fix agent follows `superpowers:systematic-debugging`.
 - **Fix review** — afterwards, rerun only the analyses that had a critical finding, with the
   requirement (a weakened criterion is critical), only on the fix diff against the wave's `@state`, untracked files included:
@@ -242,7 +243,7 @@ In `docs/gates/phase-<N>.md` before the gate commit:
 ```markdown
 ## Gate summary — Phase N: <Name>
 - Tier: small|large — <first reason>
-- Path: <n> dispatched, <n> built inline (<reasons>) | no plan — large/security: inline only `docs-only`, `generated`, `revert`, `no-agent: no subagent tool`
+- Path: <n> dispatched, <n> built inline (<reasons>) | no plan — inline only `docs-only`, `generated`, `revert`, `no-agent: no subagent tool`
 - Found: <N critical (Step D too) + M notes> (Diff review: X, Spec checker: Y, security: W)
 - Fixed: <what was fixed, in one sentence>
 - Tests: <Spec checker N gaps, tests red→green proven | no gaps>

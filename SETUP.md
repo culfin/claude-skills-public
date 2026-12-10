@@ -101,6 +101,52 @@ Remove it: delete the entry whose command contains `dev/hooks/ui-question-check.
 The once-only memory is one empty file per denied call in `$TMPDIR/dev-ui-question-check/`
 (`DEV_UI_QUESTION_STATE`); deleting it is safe. `dev/tests/check-setup.sh` checks the hook when it is registered.
 
+## `/dev` lead edit hook (Claude Code, also inside agent apps)
+
+`gate.md` Step B and `execution.md` keep product code out of the main session during a phase: builds and
+fixes go to a dispatch, the build chain first when not sensitive. This PreToolUse hook on `Edit`, `Write`,
+`MultiEdit`, `NotebookEdit` and `Bash` holds that line. It acts only when all hold: the call comes from the
+main session (a subagent's call carries `agent_id` and passes), `/dev` is loaded in the session, the file has
+a code extension under a checkout with ROADMAP.md (not docs/, .dev/, .claude/, node_modules/ and the like),
+and that ROADMAP.md has a `[~]` or `[!]` phase claimed by the checkout's current branch.
+
+- **Edit and Write:** denied every time, with the dispatch to use instead.
+- **Bash:** write targets are read from the command (`>`, `>>`, `tee`, `sed -i`, python or node code that
+  opens a file for writing). Shell is guessed, so the call is denied once; the identical call repeated in
+  the same session passes. A file the same command puts back or removes (a red-proof mutation, a probe) passes.
+- **Passes:** a merge, rebase, cherry-pick or revert in progress (conflicts), and a phase whose phase file
+  records `built inline — <reason>` for an allowed reason (docs-only, generated, revert, no-agent: no
+  subagent tool).
+
+Measured on 945 recent `/dev` transcripts: 2,818 main-session writes of product code inside an active phase
+(262 sessions), both incidents that led to the hook among them; of 100 checked by hand, 6 were legitimate
+(red-proof mutations, a probe file), 5 of which the put-back rule now passes; none was an Edit or Write.
+
+Register it like the other hooks, in each settings file (same backup; each account config directory too):
+
+```bash
+python3 - ~/.claude/settings.json "<each account config dir>/settings.json" <<'PY'
+import json, os, shutil, sys, time
+cmd = 'python3 "$HOME/.claude/skills/dev/hooks/lead-edit-check.py"'
+for p in map(os.path.expanduser, sys.argv[1:]):
+    s = json.load(open(p)) if os.path.exists(p) else {}
+    pre = s.setdefault('hooks', {}).setdefault('PreToolUse', [])
+    if any('lead-edit-check.py' in str(h.get('command')) for e in pre for h in e.get('hooks', [])):
+        print("already registered:", p)
+        continue
+    if os.path.exists(p):
+        shutil.copy2(p, f"{p}.bak-lead-edit-hook-{int(time.time())}")
+    pre.append({"matcher": "Edit|Write|MultiEdit|NotebookEdit|Bash", "hooks": [{"type": "command", "command": cmd}]})
+    open(p, 'w').write(json.dumps(s, indent=2, ensure_ascii=False) + '\n')
+    print("registered:", p)
+PY
+```
+
+Remove it: delete the entry whose command contains `dev/hooks/lead-edit-check.py` from `hooks.PreToolUse`.
+Its memory (denied Bash calls, sessions with `/dev` loaded) is one empty file each in
+`$TMPDIR/dev-lead-edit-check/` (`DEV_LEAD_EDIT_STATE`); deleting it is safe. `dev/tests/check-setup.sh`
+checks the hook when it is registered.
+
 ## Screens
 
 `/dev` shows UI screens as self-contained HTML pages: in OpenBot with `openbot.html_render` in the

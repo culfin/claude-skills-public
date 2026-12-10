@@ -74,8 +74,8 @@ unless the evidence carries the owner's approval for every round past 2, each wi
 `approved round <k>: "<owner's words>" <YYYY-MM-DD>` or `approved round <k>: card "<card title>" <YYYY-MM-DD>`.
 It also names every critical with its state, `criticals: <C1 fixed, C2 open: <reason> | none>`; a missing
 `criticals:`, an `open` without its reason, or `none` while other items report a critical is refused and reported
-the same way. A slim gate summary without a `Criticals:` line is reported, and so is a large or security phase whose
-`Path:` line shows a task built inline for a reason other than docs-only, generated, revert or no-agent.
+the same way. A slim gate summary without a `Criticals:` line is reported, and so is a `Path:` line (required for a
+large or security phase) that shows a task built inline for a reason other than docs-only, generated, revert or no-agent.
 
 `Base run` (base-run.py, gate.md Step D): a phase whose diff against its phase file's `Phase base:` changes more
 than *.md and the gate's bookkeeping needs the item; its evidence is base-run.py's first line, without `error:`.
@@ -320,13 +320,14 @@ INLINE_OK = re.compile(r"(docs-only|generated|revert)\b|no-agent\b.*\bno subagen
 
 
 def path_problems(text, name):
-    """A large or security phase (gate.md, Gate summary `Path:`) builds a planned task inline only for an allowed reason."""
+    """A phase (gate.md, Gate summary `Path:`) builds a planned task inline only for an allowed reason; a large or
+    security phase must carry the line."""
     if not rule_applies("path line"):
         return []
     sensitive = re.search(r"^- Tier: large\b", text, re.M) or re.search(r"^- Gate: slim\b[^\n]*\btriggers:[^\n]*\bsecurity\b", text, re.M)
-    if not sensitive:
-        return []
     m = re.search(r"^- Path: (.*)$", text, re.M)
+    if not m and not sensitive:
+        return []
     if not m:
         return [f"gate summary {name}: a large or security phase needs a 'Path:' line "
                 "('<n> dispatched, <n> built inline (<reasons>) | no plan', gate.md)"]
@@ -336,7 +337,7 @@ def path_problems(text, name):
     reasons = [re.sub(r"^(task\s*\d+\s*:\s*)", "", r.strip(), flags=re.I) for r in (inline.group(2) or "").split(";") if r.strip()]
     bad = [r for r in reasons if not INLINE_OK.match(r)]
     if len(reasons) < int(inline.group(1)) or bad:
-        return [f"gate summary {name}: built inline in a large or security phase ({'; '.join(bad) or 'reason missing'}) — "
+        return [f"gate summary {name}: built inline ({'; '.join(bad) or 'reason missing'}) — "
                 "allowed only docs-only, generated, revert, or no-agent: no subagent tool; revert that task and dispatch it "
                 "with its task review (execution-waves.md)"]
     return []
