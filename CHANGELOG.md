@@ -15,6 +15,16 @@ Why things changed, not just what. Rules in the skills stay free of history; it 
 
 **Not changed** — no sentence in `SKILL.md`. Eval (`claude plugin eval`, opus, 3 runs each, the skill as on main): a design pass whose `ls` printed `/emil/…`, a design pass and a stack step with the variable unset — 8 of 9 runs resolved `~/.claude/dev-design` or `~/.claude/dev-stack` and reported nothing as skipped (with an earlier round that named the unset variable: 6 of 6). The one miss was the eval sandbox's missing default dir, not the skill. The defaults are named in `design/NOTICE.md`, `stack/INDEX.md` and the scripts; the hot path stays at its budget.
 
+## v4.69.1 — 2026-12-10
+
+**dev** — Owner decision of 10.12.2026. A static site served from `public/` with a PHP start page (`public/index.php`) was detected as `groups: none`, so `/dev` never loaded the "platform web" design rows for it.
+
+**Now**
+- `stack/INDEX.md`, row `web`: `index.php` with `<html` counts as well (root or one folder down, like `index.html`). Only an `index.php` with a literal, case-sensitive `<html` in its first 64 KiB counts, so a PHP API without markup stays undetected.
+- Test `test_html_rendering_index_php_in_a_subfolder_is_web`: `public/` and root count, two folders down and a PHP API do not.
+
+**Review** (Codex): the row parses as intended; the CHANGELOG overstated the check and the test missed root and two-deep cases (both fixed).
+
 ## v4.69.0 — 2026-12-10
 
 **dev** — Owner's request of 10.12.2026: close the known limits of the Codex sandbox from v4.67.0 (heavy runs invisible to other sessions, whole collector bin folders readable, `.pnpm` workspace links into the main checkout, `lsof` unchecked) and tidy the load brake.
