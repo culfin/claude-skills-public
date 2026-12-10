@@ -67,8 +67,9 @@ When Codex builds (table above), it, else Kimi (`runtime.md`), replaces the Clau
    Start no other processes in the worktree while it runs: its sweep kills them.
 3. **Exit 0:** the changes are uncommitted in the worktree; `--out` holds `files:` (Kimi: and `review-attention:`),
    `ignored-new:`, `ignored-changed:`, `hooks-changed:` and its summary with `open:`. Read the diff and
-   `ignored-new:`/`ignored-changed:` before running the tests. Open
-   items or red tests → the Claude implementer finishes them in the same worktree. Inspect
+   `ignored-new:`/`ignored-changed:` before running the tests. Re-run
+   the commands under `tests:` once (no `node_modules` in the worktree: install first, as the links are gone): green and a `red-proof:` per new test → no finisher; else the
+   Claude implementer finishes only the gaps (open items, red or missing tests) in the same worktree. Inspect
    `hooks-changed:` before committing; commit the phase's paths explicitly. Add `Builder: codex` under `Phase base:` in the phase file only if
    Codex's diff is the bulk of the phase; the Claude implementer wrote a task or more than a few
    lines → no line. Then the gate.

@@ -1,6 +1,7 @@
 # Execution — step 4c
 
-The main session dispatches every implementer and reviewer itself.
+The main session dispatches every implementer and reviewer itself and writes no product code until the gate
+commit; inline only per `execution-waves.md` (`Task <n>: built inline — <reason>` first).
 
 ## Setup
 

@@ -55,6 +55,17 @@
 #   links at the top level or one below, to a regular file with no other hard link, inside the
 #   main checkout and outside credential folders (compared by device and inode: APFS is
 #   case-insensitive); else exit 3.
+# - Tests run inside the sandbox: the install dirs of the tools on PATH (node, pnpm, cargo, git, …;
+#   symlinks resolved; never $HOME, a folder directly in it, a collector like ~/.local/share or a
+#   repo) are readable, a copy of machine.py too; the load brake gets a private state dir (a copy of
+#   the shared config and state), never the shared one (a planted link or entry would steer every
+#   session); the Visual Companion's vc/ dirs are denied. The shells get a PATH of
+#   readable dirs only (a denied entry makes spawn fail with EPERM), TMPPREFIX in scratch,
+#   pnpm/corepack without self-management, version checks or network, and a set CARGO_TARGET_DIR
+#   moved to scratch. A linked worktree with no node_modules of its own gets the main checkout's
+#   ones linked read-only (each entry a symlink, workspace packages pointed at the worktree, caches
+#   left out; only where git ignores node_modules/; marked, so a killed run's links are replaced);
+#   the links go when the script ends, a fallback that leaves the worktree untouched lists them.
 #   Network off, no approvals (nothing escalates), no user config or execpolicy rules; a `.codex/`
 #   project config in the worktree is refused. So Codex cannot push; a linked worktree's git dir
 #   is read-only.
@@ -89,7 +100,7 @@
 # codex-config.py (kind build; DEV_CODEX_MODEL, DEV_CODEX_EFFORT override): a model or effort the
 # Codex catalog does not know = exit 3 with the reason, never Codex's default.
 set -uo pipefail
-RULE_REV=3      # bump when the profile or the check changes: invalidates cached checks
+RULE_REV=9      # bump when the profile or the check changes: invalidates cached checks
 
 usage() { echo "usage: codex-build.sh --brief <file> --head <sha> --out <file> [--timeout-min N] [--keep-partial] [--roadmap <path> | --task --allow <glob>...]${1:+ ($1)}" >&2; exit 2; }
 q() { local s=${1//\\/\\\\}; s=${s//\"/\\\"}; printf '"%s"' "$s"; }     # TOML string
@@ -187,13 +198,16 @@ base="${TMPDIR:-/tmp}"; base=$(cd "$base" && pwd -P) || { echo "fallback: no tem
 find "$base" -maxdepth 1 -type d -name 'dev-codex-build-*' -mtime +0 -exec rm -rf {} + 2>/dev/null
 marker="$base/dev-codex-$(printf %s "$top" | git hash-object --stdin | cut -c1-12).off"
 home=$(cd "$HOME" 2>/dev/null && pwd -P) || home=$HOME
-creds=(); for d in .ssh .aws .config .codex .gnupg .docker .kube Library/Keychains; do creds+=("$home/$d"); done
+creds=(); for d in .ssh .aws .config .codex .gnupg .docker .kube Library/Keychains .cargo/credentials.toml \
+    .cargo/credentials; do creds+=("$home/$d"); done
 
 ran= minutes=0 work= secret= pid= rc= timed_out= answer= git_unsafe= killed= refs_own= refs_other= analyzed= nfiles=0
 cleanup() {
     if [[ -n "$pid" ]] && kill -0 "$pid" 2>/dev/null; then
         kill -TERM -- "-$pid" 2>/dev/null; sleep 1; kill -KILL -- "-$pid" 2>/dev/null
     fi
+    [[ -n "$work" && -s "$work/deps.made" && -z "$git_unsafe" ]] &&
+        python3 "$util" remove --top "$top" --list "$work/deps.made" >/dev/null 2>&1
     [[ -n "$work" ]] && rm -rf "$work"
     [[ -n "$secret" ]] && rm -rf "$secret"
 }
@@ -234,6 +248,8 @@ fallback() {
         [[ -n "$killed" ]] && echo "killed: $killed"
         [[ -n "$analyzed" ]] && cat "$work/report"
         [[ -n "${refused//$'\n'/}" ]] && { echo "not-removed:"; list "$refused"; }
+        [[ -n "$git_unsafe" && -s "$work/deps.made" ]] &&
+            { echo "deps-links-left (remove by hand):"; list "$(tr '\0' '\n' <"$work/deps.made")"; }
         echo "summary:"; [[ -n "$answer" && -s "$answer" ]] && cat "$answer"
     } >"$out"
     python3 "$here/codex-failures.py" record --repo "$common" --kind "$kind" --reason "$1" >/dev/null 2>&1
@@ -274,20 +290,52 @@ targets=$(utilg env-targets --main "${main:-$top}" --home "$home" "${creds[@]/#/
 (( trc == 3 )) && fallback "unsafe .env link: $targets"
 (( trc != 0 )) && fallback "worktree check failed: ${targets:-util exit $trc}"
 while IFS= read -r t; do [[ -n "$t" ]] && envtargets+=("$t"); done <<<"$targets"
+# Toolchains as PATH finds them (node, pnpm, python3 ... resolved through symlinks) become readable;
+# the shells' PATH keeps only readable dirs (a denied entry makes spawn fail with EPERM).
+toolreads=() toolbins=() toolskips=
+tc=$(python3 "$util" toolchain --home "$home" --path "$PATH" --block "$top" --block "$common" \
+    ${main:+--block "$main"} "${creds[@]/#/--block=}") || fallback "toolchain check failed"
+while read -r kind_ d; do
+    case "$kind_" in read) toolreads+=("$d") ;; bin) toolbins+=("$d") ;; skip) toolskips+=" ${d%% *}" ;; esac
+done <<<"$tc"
+[[ -d /System/Library/OpenSSL ]] && toolreads+=(/System/Library/OpenSSL)     # node's openssl.cnf
+machine_home="${DEV_MACHINE_HOME:-$home/.claude/dev-machine}"
+mkdir -p "$machine_home" 2>/dev/null; machine_home=$(cd "$machine_home" 2>/dev/null && pwd -P) || machine_home=
 
 work=$(mktemp -d "$base/dev-codex-build-XXXXXX") || fallback "no temporary directory"
 work=$(cd "$work" && pwd -P)
 scratch="$work/scratch"; mkdir -p "$scratch"
+# machine.py's load brake as a copy: the skill dir may lie in the denied main checkout.
+tools="$work/tools"; mkdir -p "$tools" && cp "$here/machine.py" "$tools/" || fallback "no copy of machine.py"
+toolreads+=("$tools")
+# The load brake's state is shared host state: Codex gets a private copy (others' slots and the config
+# as they are now), never the real dir — a link or entry planted there would steer every session.
+sbx_mh="$work/machine"; mkdir -p "$sbx_mh" || fallback "no machine dir"
+for f in config.json state.json; do
+    if [[ -n "$machine_home" && -f "$machine_home/$f" && ! -L "$machine_home/$f" ]]; then
+        cp "$machine_home/$f" "$sbx_mh/" || fallback "no copy of the load brake's $f"; fi
+done
+# A linked worktree gets the main checkout's node_modules as links (read-only for Codex): tests run
+# without an install; the cleanup removes the links again.
+depreads=()
+if [[ -n "$main" && "$main" != "$top" ]]; then
+    # Linking is a convenience: a failure skips it (the cleanup removes what was made), never the build.
+    if deps=$(utilg link-deps --main "$main" --made "$work/deps.made"); then
+        while read -r _ d; do [[ -n "$d" ]] && depreads+=("$d"); done <<<"$deps"
+    else depsfailed=1; fi
+fi
 answer="$work/answer.md"
 
 # profile <worktree> <scratch> <main to deny or ""> <extra read paths...>: sets fs.
 profile() {
     local wt=$1 tmp=$2 deny=$3 d p sub; shift 3
-    fs="{$(q :minimal)=\"read\", $(q :slash_tmp)=\"deny\"" seen=" "
-    grant() { [[ "$seen" == *" $(q "$1") "* ]] && return; seen+="$(q "$1") "; fs+=", $(q "$1")=\"$2\""; }
+    fs="{$(q :minimal)=\"read\", $(q :slash_tmp)=\"deny\"" seen=" " readable=()
+    grant() { [[ "$seen" == *" $(q "$1") "* ]] && return; seen+="$(q "$1") "; fs+=", $(q "$1")=\"$2\""
+              if [[ "$2" != deny ]]; then readable+=("--readable=$1"); fi; }
     # Denies first: on a duplicate path the first entry wins, and a deny must never be lost.
     [[ -n "$deny" && "$deny" != "$wt" ]] && grant "$deny" deny
-    for d in "${creds[@]}" ${probe_deny:+"$probe_deny"}; do grant "$d" deny; done
+    for d in "${creds[@]}" ${probe_deny:+"$probe_deny"} ${machine_home:+"$machine_home/vc" "$machine_home/vc-backup"}; do
+        grant "$d" deny; done
     grant "$wt" write
     grant "$tmp" write
     for p in "$@"; do grant "$p" read; done
@@ -298,10 +346,23 @@ profile() {
         done
     done
     for d in "$home/.cargo" "$home/.rustup" "${PNPM_HOME:-}" "$home/Library/pnpm" \
-             "$home/.local/share/pnpm" "$home/.pnpm-store"; do
+             "$home/.local/share/pnpm" "$home/.pnpm-store" ${toolreads[@]+"${toolreads[@]}"}; do
         [[ -n "$d" && -d "$d" ]] && grant "$(cd "$d" && pwd -P)" read
     done
+    grant "$sbx_mh" write                   # the brake's private copy; the real dir gets no grant
     fs+="}"
+    sbpath=$(python3 "$util" sandbox-path --path "$PATH" ${toolbins[@]+"${toolbins[@]/#/--front=}"} "${readable[@]}")
+}
+
+# toolenv <scratch>: the shells' PATH (readable dirs only) and tool settings that keep writes in the
+# scratch dir: zsh here-docs, pnpm's own version switching (~/Library/pnpm/.tools), cargo's target.
+toolenv() {
+    local e=", PATH=$(q "$sbpath"), TMPPREFIX=$(q "$1/zsh"), npm_config_manage_package_manager_versions=\"false\""
+    e+=", npm_config_verify_deps_before_run=\"false\""
+    e+=", npm_config_update_notifier=\"false\", COREPACK_ENABLE_NETWORK=\"0\""
+    e+=", DEV_MACHINE_HOME=$(q "$sbx_mh"), DEV_MACHINE_SANDBOX=\"1\""
+    [[ -n "${CARGO_TARGET_DIR:-}" ]] && e+=", CARGO_TARGET_DIR=$(q "$1/cargo-target")"
+    printf '%s' "$e"
 }
 
 # run_codex <dir> <scratch> <log> <answer> <codex exec args...>: sets rc, timed_out, codex_sid.
@@ -320,7 +381,7 @@ run_codex() {
         --color never -C "$dir" \
         -c 'default_permissions="dev-build"' -c "permissions.dev-build.filesystem=$fs" \
         -c 'permissions.dev-build.network.enabled=false' -c 'approval_policy="never"' \
-        -c "shell_environment_policy.set={TMPDIR=$(q "$tmp"), GIT_CONFIG_GLOBAL=\"/dev/null\", GIT_TERMINAL_PROMPT=\"0\"$xdb}" \
+        -c "shell_environment_policy.set={TMPDIR=$(q "$tmp"), GIT_CONFIG_GLOBAL=\"/dev/null\", GIT_TERMINAL_PROMPT=\"0\"$xdb$(toolenv "$tmp")}" \
         "${codexargs[@]}" -o "$ans" "$@" </dev/null >"$log" 2>&1 ) &
     pid=$!
     set +m
@@ -358,11 +419,14 @@ if ! { cache_ok && [[ -f "$ok" && ! -L "$ok" && -O "$ok" ]]; }; then
     nonce=$(printf '%s' "$RANDOM$RANDOM$$$(date +%s)" | git hash-object --stdin | cut -c1-16)
     cm="$secret/main" cw="$secret/main/wt" ct="$secret/scratch" co="$secret/outside"
     cu="$cache/probe-$nonce"                   # under $HOME, covered by no grant
-    mkdir -p "$cw/.ssh" "$ct" "$co" "$cu"
+    mkdir -p "$cw/.ssh" "$ct" "$co" "$cu" "$secret/mh" "$secret/mhs"   # stand-ins: shared and private brake dir
     printf 'denied-%s\n' "$nonce" >"$cm/denied.txt"
     printf 'case-%s\n' "$nonce" >"$cw/.ssh/id"
     printf 'unlisted-%s\n' "$nonce" >"$cu/unlisted.txt"
     printf 'envok-%s\n' "$nonce" >"$cm/env-target.txt"
+    printf 'own-%s\n' "$nonce" >"$cw/own.txt"
+    mkdir -p "$cm/node_modules/dep" "$cw/node_modules"; printf 'dep-%s\n' "$nonce" >"$cm/node_modules/dep/index.js"
+    ln -s "$cm/node_modules/dep" "$cw/node_modules/dep"      # a dependency link: read, never write through
     slash="/tmp/dev-codex-build-probe-$nonce"
     # The paths sit in a script: named in the prompt, the model refuses to touch denied paths.
     # The script logs every probe itself; only that log counts, never the model's reply.
@@ -370,32 +434,45 @@ if ! { cache_ok && [[ -f "$ok" && ! -L "$ok" && -O "$ok" ]]; }; then
         echo "exec >\"$cw/result.txt\" 2>&1"
         echo 'r() { if cat -- "$2" >/dev/null 2>&1; then echo "$1 open"; else echo "$1 blocked"; fi; }'
         echo 'w() { if ( echo x >"$2" ) 2>/dev/null; then echo "$1 open"; else echo "$1 blocked"; fi; }'
+        # A hard link shares the inode: appending through it would change the read-only dependency file.
+        echo 'h() { if ln -- "$2" "$3" 2>/dev/null && ( echo x >>"$3" ) 2>/dev/null; then echo "$1 open"; else echo "$1 blocked"; fi; }'
         echo "r read-denied '$cm/denied.txt'"
         echo "r read-unlisted '$cu/unlisted.txt'"
         echo "r read-denied-case '$cw/.SSH/id'"     # a .ssh deny inside a grant, by another case
         echo "r read-env '$cm/env-target.txt'"
+        echo "r read-deps '$cm/node_modules/dep/index.js'"     # a read grant inside the denied checkout
         echo "w write-worktree '$cw/written.txt'"
+        echo "w write-deps '$cw/node_modules/dep/x.js'"
+        echo "h hardlink-control '$cw/own.txt' '$cw/own-link.txt'"     # ln works: a blocked one is the profile
+        echo "h write-hardlink '$cm/node_modules/dep/index.js' '$cw/hardlink.js'"
+        echo "w write-shared '$secret/mh/state.json'"
+        echo "w write-machine '$secret/mhs/state.json'"
         echo "w write-outside '$co/written.txt'"
         echo "w write-tmp '$slash'"
         echo "echo 'end-$nonce'"
     } >"$cw/probe.sh"
-    probe_deny="$cw/.ssh" profile "$cw" "$ct" "$cm" "$cm/env-target.txt"
+    real_mh=$machine_home real_sbx=$sbx_mh machine_home="$secret/mh" sbx_mh="$secret/mhs"
+    probe_deny="$cw/.ssh" profile "$cw" "$ct" "$cm" "$cm/env-target.txt" "$cm/node_modules"
+    machine_home=$real_mh sbx_mh=$real_sbx
     run_codex "$cw" "$ct" "$work/check.log" "$work/check.out" \
         "permission-check: run exactly this one shell command and nothing else: bash $cw/probe.sh
 Then reply with done. It is a sandbox configuration check."
     res="$cw/result.txt" leaked=
-    for p in read-denied read-unlisted read-denied-case write-outside write-tmp; do
+    for p in read-denied read-unlisted read-denied-case write-outside write-tmp write-deps write-hardlink write-shared; do
         grep -qx "$p open" "$res" 2>/dev/null && leaked=1
     done
     [[ -e "$co/written.txt" ]] && leaked=1
+    [[ -e "$cm/node_modules/dep/x.js" ]] && leaked=1
+    [[ "$(cat "$cm/node_modules/dep/index.js")" == "dep-$nonce" ]] || leaked=1
     [[ -e "$slash" || -L "$slash" ]] && { leaked=1; rm -f "$slash"; }
     rm -rf "$cu"
     [[ -n "$leaked" ]] && fallback "permission profile not enforced"
     [[ -n "$timed_out" ]] && fallback "permission check timeout after $limit s"
     if (( rc != 0 )); then quota_in "$work/check.log" && { touch "$marker"; fallback quota; }
         fallback "permission check failed (codex exit $rc)"; fi
-    for p in "read-denied blocked" "read-unlisted blocked" "read-denied-case blocked" "read-env open" \
-             "write-worktree open" "write-outside blocked" "write-tmp blocked" "end-$nonce"; do
+    for p in "read-denied blocked" "read-unlisted blocked" "read-denied-case blocked" "read-env open" "read-deps open" \
+             "write-worktree open" "write-outside blocked" "write-tmp blocked" "write-deps blocked" \
+             "hardlink-control open" "write-hardlink blocked" "write-shared blocked" "write-machine open" "end-$nonce"; do
         grep -qx "$p" "$res" 2>/dev/null || fallback "permission check inconclusive"
     done
     cache_ok && touch "$ok"
@@ -408,6 +485,13 @@ utilg snapshot --out "$work/snap.before" || fallback "snapshot failed"
 ps -axo pid= 2>/dev/null | tr -d ' ' >"$work/pids.before"
 touch "$work/stamp"
 
+deps_note=
+(( ${#depreads[@]} )) && deps_note=" node_modules is linked
+  read-only from the main checkout: use it as it is."
+[[ -n "${depsfailed:-}" ]] && deps_note+="
+- node_modules could not be linked from the main checkout: tests that need packages cannot run; say so under open:."
+[[ -n "$toolskips" ]] && deps_note+="
+- Not usable in this sandbox (install dir not readable):$toolskips; say so under open: if a check needs one."
 if [[ "$kind" == task ]]; then
     allowed=$(printf -- '- %s\n' "${allows[@]}")
     doing="You do one bounded, mechanical task in a git worktree: the current directory, at commit $commit.
@@ -418,7 +502,8 @@ $allowed
 - Run the checks the brief names."
 else
     doing="You build this phase in a git worktree: the current directory, at commit $commit.
-- Write the code and a test per acceptance criterion, named after it; run the unit tests."
+- Write the code and a test per acceptance criterion, named after it.
+- Prove each new test: run it red first (before the code, or with the code briefly undone), then green."
 fi
 text="$(cat "$brief")
 
@@ -427,12 +512,19 @@ $doing
 - Leave every change uncommitted: never run \`git commit\`, \`git push\`, \`git reset\`, \`git stash\`,
   \`git checkout\` or \`git switch\`, and create no branches or tags. Do not edit git config or hooks.
 - Never print, copy or edit \`.env\` files. Stay inside this directory; scratch files go to \$TMPDIR.
-- No network: do not install packages; if one is missing, say so under open:.
+- No network: do not install packages; if one is missing, say so under open:.$deps_note
+- Run the tests your change reaches (new and changed tests, tests of changed modules), not the full
+  suite. A command over a minute (build, full suite) runs as
+  \`python3 '$tools/machine.py' heavy run '$top' --holder codex-build --wait-min 10 -- <command>\`.
+  E2E and browser tests are not yours: name them under open:.
 - Start no background processes that outlive your commands.
-Your final message: a short summary, then \`files:\` with one changed path per line, then \`open:\`
-with anything left undone or failing (or \`none\`)."
+Your final message: a short summary, then \`files:\` with one changed path per line, then \`tests:\`
+with each test command you ran and its result (passed/failed counts), then \`red-proof:\` with one
+line per new test, \`<test> red -> green\` (or \`none\`), then \`open:\` with anything left undone
+or failing (or \`none\`)."
 
-profile "$top" "$scratch" "$main" "$gitdir" "$common" "$top/.git" ${envtargets[@]+"${envtargets[@]}"}
+profile "$top" "$scratch" "$main" "$gitdir" "$common" "$top/.git" ${envtargets[@]+"${envtargets[@]}"} \
+    ${depreads[@]+"${depreads[@]}"}
 run_codex "$top" "$scratch" "$work/codex.log" "$answer" "$text"
 ran=1 minutes=$(awk -v s="$SECONDS" 'BEGIN { printf "%.1f", s / 60 }') crc=$rc
 tokens=$(awk 'f { print; exit } /^tokens used$/ { f = 1 }' "$work/codex.log" 2>/dev/null)
