@@ -7,7 +7,9 @@ read paths that vanished, changed invocation switches in front matter, new or ch
 any text file, network calls in scripts, new or retargeted symlinks, a changed licence, and read
 files that more than doubled. Read-only: no network, no writes. A source under $DEV_STACK_DIR is
 scanned only where /dev reads it: the folders of its stack/INDEX.md read paths and its other
-read paths; every other source is scanned as a whole tree.
+read paths; every other source is scanned as a whole tree. A row whose `builds` column (6th, optional)
+names what /dev builds from the source reports a hook, settings, pipe-to-shell or install finding
+outside the read and build paths and every file they name as not-used-by-dev (used_parts).
 
 Usage: check-source-update.py --source <id> --old <dir> --new <dir> [--contract sources.md]
 Prints {"source", "deterministic": "ok|findings", "findings": [{"kind", "detail"}]} as JSON.
@@ -32,11 +34,14 @@ a symlink inside them (the check reports every such link, changed or not).
        check-source-update.py --hold-kinds
 Prints the finding kinds that always hold an update for the user's decision, one per line.
 Every other kind (frontmatter-switch-changed, new-network-access, size-jump, outside-claude-code =
-a hook or install step only in another harness's docs or manifests) is input for the review.
+a hook or install step only in another harness's docs or manifests, not-used-by-dev = a hold-kind
+pattern only in files /dev neither reads nor builds) is input for the review.
 
 Exit 0 whenever the check ran (findings or not, valid or not), 2 on a usage error.
 """
 import argparse
+import bisect
+import fnmatch
 import hashlib
 import importlib.util
 import json
@@ -44,7 +49,12 @@ import os
 import re
 import shutil
 import sys
+import unicodedata
 from pathlib import Path
+try:
+    import tomllib
+except ImportError:   # Python < 3.11: no Cargo.toml is understood, nothing counts as unused
+    pass
 
 DEV = Path(__file__).resolve().parents[1]
 SWITCHES = ('disable-model-invocation', 'user-invocable', 'allowed-tools')
@@ -82,6 +92,31 @@ LICENSE_RE = re.compile(r'^(UN)?(LICEN[CS]E|COPYING)([-._]\w+)*$', re.I)  # also
 # (not a hold kind) only if nothing Claude Code runs in the new tree refers to the file. Fail-closed:
 # any doubt (unparsable or unknown reference structure, unsafe path, symlink) keeps the hold kind.
 OUTSIDE_KIND, DEMOTABLE = 'outside-claude-code', ('new-hook', 'new-install-step')
+# A row that declares `builds`: a pattern finding outside what /dev reads or builds (used_parts) is
+# reported as not-used-by-dev (not a hold kind). Fail-closed like outside-claude-code.
+UNUSED_KIND = 'not-used-by-dev'
+UNUSED_DEMOTABLE = ('new-hook', 'new-settings-json', 'new-pipe-to-shell', 'new-install-step')
+LITERAL_RE = re.compile(r'"((?:[^"\\\n]|\\.)*)"')
+TOML_LITERAL_RE = re.compile(r'"((?:[^"\\\n]|\\.)*)"|\'([^\'\n]*)\'')
+QUOTED_RE = re.compile(r'"([^"\n]*)"|\'([^\'\n]*)\'|`([^`\n]*)`|\]\(\s*<?([^)\s>]+)')   # a script or a read file
+PATH_TOKEN_RE = re.compile(r'[\w.~$@+-]*(?:/[\w.~$@+-]+)+/?')   # a bare path with a folder in it
+GUARD_RE = re.compile(r'(?:(?:starts_with|ends_with|contains|strip_prefix|strip_suffix|startsWith|endsWith|includes)\s*\(\s*|[!=]=\s*)$')   # a test, not a path
+INCLUDE_RE = re.compile(r'(?:\binclude(?:_str|_bytes)?\s*!\s*[(\[{]\s*(?:concat\s*!\s*[(\[{]\s*)?|#\s*!?\s*\[\s*path\s*=\s*)$')
+GLOB_PATH_RE = re.compile(r'[\w./*?\[\]{},!-]+')   # a wildcard literal shaped like a path glob, not a regex or format string
+CODE_INCLUDE_RE = re.compile(r'(?:\binclude\s*!\s*[(\[{]\s*(?:concat\s*!\s*[(\[{]\s*)?|#\s*!?\s*\[\s*path\s*=\s*)$')   # Rust code
+INCLUDE_MACRO_RE = re.compile(r'\binclude(?:_str|_bytes)?\s*!\s*[(\[{]')
+MOD_RE = re.compile(r'\bmod\s+(?:r#)?([A-Za-z_]\w*)\s*;')
+STRINGIFY_RE = re.compile(r'\bstringify\s*!\s*[(\[{]\s*([^()\[\]{}"\\]*?)\s*[)\]}]')
+PIECE_RE = re.compile(r'"(?P<lit>(?:[^"\\]|\\.)*)"|(?P<env>env\s*!\s*[(\[{]\s*"CARGO_MANIFEST_DIR"\s*[)\]}])|(?P<other>[^\s,]+)')
+IDENT_RE = re.compile(r'[A-Za-z_][A-Za-z0-9_]*')
+CHAR_RE = re.compile(r"'(?:\\(?:x[0-9a-fA-F]{2}|u\{[0-9a-fA-F_]{1,8}\}|.)|[^'\\\n])'")
+RUST_ESCAPES = {'n': '\n', 't': '\t', 'r': '\r', '0': '\0'}
+# What a Cargo config or toolchain file may hold for its tree to be bounded; anything else (linker,
+# runner, rustflags, rustc wrappers, credential providers, a toolchain path, ...) can run code.
+CARGO_CONFIG_KEYS = {'alias': None, 'env': None, 'term': None, 'cargo-new': None, 'future-incompat-report': None,
+                     'build': {'jobs', 'target', 'target-dir', 'incremental', 'dep-info-basedir', 'pipelining'}}
+TOOLCHAIN_KEYS = {'channel', 'components', 'targets', 'profile'}
+ENV_DENIED = re.compile(r'^(LD_|DYLD_|RUST|CARGO|PATH$)|PRELOAD|LIBRARY', re.I)   # [env] that steers what runs
 HARNESS_DIRS = {'.codex-plugin', '.cursor-plugin', '.opencode', '.kimi-plugin', '.muse-plugin',
                 '.hermes-plugin', '.devin-plugin', '.antigravity-plugin'}
 NOTES_RE = re.compile(r'^(RELEASE[-_]?NOTES|CHANGELOG)([-._][\w.-]*)?$', re.I)   # root level only
@@ -468,6 +503,439 @@ def outside_claude_code(rel, root, refs):
     return not any(script and folder_re.search(text) for script, text in texts)
 
 
+def build_paths(source, contract):
+    """The paths the `builds` column (6th) declares, or None: not declared, the whole tree counts as used."""
+    for cells in _rows(contract):
+        if cells[0] == source:
+            tokens = re.findall(r'`([^`]+)`', cells[5]) if len(cells) > 5 else []
+            return [_safe_rel(t[:-1] if t.endswith('/') else t, contract) for t in tokens] or None
+    raise UsageError(f'unknown source {source!r} in {contract}')
+
+
+def _fold(path):
+    """The form paths are compared in: NFC (a name typed in code vs. one stored decomposed) and case-folded."""
+    return unicodedata.normalize('NFC', path).casefold()
+
+
+def _resolve(base, literal):
+    """(repo-relative path or glob pattern a string literal names from base, is_glob); None = outside the tree."""
+    lit = literal.replace('\\', '/').strip()
+    path = os.path.normpath(os.path.join(base, lit.lstrip('/')))
+    return (None if path == '..' or path.startswith('../') else path), bool(re.search(r'[*?\[]', lit))
+
+
+def _toml_values(data, key=None):
+    """(key, value) for every string value of a parsed TOML document; keys (`[profile.dev.package."*"]`) name no path."""
+    if isinstance(data, dict):
+        for k, value in data.items():
+            yield from _toml_values(value, k)
+    elif isinstance(data, list):
+        for value in data:
+            yield from _toml_values(value, key)
+    elif isinstance(data, str):
+        yield key, data
+
+
+def _rust_unescape(body):
+    """A Rust string literal's value: escapes decoded, a backslash-newline continuation dropped with
+    the next line's leading whitespace."""
+    out, i = [], 0
+    while i < len(body):
+        c = body[i]
+        if c != '\\' or i + 1 == len(body):
+            out.append(c)
+            i += 1
+            continue
+        nxt = body[i + 1]
+        if nxt in '\r\n':
+            i += 2
+            while i < len(body) and body[i] in ' \t\r\n':
+                i += 1
+        elif nxt == 'x' and re.fullmatch(r'[0-9a-fA-F]{2}', body[i + 2:i + 4]):
+            out.append(chr(int(body[i + 2:i + 4], 16)))
+            i += 4
+        elif nxt == 'u' and (m := re.match(r'u\{([0-9a-fA-F_]{1,8})\}', body[i + 1:])):
+            try:
+                out.append(chr(int(m.group(1).replace('_', ''), 16)))
+            except ValueError:
+                pass
+            i += 1 + m.end()
+        else:
+            out.append(RUST_ESCAPES.get(nxt, nxt))
+            i += 2
+    return ''.join(out)
+
+
+def _rust_strings(text):
+    """(value, start, end) of every string literal in Rust source, in order: escapes decoded, raw
+    strings read as written; comments, char literals and lifetimes skipped."""
+    out, i, n = [], 0, len(text)
+    while i < n:
+        c = text[i]
+        if text.startswith('//', i):
+            j = text.find('\n', i)
+            i = n if j < 0 else j
+        elif text.startswith('/*', i):
+            depth, i = 1, i + 2
+            while i < n and depth:
+                if text.startswith('/*', i):
+                    depth, i = depth + 1, i + 2
+                elif text.startswith('*/', i):
+                    depth, i = depth - 1, i + 2
+                else:
+                    i += 1
+        elif c == "'":
+            m = CHAR_RE.match(text, i)
+            i = m.end() if m else i + 1
+        elif c == '"' or (m := IDENT_RE.match(text, i)) and m.group() in ('b', 'c') and text.startswith('"', m.end()):
+            j = i if c == '"' else m.end()
+            k = j + 1
+            while k < n and text[k] != '"':
+                k += 2 if text[k] == '\\' else 1
+            out.append((_rust_unescape(text[j + 1:k]), i, min(k + 1, n)))
+            i = k + 1
+        elif m and m.group() in ('r', 'br', 'cr') and (raw := re.match(r'(#*)"', text[m.end():m.end() + 300])):
+            close = '"' + raw.group(1)
+            j = m.end() + raw.end()
+            k = text.find(close, j)
+            k = n if k < 0 else k
+            out.append((text[j:k], i, min(k + len(close), n)))
+            i = k + len(close)
+        elif m:
+            i = m.end()
+        else:
+            i += 1
+    return out
+
+
+def _macro_arg(text, i):
+    """The text inside the bracket that opens at text[i], strings skipped."""
+    depth, j = 0, i
+    while j < len(text):
+        c = text[j]
+        if c == '"':
+            j += 1
+            while j < len(text) and text[j] != '"':
+                j += 2 if text[j] == '\\' else 1
+        elif c in '([{':
+            depth += 1
+        elif c in ')]}':
+            depth -= 1
+            if depth == 0:
+                return text[i + 1:j]
+        j += 1
+    return text[i + 1:]
+
+
+def _include_prefix(arg, folder, crate):
+    """The folder an include!/include_str!/include_bytes! built from macro arguments ($name) reads
+    from: its leading literal pieces up to the last `/`, from the file's folder or (after
+    env!("CARGO_MANIFEST_DIR")) the crate's. None: no such folder, or one outside the tree."""
+    body = re.sub(r'^\s*concat\s*!\s*[(\[{]', '', arg)
+    prefix, base = '', folder
+    for piece in PIECE_RE.finditer(body):
+        if piece.group('lit') is not None:
+            prefix += _rust_unescape(piece.group('lit'))
+        elif piece.group('env') and not prefix:
+            base = crate
+        else:
+            break
+    prefix = prefix.replace('\\', '/')
+    if '/' not in prefix:
+        return None
+    return _resolve(base, prefix.rsplit('/', 1)[0] or '.')[0]
+
+
+def _cargo_config_bounded(data, toolchain):
+    """A parsed .cargo/config(.toml) or rust-toolchain(.toml) holds only keys that run nothing."""
+    if toolchain:
+        table = data.get('toolchain', {})
+        return set(data) <= {'toolchain'} and isinstance(table, dict) and set(table) <= TOOLCHAIN_KEYS
+    for key, value in data.items():
+        if key not in CARGO_CONFIG_KEYS:
+            return False
+        allowed = CARGO_CONFIG_KEYS[key]
+        if allowed is not None and (not isinstance(value, dict) or not set(value) <= allowed):
+            return False
+        if key == 'env' and (not isinstance(value, dict) or any(ENV_DENIED.search(k) for k in value)):
+            return False
+    return True
+
+
+def used_parts(root, reads, builds):
+    """Folded (_fold) repo-relative paths of the tree at root that /dev reads or builds.
+
+    Start: the read and build paths, every Rust file outside a crate's tests/, examples/ and benches/,
+    every toolchain file and Cargo config (rustup and cargo find them on their own), and root licence
+    files. Then, until nothing new turns up, every path a used file names:
+    - Rust: every string literal (escapes decoded, raw strings, concat! pieces joined), resolved from
+      the file's folder and its crate's folder; include!/include_str!/#[path] also from every folder
+      above (inline modules, macros) — one that leaves the tree from the file's folder: None. The
+      file an include!() or #[path] names is read as Rust code, whatever its extension. stringify!(x)
+      counts as the literal "x"; `mod x;` names x.rs and x/mod.rs beside the file or below its stem.
+    - include!() built from macro arguments ($name): its literal folder prefix becomes a base for
+      every literal of the crate's Rust files (of every crate, if the file has #[macro_export]);
+      without a literal prefix: None.
+    - "", "." or ".." alone (outside TOML) names nothing.
+    - TOML: every string value, not the keys; one that leaves the tree: None.
+    - Scripts: quoted strings and bare paths with a folder in them, from the file's folder.
+    - Read files: quoted, backticked and linked names and bare paths, from the file's folder and every
+      folder above it (not the file's own folders).
+    A document or data file they name counts as used; its own names are not followed. A folder they
+    name counts as used, but its files are followed only once named themselves — unless a Cargo
+    file names it (a workspace member, a path dependency): cargo builds it.
+    - A literal made of `..` only is a handle (unless a test such as starts_with("..") or == ".."
+      holds it): the file's other literals are resolved from it too.
+    - A name with a folder in it that does not exist, cut short to two or more characters
+      (concat!("x/in", "st.sh")), counts as every path beside it that starts with it.
+    - A wildcard literal shaped like a path glob (in code with a folder, letter or digit in it; not a
+      regex or format string) names every path it matches, `*` also across `/`.
+    - Files in a crate's tests/, examples/ or benches/ (not compiled by `cargo build`) count as used,
+      but their literals are followed only once a built file or a manifest names them.
+    {'.'} = everything: a Cargo file names the root. None = cannot be bounded — code that runs at
+    build time or a build that reaches outside the tree: a build script, a proc-macro crate, a
+    Cargo.toml, Cargo config or toolchain file that does not parse or sets more than aliases,
+    environment and plain build options, a binary Rust or TOML file, a symlink in or above the used
+    paths."""
+    root = Path(root)
+    files, links = _walk(root)
+    known = set()
+    for rel in list(files) + list(links):
+        segs = _fold(rel).split('/')
+        known.update('/'.join(segs[:i]) for i in range(1, len(segs) + 1))
+    manifests = {_fold(Path(r).parent.as_posix()) for r in files if Path(r).name.casefold() == 'cargo.toml'}
+    read_paths = {_fold(p).rstrip('/') for p in reads}
+    ordered = sorted(known)
+
+    def unbuilt(rel):
+        """A crate's tests/, examples/ or benches/ folder holding rel: `cargo build` does not compile it."""
+        f = _fold(rel)
+        for m in manifests:
+            rest = f if m == '.' else f[len(m) + 1:] if f.startswith(m + '/') else None
+            if rest and rest.split('/')[0] in ('tests', 'examples', 'benches') and '/' in rest:
+                return (rest.split('/')[0] if m == '.' else m + '/' + rest.split('/')[0])
+        return None
+
+    used = {_fold(p) for p in list(reads) + list(builds)} | \
+        {_fold(r) for r in files if '/' not in r and LICENSE_RE.match(r)} | \
+        {_fold(r) for r in files if r.casefold().endswith('.rs') and not unbuilt(r)} | \
+        {_fold(r) for r in files if Path(r).name.casefold() in ('rust-toolchain', 'rust-toolchain.toml') or
+         Path(r).parent.name.casefold() == '.cargo' and Path(r).name.casefold() in ('config', 'config.toml')}
+    follow = set(used)          # what is scanned: not the files of a folder only code or a document names
+    rust_files = set()          # named by include!() or #[path]: Rust code whatever the extension
+    macro_bases = {}            # crate ('*': every crate, #[macro_export]) -> folders an include! built from macro arguments reads from
+    file_names = {_fold(r) for r in files}
+
+    def covered(rel):
+        f = _fold(rel)
+        return '.' in used or any(f == u or f.startswith(u + '/') for u in used)
+
+    def named(path, literal):
+        """The path, or — for a name cut short with a folder in it (concat!("x/in", "st.sh")) — every
+        path that starts with it."""
+        f = _fold(path)
+        if f in known:
+            return [f]
+        if '/' not in literal.replace('\\', '/').strip('/') or len(f.rsplit('/', 1)[-1].strip('.')) < 2:
+            return []
+        i = bisect.bisect_left(ordered, f)
+        hits = []
+        while i < len(ordered) and ordered[i].startswith(f):
+            if ordered[i].count('/') == f.count('/'):
+                hits.append(ordered[i])
+            i += 1
+        return hits
+
+    def scan(rel):
+        """Followed: named itself, under a start path or a folder a Cargo file names — and inside an
+        unbuilt folder named by what is built, not only covered by a build path."""
+        f, folder = _fold(rel), unbuilt(rel)
+        return any((f == u or f.startswith(u + '/')) and (folder is None or u == folder or u.startswith(folder + '/'))
+                   for u in follow)
+
+    def add(p, cargo, glob=False):
+        """Count p as used; follow it too if it is a file or a Cargo file names it. A glob does not
+        reach into an unbuilt folder."""
+        if not covered(p) or not glob and unbuilt(p) or (cargo or p in file_names) and not any(p == u or p.startswith(u + '/') for u in follow):
+            used.add(p)
+            if cargo or p in file_names:
+                follow.add(p)
+
+    def ancestors(folder):
+        parts = folder.split('/') if folder not in ('', '.') else []
+        return ['/'.join(parts[:i]) or '.' for i in range(len(parts), -1, -1)]
+
+    scanned = set()
+    while '.' not in used:
+        for rel in links:
+            if covered(rel) or any(u.startswith(_fold(rel) + '/') for u in used):
+                return None
+        todo = [rel for rel in files if rel not in scanned and scan(rel)]
+        if not todo:
+            return used
+        for rel in todo:
+            scanned.add(rel)
+            path, name, folder = files[rel], Path(rel).name.casefold(), Path(rel).parent.as_posix()
+            ffolder = _fold(folder)
+            if name == 'build.rs' and ffolder in manifests:
+                return None
+            in_cargo_dir = ffolder.split('/')[-1] == '.cargo'
+            cargo_config = in_cargo_dir and name in ('config', 'config.toml')
+            toolchain = name in ('rust-toolchain', 'rust-toolchain.toml')
+            config = name == 'cargo.toml' or toolchain or in_cargo_dir
+            rust, toml = name.endswith('.rs') or _fold(rel) in rust_files, name.endswith('.toml') or config
+            if (rust or toml) and _is_binary(path):
+                return None
+            if _is_binary(path) and not (_is_script(rel, path) or Path(rel).suffix.lower() in TEXT_EXT):
+                continue
+            script = not (rust or toml) and _is_script(rel, path)
+            doc = not (rust or toml or script) and any(_fold(rel) == r or _fold(rel).startswith(r + '/') for r in read_paths)
+            if not (rust or toml or script or doc):
+                continue
+            text = _text(path)
+            crate = next((p for p in (ffolder.rsplit('/', i)[0] for i in range(ffolder.count('/') + 1)) if p in manifests), '.')
+            bases = {folder, crate}
+            extra = []          # (literal, bases) beyond the shared bases
+            handles = []
+            if toml:
+                data = None
+                try:
+                    data = tomllib.loads(text)
+                except (NameError, ValueError):
+                    if toolchain and re.fullmatch(r'\s*[\w.+-]+\s*', text):
+                        data = {}
+                    elif config:
+                        return None
+                if data is not None:
+                    if name == 'cargo.toml':
+                        package, lib = data.get('package', {}), data.get('lib', {})
+                        if not isinstance(package, dict) or not isinstance(lib, dict) or package.get('build', False) is not False \
+                                or lib.get('proc-macro') or lib.get('proc_macro') or \
+                                'proc-macro' in [str(t).replace('_', '-') for t in (lib.get('crate-type') or [])]:
+                            return None
+                    if (cargo_config or toolchain) and not _cargo_config_bounded(data, toolchain):
+                        return None
+                    pairs = list(_toml_values(data))
+                else:
+                    pairs = [(None, a or b) for a, b in TOML_LITERAL_RE.findall(text)]
+                if in_cargo_dir:
+                    bases.add(ffolder.rsplit('/', 1)[0] if '/' in ffolder else '.')
+                for key, value in pairs:
+                    v = value.replace('\\', '/').strip()
+                    if (key == 'path' and (v.startswith(('/', '~')) or re.match(r'[A-Za-z]:/', v))) or \
+                            ('/' in v or v == '..') and any(_resolve(b, v)[0] is None for b in bases):
+                        return None
+                literals = [v for _, v in pairs]
+                handles = literals
+            elif rust:
+                text = STRINGIFY_RE.sub(lambda mt: '"' + mt.group(1) + '"', text)
+                for mt in INCLUDE_MACRO_RE.finditer(text):
+                    arg = _macro_arg(text, mt.end() - 1)
+                    if '$' in arg:
+                        prefix = _include_prefix(arg, folder, crate)
+                        if prefix is None:
+                            return None
+                        scope = '*' if re.search(r'#\s*\[\s*macro_export', text) else crate   # who may call the macro
+                        if _fold(prefix) not in macro_bases.setdefault(scope, set()):
+                            macro_bases[scope].add(_fold(prefix))
+                            add(_fold(prefix), False)
+                            scanned -= {r for r in scanned if r.casefold().endswith('.rs') or _fold(r) in rust_files}
+                bases |= macro_bases.get('*', set()) | macro_bases.get(crate, set())
+                strings = _rust_strings(text)
+                literals = [v for v, _, _ in strings]
+                runs, run = [], []
+                for k, (v, start, _) in enumerate(strings):      # concat!("a/", "b.sh"): the joined name too
+                    if run and re.fullmatch(r'\s*,\s*', text[strings[k - 1][2]:start]):
+                        run.append(k)
+                    else:
+                        runs.append(run)
+                        run = [k]
+                    if not GUARD_RE.search(text[max(0, start - 60):start]):
+                        handles.append(v)
+                runs.append(run)
+                for run in filter(None, runs):
+                    joined = ''.join(strings[k][0] for k in run)
+                    if len(run) > 1:
+                        literals.append(joined)
+                    start = strings[run[0]][1]
+                    before = text[max(0, start - 60):start]
+                    if not INCLUDE_RE.search(before):
+                        continue
+                    for v in {strings[run[0]][0], joined}:
+                        if _resolve(folder, v)[0] is None:
+                            return None
+                        stripped = re.sub(r'^(?:\.\.?/)+', '', v.replace('\\', '/'))
+                        extra += [(v, ancestors(folder)), (stripped, ancestors(folder))]
+                        if CODE_INCLUDE_RE.search(before):
+                            for b in ancestors(folder):
+                                for t in (_resolve(b, v)[0], _resolve(b, stripped)[0]):
+                                    if t and _fold(t) in file_names and _fold(t) not in rust_files:
+                                        rust_files.add(_fold(t))
+                                        scanned -= {r for r in scanned if _fold(r) == _fold(t)}
+                stem = Path(rel).stem
+                for mt in MOD_RE.finditer(text):         # mod x; -> x.rs, x/mod.rs beside it or below the file's stem
+                    for d in {folder} | ({f'{folder}/{stem}'} if stem not in ('mod', 'lib', 'main') else set()):
+                        for cand in (f'{d}/{mt.group(1)}.rs', f'{d}/{mt.group(1)}/mod.rs'):
+                            cand = _fold(os.path.normpath(cand))
+                            if cand in file_names:
+                                add(cand, False)
+            else:
+                literals = [re.split(r'[#?]', mt.group(4), maxsplit=1)[0] if mt.group(4) is not None else
+                            next(g for g in mt.groups() if g is not None) for mt in QUOTED_RE.finditer(text)]
+                literals += PATH_TOKEN_RE.findall(text)
+                handles = LITERAL_RE.findall(text) if script else []
+                if doc:
+                    own = set(ancestors(ffolder)) | {_fold(rel)}
+                    extra = [(lit, ancestors(folder)) for lit in literals]
+            for lit in handles:
+                if '..' in lit.replace('\\', '/').split('/') and set(lit.replace('\\', '/').split('/')) <= {'', '.', '..'}:
+                    bases.update(p for p in (_resolve(b, lit)[0] for b in list(bases)) if p)
+            pairs = [(lit, bases) for lit in literals] + extra
+            for lit, lit_bases in pairs:
+                if not toml and set(lit.replace('\\', '/').strip().split('/')) <= {'', '.', '..'}:
+                    continue            # "", "." or ".." alone is a handle at most, not a name
+                for base in lit_bases:
+                    target, wild = _resolve(base, lit)
+                    if not target:
+                        continue
+                    if doc and _fold(target) in own:
+                        continue
+                    if wild:
+                        if not (GLOB_PATH_RE.fullmatch(lit) and (config or re.search(r'[A-Za-z0-9/]', lit))):
+                            continue
+                        pattern = _fold(target)
+                        fixed = re.split(r'[*?\[]', pattern)[0]
+                        i = bisect.bisect_left(ordered, fixed)
+                        while i < len(ordered) and ordered[i].startswith(fixed):
+                            if fnmatch.fnmatchcase(ordered[i], pattern):
+                                add(ordered[i], toml, glob=True)
+                            i += 1
+                    elif target == '.':
+                        if config:
+                            used.add('.')
+                    else:
+                        for p in named(target, lit):
+                            add(p, toml)
+    return used
+
+
+def unused_by_dev(rel, root, used):
+    """True only for a regular file inside the tree, reached without a symlink, outside used (used_parts)."""
+    if used is None or '.' in used or not isinstance(rel, str) or '\\' in rel or rel.startswith('/'):
+        return False
+    segs = rel.split('/')
+    if any(seg in ('', '.', '..') for seg in segs):
+        return False
+    root = Path(root)
+    if any(root.joinpath(*segs[:i]).is_symlink() for i in range(1, len(segs) + 1)):
+        return False
+    real_root, real = os.path.realpath(root), os.path.realpath(root / rel)
+    if not real.startswith(real_root + os.sep) or not os.path.isfile(real):
+        return False
+    folded = _fold(rel)
+    return not any(folded == u or folded.startswith(u + '/') for u in used)
+
+
 def _same_bytes(a, b):
     def digest(p):
         h = hashlib.sha256()
@@ -506,9 +974,16 @@ def check(source, old, new, contract):
         if so and sn > 2 * so:
             findings.append({'kind': 'size-jump', 'detail': f'{rel}: {so} -> {sn} bytes ({sn / so:.1f}x)'})
 
-    refs = []   # computed on first use
+    refs, used, builds = [], [], build_paths(source, contract)   # refs, used: computed on first use
 
     def add(kind, rel, detail):
+        if builds is not None and kind in UNUSED_DEMOTABLE:
+            if not used:
+                used.append(used_parts(new, reads, builds))
+            if unused_by_dev(rel, new, used[0]):
+                findings.append({'kind': UNUSED_KIND, 'detail': f'{kind} {detail} (outside what /dev reads or '
+                                 'builds of this source and every file they name)'})
+                return
         if kind in DEMOTABLE:
             if not refs:
                 refs.append(claude_code_refs(new))
