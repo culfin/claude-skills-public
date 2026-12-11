@@ -10,8 +10,8 @@ this repository, own review) and every skill `/dev` does not reference.
 `reads` are paths relative to the source root. `design/INDEX.md`, `stack/INDEX.md` and
 `scripts/check-superpowers.py` there are references the checker resolves to their rows or required paths;
 they belong to `/dev`, not to a candidate. `builds` names what `/dev` builds from a source (`—`: nothing
-declared, every file counts as used); hook, settings, pipe-to-shell and install findings outside the
-read and build paths and the files they name do not hold the update. A new use
+declared, every file counts as used); hook and install findings outside the read and build paths and
+the files they name do not hold the update while the built Rust code is unchanged. A new use
 of a source adds its paths here in the same commit.
 
 | id | kind | location | reads | overrides | builds |

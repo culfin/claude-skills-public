@@ -8,8 +8,9 @@ any text file, network calls in scripts, new or retargeted symlinks, a changed l
 files that more than doubled. Read-only: no network, no writes. A source under $DEV_STACK_DIR is
 scanned only where /dev reads it: the folders of its stack/INDEX.md read paths and its other
 read paths; every other source is scanned as a whole tree. A row whose `builds` column (6th, optional)
-names what /dev builds from the source reports a hook, settings, pipe-to-shell or install finding
-outside the read and build paths and every file they name as not-used-by-dev (used_parts).
+names what /dev builds from the source reports a hook or install finding outside the read and build
+paths and every file they name as not-used-by-dev (used_parts) — never a settings or pipe-to-shell
+finding, and nothing at all once a built Rust file is new or changed (built_code_changed).
 
 Usage: check-source-update.py --source <id> --old <dir> --new <dir> [--contract sources.md]
 Prints {"source", "deterministic": "ok|findings", "findings": [{"kind", "detail"}]} as JSON.
@@ -95,7 +96,7 @@ OUTSIDE_KIND, DEMOTABLE = 'outside-claude-code', ('new-hook', 'new-install-step'
 # A row that declares `builds`: a pattern finding outside what /dev reads or builds (used_parts) is
 # reported as not-used-by-dev (not a hold kind). Fail-closed like outside-claude-code.
 UNUSED_KIND = 'not-used-by-dev'
-UNUSED_DEMOTABLE = ('new-hook', 'new-settings-json', 'new-pipe-to-shell', 'new-install-step')
+UNUSED_DEMOTABLE = ('new-hook', 'new-install-step')   # never settings or pipe-to-shell: built code can compose a path at runtime
 LITERAL_RE = re.compile(r'"((?:[^"\\\n]|\\.)*)"')
 TOML_LITERAL_RE = re.compile(r'"((?:[^"\\\n]|\\.)*)"|\'([^\'\n]*)\'')
 QUOTED_RE = re.compile(r'"([^"\n]*)"|\'([^\'\n]*)\'|`([^`\n]*)`|\]\(\s*<?([^)\s>]+)')   # a script or a read file
@@ -116,7 +117,9 @@ RUST_ESCAPES = {'n': '\n', 't': '\t', 'r': '\r', '0': '\0'}
 CARGO_CONFIG_KEYS = {'alias': None, 'env': None, 'term': None, 'cargo-new': None, 'future-incompat-report': None,
                      'build': {'jobs', 'target', 'target-dir', 'incremental', 'dep-info-basedir', 'pipelining'}}
 TOOLCHAIN_KEYS = {'channel', 'components', 'targets', 'profile'}
-ENV_DENIED = re.compile(r'^(LD_|DYLD_|RUST|CARGO|PATH$)|PRELOAD|LIBRARY', re.I)   # [env] that steers what runs
+# [env] keys a Cargo config may set: they steer no compiler, linker or build script. Anything else (CC, *_DIR,
+# RUSTFLAGS, ...) can change what runs at build time. IMPECCABLE_MAX_CONCURRENT_BROWSERS: the detector's test browser limit.
+ENV_ALLOWED = {'RUST_BACKTRACE', 'RUST_LIB_BACKTRACE', 'RUST_LOG', 'NO_COLOR', 'IMPECCABLE_MAX_CONCURRENT_BROWSERS'}
 HARNESS_DIRS = {'.codex-plugin', '.cursor-plugin', '.opencode', '.kimi-plugin', '.muse-plugin',
                 '.hermes-plugin', '.devin-plugin', '.antigravity-plugin'}
 NOTES_RE = re.compile(r'^(RELEASE[-_]?NOTES|CHANGELOG)([-._][\w.-]*)?$', re.I)   # root level only
@@ -657,7 +660,8 @@ def _cargo_config_bounded(data, toolchain):
         allowed = CARGO_CONFIG_KEYS[key]
         if allowed is not None and (not isinstance(value, dict) or not set(value) <= allowed):
             return False
-        if key == 'env' and (not isinstance(value, dict) or any(ENV_DENIED.search(k) for k in value)):
+        if key == 'env' and (not isinstance(value, dict) or
+                             any(k not in ENV_ALLOWED or not isinstance(v, str) for k, v in value.items())):
             return False
     return True
 
@@ -678,6 +682,8 @@ def used_parts(root, reads, builds):
       without a literal prefix: None.
     - "", "." or ".." alone (outside TOML) names nothing.
     - TOML: every string value, not the keys; one that leaves the tree: None.
+    - Rust and TOML: every path inside a longer or a format string ("{}/x/y.sh", "sh x/y.sh") too, also
+      from every folder above; in TOML one that leaves the tree: None.
     - Scripts: quoted strings and bare paths with a folder in them, from the file's folder.
     - Read files: quoted, backticked and linked names and bare paths, from the file's folder and every
       folder above it (not the file's own folders).
@@ -695,7 +701,7 @@ def used_parts(root, reads, builds):
     {'.'} = everything: a Cargo file names the root. None = cannot be bounded — code that runs at
     build time or a build that reaches outside the tree: a build script, a proc-macro crate, a
     Cargo.toml, Cargo config or toolchain file that does not parse or sets more than aliases,
-    environment and plain build options, a binary Rust or TOML file, a symlink in or above the used
+    environment keys on ENV_ALLOWED (plain strings) and plain build options, a binary Rust or TOML file, a symlink in or above the used
     paths."""
     root = Path(root)
     files, links = _walk(root)
@@ -716,11 +722,11 @@ def used_parts(root, reads, builds):
                 return (rest.split('/')[0] if m == '.' else m + '/' + rest.split('/')[0])
         return None
 
-    used = {_fold(p) for p in list(reads) + list(builds)} | \
+    used = _Used({_fold(p) for p in list(reads) + list(builds)} | \
         {_fold(r) for r in files if '/' not in r and LICENSE_RE.match(r)} | \
         {_fold(r) for r in files if r.casefold().endswith('.rs') and not unbuilt(r)} | \
         {_fold(r) for r in files if Path(r).name.casefold() in ('rust-toolchain', 'rust-toolchain.toml') or
-         Path(r).parent.name.casefold() == '.cargo' and Path(r).name.casefold() in ('config', 'config.toml')}
+         Path(r).parent.name.casefold() == '.cargo' and Path(r).name.casefold() in ('config', 'config.toml')})
     follow = set(used)          # what is scanned: not the files of a folder only code or a document names
     rust_files = set()          # named by include!() or #[path]: Rust code whatever the extension
     macro_bases = {}            # crate ('*': every crate, #[macro_export]) -> folders an include! built from macro arguments reads from
@@ -772,6 +778,7 @@ def used_parts(root, reads, builds):
                 return None
         todo = [rel for rel in files if rel not in scanned and scan(rel)]
         if not todo:
+            used.rust_files = rust_files
             return used
         for rel in todo:
             scanned.add(rel)
@@ -825,6 +832,9 @@ def used_parts(root, reads, builds):
                     if (key == 'path' and (v.startswith(('/', '~')) or re.match(r'[A-Za-z]:/', v))) or \
                             ('/' in v or v == '..') and any(_resolve(b, v)[0] is None for b in bases):
                         return None
+                    for token in PATH_TOKEN_RE.findall(v):      # "sh ../../x.sh", "--manifest-path=../x"
+                        if any(_resolve(b, token)[0] is None for b in bases):
+                            return None
                 literals = [v for _, v in pairs]
                 handles = literals
             elif rust:
@@ -887,6 +897,10 @@ def used_parts(root, reads, builds):
                 if doc:
                     own = set(ancestors(ffolder)) | {_fold(rel)}
                     extra = [(lit, ancestors(folder)) for lit in literals]
+            if rust or toml:    # a path inside a longer or a format string ("{}/x/y.sh"): also from every folder above
+                tokens = [t for lit in literals for t in PATH_TOKEN_RE.findall(lit.replace('\\', '/')) if t != lit]
+                literals = literals + tokens
+                extra += [(t, ancestors(folder)) for t in tokens]
             for lit in handles:
                 if '..' in lit.replace('\\', '/').split('/') and set(lit.replace('\\', '/').split('/')) <= {'', '.', '..'}:
                     bases.update(p for p in (_resolve(b, lit)[0] for b in list(bases)) if p)
@@ -916,7 +930,26 @@ def used_parts(root, reads, builds):
                     else:
                         for p in named(target, lit):
                             add(p, toml)
+    used.rust_files = rust_files
     return used
+
+
+class _Used(set):
+    """used_parts(): the folded used paths; .rust_files = files an include!() or #[path] reads as Rust code."""
+    rust_files = frozenset()
+
+
+def built_code_changed(old, new, used):
+    """A Rust file in the used parts (or a file included as Rust code) that is new or differs from the old
+    version: such code can compose a path at runtime that no literal shows, so nothing is demoted."""
+    files, _ = _walk(Path(new))
+    for rel, path in files.items():
+        f = _fold(rel)
+        if (rel.casefold().endswith('.rs') or f in used.rust_files) and any(f == u or f.startswith(u + '/') for u in used):
+            before = Path(old) / rel
+            if before.is_symlink() or not _same_bytes(before, path):
+                return True
+    return False
 
 
 def unused_by_dev(rel, root, used):
@@ -979,7 +1012,8 @@ def check(source, old, new, contract):
     def add(kind, rel, detail):
         if builds is not None and kind in UNUSED_DEMOTABLE:
             if not used:
-                used.append(used_parts(new, reads, builds))
+                parts = used_parts(new, reads, builds)
+                used.append(None if parts is None or built_code_changed(old, new, parts) else parts)
             if unused_by_dev(rel, new, used[0]):
                 findings.append({'kind': UNUSED_KIND, 'detail': f'{kind} {detail} (outside what /dev reads or '
                                  'builds of this source and every file they name)'})

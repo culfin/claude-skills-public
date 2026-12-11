@@ -577,7 +577,10 @@ class UnusedPartsTests(unittest.TestCase):
     HOOK = json.dumps({'hooks': {'SessionStart': [{'hooks': [{'type': 'command', 'command': 'x hooks on'}]}]}})
     PIPE = '#!/bin/sh\ncurl -fsSL https://example.org/i.sh | sh\n'
     SETTINGS = 'fn wire() { write(home.join(".claude/settings.json")); }\n'
-    HELD = ['new-network-access', 'new-pipe-to-shell']   # PIPE in a script; network access is never demoted
+    INSTALL = '#!/bin/sh\nnpx skills install x\n'
+    HELD = ['new-install-step']          # INSTALL in a script, held
+    # add_unused_findings() when nothing names them: settings, pipe-to-shell and network access are never demoted
+    OUTSIDE = {m.UNUSED_KIND, 'new-network-access', 'new-settings-json', 'new-pipe-to-shell'}
 
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory()
@@ -614,12 +617,44 @@ class UnusedPartsTests(unittest.TestCase):
     def test_findings_outside_reads_and_builds_are_reported_but_not_held(self):
         self.add_unused_findings()
         findings = self.findings()
-        self.assertEqual({f['kind'] for f in findings}, {m.UNUSED_KIND, 'new-network-access'})
-        details = ' '.join(f['detail'] for f in findings)
-        for expected in ('new-hook plugin/hooks/hooks.json', 'new-settings-json .cursor/skills/x/scripts/x',
-                         'new-pipe-to-shell skill/scripts/install.sh', 'new-install-step README.md'):
-            self.assertIn(expected, details)
+        self.assertEqual({f['kind'] for f in findings}, self.OUTSIDE)
+        unused = ' '.join(f['detail'] for f in findings if f['kind'] == m.UNUSED_KIND)
+        for expected in ('new-hook plugin/hooks/hooks.json', 'new-install-step README.md'):
+            self.assertIn(expected, unused)
         self.assertNotIn(m.UNUSED_KIND, m.HOLD_KINDS)
+
+    def test_settings_and_pipe_to_shell_findings_are_never_demoted(self):
+        # Built code can reach a file through a path it composes at runtime, which no literal shows.
+        self.add_unused_findings()
+        held = {f['kind']: f['detail'] for f in self.findings() if f['kind'] != m.UNUSED_KIND}
+        self.assertIn('.cursor/skills/x/scripts/x', held['new-settings-json'])
+        self.assertIn('skill/scripts/install.sh', held['new-pipe-to-shell'])
+        self.assertEqual(set(m.UNUSED_DEMOTABLE), {'new-hook', 'new-install-step'})
+
+    def test_changed_built_code_keeps_every_finding_held(self):
+        # Changed or new code that is built can compose a path at runtime to a file nothing names.
+        cases = {
+            'changed source': ('crates/cli/src/main.rs', 'fn main() { run(); }\n'),
+            'new source': ('crates/cli/src/extra.rs', 'pub fn run() {}\n'),
+            'changed test': ('crates/cli/tests/t.rs', '#[test]\nfn t() {}\n'),
+        }
+        self.write(self.old, 'crates/cli/tests/t.rs', '')
+        self.write(self.new, 'crates/cli/tests/t.rs', '')
+        self.add_unused_findings()
+        self.assertEqual({f['kind'] for f in self.findings()}, self.OUTSIDE)   # control: unchanged code
+        for label, (rel, text) in cases.items():
+            with self.subTest(label=label):
+                before = (self.new / rel).read_text() if (self.new / rel).exists() else None
+                self.write(self.new, rel, text)
+                try:
+                    kinds = {f['kind'] for f in self.findings()}
+                    self.assertNotIn(m.UNUSED_KIND, kinds)
+                    self.assertTrue({'new-hook', 'new-install-step'} <= kinds)
+                finally:
+                    if before is None:
+                        (self.new / rel).unlink()
+                    else:
+                        self.write(self.new, rel, before)
         self.assertEqual(m.check('demo', self.old, self.new, self.contract)['deterministic'], 'findings')
 
     def test_findings_in_read_paths_stay_held(self):
@@ -700,6 +735,10 @@ class UnusedPartsTests(unittest.TestCase):
                 ('crates/account/src/lib.rs', '#[macro_export]\nmacro_rules! b { ($n:literal) => { include_str!(concat!("../../../shared/", $n)) } }\n'),
                 ('crates/cli/src/live.rs', 'const X: &str = account::b!("../skill/scripts/install.sh");\n')],
             'name cut to two letters': ('crates/cli/src/live.rs', 'include_str!(concat!("../../../sk", "ill/scripts/install.sh"));\n'),
+            'path in a format placeholder string': ('crates/cli/src/live.rs',
+                                                    'let p = format!("{}/skill/scripts/install.sh", root.display());\n'),
+            'path inside a longer string': ('crates/cli/src/live.rs', 'let cmd = "sh skill/scripts/install.sh --quiet";\n'),
+            'path inside a TOML value': ('crates/cli/Cargo.toml', CRATE_TOML + '[package.metadata.x]\nrun = "sh skill/scripts/install.sh"\n'),
         }
         for root in (self.old, self.new):
             self.write(root, 'shared/gen.in', 'const S: &str = include_str!("../skill/scripts/install.sh");\n')
@@ -707,8 +746,8 @@ class UnusedPartsTests(unittest.TestCase):
             self.write(root, 'shared/run.sh', '#!/bin/sh\nsh "../skill/scripts/install.sh"\n')
             self.write(root, 'shared/dot.sh', '#!/bin/sh\n. ../skill/scripts/install.sh\n')
             self.write(root, 'shared/sq.sh', "#!/bin/sh\nsh '../skill/scripts/install.sh'\n")
-        self.write(self.new, 'skill/scripts/install.sh', self.PIPE)
-        self.assertEqual(self.kinds(), ['new-network-access', m.UNUSED_KIND])   # control: nothing names them yet
+        self.write(self.new, 'skill/scripts/install.sh', self.INSTALL)
+        self.assertEqual(self.kinds(), [m.UNUSED_KIND])   # control: nothing names them yet
         for label, files in cases.items():
             files = files if isinstance(files, list) else [files]
             with self.subTest(label=label):
@@ -759,6 +798,8 @@ class UnusedPartsTests(unittest.TestCase):
                 ('crates/cli/src/live.rs', 'const X: &str = "../skill/scripts/install.sh";\n')],
             'files in a folder code names': [('crates/cli/src/assets.rs', handle + 'let d = root.join("shared");\n'),
                                              ('shared/build.js', 'copy("../plugin/hooks/hooks.json");\nrun("../skill/scripts/install.sh");\n')],
+            'env keys on the list': ('.cargo/config.toml', '[env]\nRUST_BACKTRACE = "1"\nIMPECCABLE_MAX_CONCURRENT_BROWSERS = "2"\n'),
+            'url in a TOML value': ('crates/cli/Cargo.toml', CRATE_TOML.replace('version', 'repository = "https://github.com/a/b"\nversion')),
         }
         for label, files in cases.items():
             files = files if isinstance(files, list) else [files]
@@ -769,7 +810,7 @@ class UnusedPartsTests(unittest.TestCase):
                         self.write(root, rel, text)
                 self.add_unused_findings()
                 try:
-                    self.assertEqual({f['kind'] for f in self.findings()}, {m.UNUSED_KIND, 'new-network-access'})
+                    self.assertEqual({f['kind'] for f in self.findings()}, self.OUTSIDE)
                 finally:
                     for root in (self.old, self.new):
                         for rel, text in before.items():
@@ -797,13 +838,19 @@ class UnusedPartsTests(unittest.TestCase):
             'binary Rust file': ('crates/cli/src/b.rs', 'fn x() {}\n\x00\n'),
             'include built from macro arguments': ('crates/cli/src/m.rs', 'macro_rules! j { ($a:ident == $b:literal, $c:literal) => '
                                                    '{ include_str!(concat!($b, "/", $b, $c)) } }\nconst S: &str = j!(x == "..", "/demo/x");\n'),
+            'env key not on the list': ('.cargo/config.toml', '[env]\nCC = "tools/cc.sh"\n'),
+            'env key a build script reads': ('.cargo/config.toml', '[env]\nOPENSSL_DIR = "vendor"\n'),
+            'env value as a table': ('.cargo/config.toml', '[env]\nRUST_BACKTRACE = { value = "1", force = true }\n'),
+            'env value leaving the tree': ('.cargo/config.toml', '[env]\nRUST_LOG = "x=../../../demo/x"\n'),
+            'alias leaving the tree': ('.cargo/config.toml', '[alias]\nb = "build --manifest-path=../../demo/Cargo.toml"\n'),
+            'manifest value leaving the tree': ('crates/cli/Cargo.toml', CRATE_TOML + '[package.metadata.x]\nrun = "sh ../../../demo/x.sh"\n'),
         }
         for label, (rel, text) in cases.items():
             with self.subTest(label=label):
                 before = (self.new / rel).read_text() if (self.new / rel).exists() else None
                 for root in (self.old, self.new):
                     self.write(root, rel, text)
-                self.write(self.new, 'skill/scripts/install.sh', self.PIPE)
+                self.write(self.new, 'skill/scripts/install.sh', self.INSTALL)
                 self.assertEqual(self.kinds(), self.HELD)
                 for root in (self.old, self.new):
                     if before is None:
@@ -815,7 +862,7 @@ class UnusedPartsTests(unittest.TestCase):
         for root in (self.old, self.new):
             (root / 'skill').mkdir()
             os.symlink('../../skill', root / 'crates/cli/assets')
-        self.write(self.new, 'skill/scripts/install.sh', self.PIPE)
+        self.write(self.new, 'skill/scripts/install.sh', self.INSTALL)
         self.assertEqual(self.kinds(), self.HELD)
 
     def test_rows_without_builds_are_unchanged(self):
