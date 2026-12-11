@@ -2,6 +2,23 @@
 
 Why things changed, not just what. Rules in the skills stay free of history; it lives here.
 
+## v4.70.1 — 2026-12-11
+
+**dev** — A security review of v4.70.0 found two gaps in `check-source-update.py`.
+- The `not-used-by-dev` demotion relies on following literal paths through code that `/dev` builds and runs. That code can compose a path at runtime that no literal shows.
+- The Cargo `[env]` check was a denylist, so keys a compiler wrapper or a dependency's build script reads (`CC`, `OPENSSL_DIR`, …) passed.
+
+**Now**
+- `new-settings-json` and `new-pipe-to-shell` are never demoted. Only `new-hook` and `new-install-step` can become `not-used-by-dev`.
+- Nothing is demoted once a Rust file in the used parts, or a file included as Rust code, is new or differs from the old version (`built_code_changed`). Changed built code can reach any file at runtime, so a static name check proves nothing for that version. Unchanged code was part of the version accepted before, so how it reaches files is not new.
+- A path inside a longer Rust or TOML string counts as named, including in a format string (`"{}/x/y.sh"`, `"sh x/y.sh"`). It is also resolved from every folder above the file.
+- A path-shaped substring of a TOML value that leaves the tree fails closed, for example in an alias (`--manifest-path=../x`) or an `[env]` value.
+- `[env]` in a Cargo config is an allowlist (`ENV_ALLOWED`: `RUST_BACKTRACE`, `RUST_LIB_BACKTRACE`, `RUST_LOG`, `NO_COLOR`, and the detector's test browser limit), with plain string values only. Any other key, or a table value, fails closed.
+
+On the current detector update the built crates changed (43 Rust files), so all 192 findings hold again, as before v4.70.0. Without the changed-code rule, 105 findings would be demoted.
+
+Tests: `unittest discover`: 948 OK (1 skipped); `pytest dev/tests`: 1255 passed, 1 skipped, 1 failed (`test_base_run::test_sigterm_cleans_up`, a timing test outside this change, under load next to the unittest run; passes alone and in the unittest run). The held-file cases now use an install step as the marker, because pipe-to-shell is no longer demotable. New cases cover settings and pipe findings (always held), changed, new and changed-test Rust files (nothing demoted), paths in format strings, in longer strings and in TOML values (held), `[env]` keys off the list, table values, and paths leaving the tree in `[env]`, aliases and manifests (fail closed), and listed `[env]` keys and URLs (still demoted). Skill instructions are unchanged apart from one sentence in `sources.md` that names what may still be demoted, so `claude plugin eval` was not run.
+
 ## v4.70.0 — 2026-12-11
 
 **dev** — The design detector source ships copies of its skill for many harnesses, plugin manifests, test fixtures and docs. `check-source-update.py` held every update of it for hook, settings, pipe-to-shell and install patterns in those files, although `/dev` only reads its design index and builds its detector crates. One update gave 192 findings, almost all of them in files `/dev` never reads, builds or runs.
