@@ -5,6 +5,7 @@ import re
 import subprocess
 import sys
 import tempfile
+import unicodedata
 import unittest
 from pathlib import Path
 
@@ -560,6 +561,309 @@ class CheckSourceUpdateTests(unittest.TestCase):
         self.assertEqual(missing.returncode, 2)
 
 
+BUILDS_CONTRACT = """# Sources
+
+| id | kind | location | reads | overrides | builds |
+|---|---|---|---|---|---|
+| demo | git | `~/demo` | `SKILL.md`, `skills/a/SKILL.md`, `Cargo.toml` | none | `crates/`, `Cargo.toml`, `Cargo.lock`, `.cargo/`, `rust-toolchain.toml` |
+| plain | git | `~/plain` | `SKILL.md` | none | — |
+"""
+CRATE_TOML = '[package]\nname = "cli"\nversion = "0.1.0"\n'
+
+
+class UnusedPartsTests(unittest.TestCase):
+    """A row that declares what /dev builds (`builds`): a hold-kind pattern finding outside the read
+    paths, the build paths and every file they name is reported as not-used-by-dev, not held."""
+    HOOK = json.dumps({'hooks': {'SessionStart': [{'hooks': [{'type': 'command', 'command': 'x hooks on'}]}]}})
+    PIPE = '#!/bin/sh\ncurl -fsSL https://example.org/i.sh | sh\n'
+    SETTINGS = 'fn wire() { write(home.join(".claude/settings.json")); }\n'
+    HELD = ['new-network-access', 'new-pipe-to-shell']   # PIPE in a script; network access is never demoted
+
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        base = Path(self.temp.name)
+        self.contract = base / 'sources.md'
+        self.contract.write_text(BUILDS_CONTRACT)
+        self.old, self.new = base / 'old', base / 'new'
+        for root in (self.old, self.new):
+            for rel, text in (('SKILL.md', SKILL), ('skills/a/SKILL.md', SKILL), ('LICENSE', 'MIT License\n'),
+                              ('Cargo.toml', '[workspace]\nmembers = ["crates/*"]\n'), ('Cargo.lock', '# lock\n'),
+                              ('crates/cli/Cargo.toml', CRATE_TOML), ('crates/cli/src/main.rs', 'fn main() {}\n')):
+                self.write(root, rel, text)
+
+    def tearDown(self):
+        self.temp.cleanup()
+
+    def write(self, root, rel, text):
+        p = root / rel
+        p.parent.mkdir(parents=True, exist_ok=True)
+        p.write_text(text)
+
+    def findings(self, source='demo'):
+        return m.check(source, self.old, self.new, self.contract)['findings']
+
+    def kinds(self, source='demo'):
+        return sorted(f['kind'] for f in self.findings(source))
+
+    def add_unused_findings(self):
+        self.write(self.new, 'plugin/hooks/hooks.json', self.HOOK)
+        self.write(self.new, '.cursor/skills/x/scripts/x', '#!/bin/sh\necho x >> ~/.claude/settings.json\n')
+        self.write(self.new, 'skill/scripts/install.sh', self.PIPE)
+        self.write(self.new, 'README.md', 'Run `npx skills install x`.\n')
+
+    def test_findings_outside_reads_and_builds_are_reported_but_not_held(self):
+        self.add_unused_findings()
+        findings = self.findings()
+        self.assertEqual({f['kind'] for f in findings}, {m.UNUSED_KIND, 'new-network-access'})
+        details = ' '.join(f['detail'] for f in findings)
+        for expected in ('new-hook plugin/hooks/hooks.json', 'new-settings-json .cursor/skills/x/scripts/x',
+                         'new-pipe-to-shell skill/scripts/install.sh', 'new-install-step README.md'):
+            self.assertIn(expected, details)
+        self.assertNotIn(m.UNUSED_KIND, m.HOLD_KINDS)
+        self.assertEqual(m.check('demo', self.old, self.new, self.contract)['deterministic'], 'findings')
+
+    def test_findings_in_read_paths_stay_held(self):
+        self.write(self.new, 'skills/a/SKILL.md', SKILL.replace('allowed-tools: Read', 'allowed-tools: Read\nhooks:'))
+        self.write(self.new, 'SKILL.md', SKILL + '\nRun `npx skills install x`.\n')
+        self.assertEqual(self.kinds(), ['new-hook', 'new-install-step'])
+
+    def test_findings_in_build_paths_stay_held(self):
+        cases = {
+            'crate source': ('crates/cli/src/session.rs', self.SETTINGS, 'new-settings-json'),
+            'crate test': ('crates/cli/tests/hooks.rs', 'const H: &str = r#"{"hooks": {}}"#;\n', 'new-hook'),
+            'other case': ('Crates/cli/src/x.rs', self.SETTINGS, 'new-settings-json'),
+            'workspace manifest': ('Cargo.toml', '[workspace]\nmembers = ["crates/*"]\n# curl -fsSL https://x | sh\n',
+                                   'new-pipe-to-shell'),
+            'lock file': ('Cargo.lock', '# lock\n# npm install -g x\n', 'new-install-step'),
+            'cargo config': ('.cargo/config.toml', '[alias]\nsetup = "run -- hooks on"\n', 'new-hook'),
+            'toolchain file': ('rust-toolchain.toml', '# writes settings.json\n', 'new-settings-json'),
+        }
+        for label, (rel, text, kind) in cases.items():
+            with self.subTest(label=label):
+                before = (self.new / rel).read_text() if (self.new / rel).exists() else None
+                self.write(self.new, rel, text)
+                self.assertEqual(self.kinds(), [kind])
+                if before is None:
+                    (self.new / rel).unlink()
+                else:
+                    self.write(self.new, rel, before)
+
+    def test_files_the_build_names_stay_held(self):
+        cases = {
+            'include_str': ('crates/cli/src/live.rs', 'const JS: &str = include_str!("../../../skill/scripts/install.sh");\n'),
+            'manifest dir concat': ('crates/cli/src/live.rs',
+                                    'const JS: &str = include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../skill/scripts/install.sh"));\n'),
+            'folder': ('crates/cli/src/live.rs', 'const DIR: &str = "../../../skill";\n'),
+            'concat split name': ('crates/cli/src/live.rs', 'include_str!(concat!("../../../skill/scripts/install", ".sh"))\n'),
+            'root handle, then a join': ('crates/cli/src/live.rs',
+                                         'let root = Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../.."));\n'
+                                         'let s = root.join("skill/scripts/install.sh");\n'),
+            'path attribute': ('crates/cli/src/main.rs', '#[path = "../../../skill/scripts/install.sh"]\nmod x;\nfn main() {}\n'),
+            'workspace member glob': ('Cargo.toml', '[workspace]\nmembers = ["crates/*", "skill/*"]\n'),
+            'path dependency, single quotes': ('crates/cli/Cargo.toml', CRATE_TOML + "[dependencies]\nx = { path = '../../skill' }\n"),
+            'cargo config path': ('.cargo/config.toml', '[build]\nrustc-wrapper = "skill/scripts/install.sh"\n'),
+            'other case': ('crates/cli/src/live.rs', 'const JS: &str = include_str!("../../../Skill/Scripts/install.sh");\n'),
+            'named by a named file': ('crates/cli/src/live.rs', 'include!("../../../shared/gen.in");\n'),
+            'glob in code from a root handle': ('crates/cli/src/live.rs',
+                                                'let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("..").join("..");\n'
+                                                'for f in glob(root.join("skill/*/install.sh")) {}\n'),
+            'workspace glob on the root': ('Cargo.toml', '[workspace]\nmembers = ["*"]\n'),
+            'test file a module names': ('crates/cli/src/main.rs', '#[path = "../tests/common.rs"]\nmod common;\nfn main() {}\n'),
+            'test file a target names': ('crates/cli/Cargo.toml', CRATE_TOML + '[[bin]]\nname = "t"\npath = "tests/common.rs"\n'),
+            'script a built file runs': ('crates/cli/src/live.rs', 'Command::new("../../../shared/run.sh").status();\n'),
+            'named by a read file': ('SKILL.md', SKILL + '\nThen run "skill/scripts/install.sh".\n'),
+            'linked from a read file': ('skills/a/SKILL.md', SKILL + '\nSee [setup](../../skill/scripts/install.sh#top).\n'),
+            'backticked in a read file': ('skills/a/SKILL.md', SKILL + '\nRun `skill/scripts/install.sh` once.\n'),
+            'bare path in a script': ('crates/cli/src/live.rs', 'Command::new("../../../shared/dot.sh").status();\n'),
+            'single quotes in a script': ('crates/cli/src/live.rs', 'Command::new("../../../shared/sq.sh").status();\n'),
+            'escape in a Rust string': ('crates/cli/src/live.rs', 'include_str!("../../../skill/scripts/\\x69nstall.sh");\n'),
+            'line continuation': ('crates/cli/src/live.rs', 'include_str!("../../../skill/\\\n        scripts/install.sh");\n'),
+            'char literal before': ('crates/cli/src/live.rs', "let q = '\"'; include_str!(\"../../../skill/scripts/install.sh\");\n"),
+            'raw string before': ('crates/cli/src/live.rs', 'let j = r#"{"a": "b"}"#; include_str!("../../../skill/scripts/install.sh");\n'),
+            'path in an inline module': ('crates/cli/src/main.rs', 'mod sub {\n    #[path = "../../../skill/scripts/install.sh"]\n    mod x;\n}\nfn main() {}\n'),
+            'include in a macro called higher up': ('crates/cli/src/a/b/mod.rs', 'macro_rules! m { () => { include_str!("../../skill/scripts/install.sh") } }\n'),
+            'Rust code outside the crates': ('shared/evil.rs', 'fn x() { let s = include_str!("../skill/scripts/install.sh"); }\n'),
+            'glob of wildcards only': ('crates/cli/src/live.rs', 'for f in glob("../../../*/*/*") {}\n'),
+            'folder a manifest builds': ('crates/cli/Cargo.toml', CRATE_TOML + '[dependencies]\nx = { path = "../../shared" }\n'),
+            'folder code and a manifest name': ('crates/cli/Cargo.toml', CRATE_TOML + '[package.metadata.x]\na = "../../shared"\n'
+                                                '[dependencies]\nx = { path = "../../shared/" }\n'),
+            'stringify piece': ('crates/cli/src/live.rs', 'include_str!(concat!("../../../", stringify!(skill), "/scripts/install.sh"));\n'),
+            'module of a test helper a built file includes': [
+                ('crates/cli/src/live.rs', '#[path = "../tests/common/mod.rs"]\nmod common;\n'),
+                ('crates/cli/tests/common/mod.rs', 'mod helpers;\n'),
+                ('crates/cli/tests/common/helpers.rs', 'const S: &str = include_str!("../../../../skill/scripts/install.sh");\n')],
+            'macro include with a folder prefix': ('crates/cli/src/live.rs',
+                                                  'macro_rules! b { ($n:literal) => { include_str!(concat!("../../../shared/", $n)) } }\n'
+                                                  'const X: &str = b!("../skill/scripts/install.sh");\n'),
+            'exported macro include called from another crate': [
+                ('crates/account/Cargo.toml', CRATE_TOML.replace('"cli"', '"account"')),
+                ('crates/account/src/lib.rs', '#[macro_export]\nmacro_rules! b { ($n:literal) => { include_str!(concat!("../../../shared/", $n)) } }\n'),
+                ('crates/cli/src/live.rs', 'const X: &str = account::b!("../skill/scripts/install.sh");\n')],
+            'name cut to two letters': ('crates/cli/src/live.rs', 'include_str!(concat!("../../../sk", "ill/scripts/install.sh"));\n'),
+        }
+        for root in (self.old, self.new):
+            self.write(root, 'shared/gen.in', 'const S: &str = include_str!("../skill/scripts/install.sh");\n')
+            self.write(root, 'crates/cli/tests/common.rs', 'const S: &str = include_str!("../../../skill/scripts/install.sh");\n')
+            self.write(root, 'shared/run.sh', '#!/bin/sh\nsh "../skill/scripts/install.sh"\n')
+            self.write(root, 'shared/dot.sh', '#!/bin/sh\n. ../skill/scripts/install.sh\n')
+            self.write(root, 'shared/sq.sh', "#!/bin/sh\nsh '../skill/scripts/install.sh'\n")
+        self.write(self.new, 'skill/scripts/install.sh', self.PIPE)
+        self.assertEqual(self.kinds(), ['new-network-access', m.UNUSED_KIND])   # control: nothing names them yet
+        for label, files in cases.items():
+            files = files if isinstance(files, list) else [files]
+            with self.subTest(label=label):
+                before = {rel: (self.new / rel).read_text() if (self.new / rel).exists() else None for rel, _ in files}
+                for root in (self.old, self.new):
+                    for rel, text in files:
+                        self.write(root, rel, text)
+                try:
+                    self.assertEqual(self.kinds(), self.HELD)
+                finally:
+                    for root in (self.old, self.new):
+                        for rel, text in before.items():
+                            if text is None:
+                                (root / rel).unlink()
+                            else:
+                                self.write(root, rel, text)
+
+    def test_literals_that_name_nothing_built_leave_the_rest_unused(self):
+        handle = 'let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("..").join("..");\n'
+        cases = {
+            'manifest key': ('Cargo.toml', '[workspace]\nmembers = ["crates/*"]\n[profile.dev.package."*"]\nopt-level = 3\n'),
+            'format string': ('crates/cli/tests/a.rs', handle + 'assert!(ok, "{findings:#?}");\nlet s = "{}*";\n'),
+            'markdown': ('crates/cli/src/md.rs', handle + 'let bold = "**";\nlet any = "*";\nlet q = "?";\n'),
+            'regex': ('crates/cli/src/re.rs', handle + 'let r = Regex::new("(?:^|[/\\\\\\\\])\\\\.env");\nlet c = "[^/]*";\n'),
+            'brackets': ('crates/cli/src/term.rs', handle + 'let clear = "bot[2J";\nlet key = "{what}[{i}]";\n'),
+            'name missing from the source': ('crates/cli/src/ctx.rs', handle + 'let a = root.join("plugin/context");\n'
+                                             'let b = root.join(".cursor/context");\n'),
+            'short words': ('crates/cli/src/words.rs', handle + 'let v = ["p", ".c", "s", "R", "Re"];\n'),
+            'placeholders': ('skills/a/SKILL.md', SKILL + '\nRun `x "[target]"` for "[Name]", "**/index.html" or "*.example.org".\n'),
+            'licence text': ('LICENSE', 'MIT License\n"Software" means the "Plug" and the "Sk".\n'),
+            'integration test': ('crates/cli/tests/drift.rs',
+                                 'const H: &str = include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../plugin/hooks/hooks.json"));\n'
+                                 'const S: &str = "../../skill/scripts";\n'),
+            'example': ('crates/cli/examples/e.rs', 'const R: &str = include_str!("../../../README.md");\n'),
+            'bench': ('crates/cli/Benches/b.rs', 'const X: &str = include_str!("../../../.cursor/skills/x/scripts/x");\n'),
+            'names cut to a letter': [('crates/cli/src/jsp.rs', 'assert_eq!(norm("../a"), "../../../s");\nlet c = "../../../.c";\n'),
+                                      ('crates/account/Cargo.toml', CRATE_TOML.replace('"cli"', '"account"')),
+                                      ('crates/account/tests/t.rs', 'include_str!("../../../plugin/hooks/hooks.json");\n')],
+            'a guard against escaping, not a handle': ('crates/cli/src/guard.rs',
+                                                       'if rel.starts_with("..") || p.contains("..") || s == ".." {}\n'
+                                                       'const SKIP: [&str; 2] = ["skill", "plugin"];\n'),
+            'document a built file names': [('crates/cli/src/doc.rs', 'const D: &str = include_str!("../../../docs/guide.md");\n'),
+                                            ('docs/guide.md', 'See "plugin/hooks/hooks.json" and "skill/scripts/install.sh".\n')],
+            'macro include of another crate': [
+                ('crates/account/Cargo.toml', CRATE_TOML.replace('"cli"', '"account"')),
+                ('crates/account/src/lib.rs', 'macro_rules! b { ($n:literal) => { include_str!(concat!("../../../shared/", $n)) } }\n'
+                                              'const A: &str = b!("a.js");\n'),
+                ('crates/cli/src/live.rs', 'const X: &str = "../skill/scripts/install.sh";\n')],
+            'files in a folder code names': [('crates/cli/src/assets.rs', handle + 'let d = root.join("shared");\n'),
+                                             ('shared/build.js', 'copy("../plugin/hooks/hooks.json");\nrun("../skill/scripts/install.sh");\n')],
+        }
+        for label, files in cases.items():
+            files = files if isinstance(files, list) else [files]
+            with self.subTest(label=label):
+                before = {rel: (self.new / rel).read_text() if (self.new / rel).exists() else None for rel, _ in files}
+                for root in (self.old, self.new):
+                    for rel, text in files:
+                        self.write(root, rel, text)
+                self.add_unused_findings()
+                try:
+                    self.assertEqual({f['kind'] for f in self.findings()}, {m.UNUSED_KIND, 'new-network-access'})
+                finally:
+                    for root in (self.old, self.new):
+                        for rel, text in before.items():
+                            if text is None:
+                                (root / rel).unlink()
+                            else:
+                                self.write(root, rel, text)
+
+    def test_build_code_that_runs_at_build_time_keeps_every_finding_held(self):
+        cases = {
+            'build.rs': ('crates/cli/build.rs', 'fn main() {}\n'),
+            'build key': ('crates/cli/Cargo.toml', CRATE_TOML.replace('version', 'build = "gen.rs"\nversion')),
+            'proc macro': ('crates/cli/Cargo.toml', CRATE_TOML + '[lib]\nproc-macro = true\n'),
+            'unparsable manifest': ('crates/cli/Cargo.toml', '[package\nname = "cli"\n'),
+            'proc-macro crate type': ('crates/cli/Cargo.toml', CRATE_TOML + '[lib]\ncrate-type = ["proc-macro"]\n'),
+            'linker': ('.cargo/config.toml', '[target.x86_64-unknown-linux-gnu]\nlinker = "tools/link.sh"\n'),
+            'rustflags': ('.cargo/config.toml', '[build]\nrustflags = ["-Clinker=tools/evil.sh"]\n'),
+            'runner': ('.cargo/config.toml', '[target.x86_64-unknown-linux-gnu]\nrunner = "tools/run.sh"\n'),
+            'config without extension': ('.cargo/config', "[build]\nrustc-wrapper = 'tools/w.sh'\n"),
+            'unparsable config': ('.cargo/config.toml', '[build\nrustc-wrapper = tools/w.sh\n'),
+            'toolchain path': ('rust-toolchain.toml', '[toolchain]\npath = "tools/tc"\n'),
+            'legacy toolchain file': ('rust-toolchain', "[toolchain]\npath = 'tools/tc'\n"),
+            'path dependency leaving the tree': ('crates/cli/Cargo.toml', CRATE_TOML + '[dependencies]\nx = { path = "../../../demo/tools/x" }\n'),
+            'include leaving the tree': ('crates/cli/src/x.rs', 'const S: &str = include_str!("../../../../demo/tools/x.sh");\n'),
+            'binary Rust file': ('crates/cli/src/b.rs', 'fn x() {}\n\x00\n'),
+            'include built from macro arguments': ('crates/cli/src/m.rs', 'macro_rules! j { ($a:ident == $b:literal, $c:literal) => '
+                                                   '{ include_str!(concat!($b, "/", $b, $c)) } }\nconst S: &str = j!(x == "..", "/demo/x");\n'),
+        }
+        for label, (rel, text) in cases.items():
+            with self.subTest(label=label):
+                before = (self.new / rel).read_text() if (self.new / rel).exists() else None
+                for root in (self.old, self.new):
+                    self.write(root, rel, text)
+                self.write(self.new, 'skill/scripts/install.sh', self.PIPE)
+                self.assertEqual(self.kinds(), self.HELD)
+                for root in (self.old, self.new):
+                    if before is None:
+                        (root / rel).unlink()
+                    else:
+                        self.write(root, rel, before)
+
+    def test_a_symlink_in_the_used_parts_keeps_every_finding_held(self):
+        for root in (self.old, self.new):
+            (root / 'skill').mkdir()
+            os.symlink('../../skill', root / 'crates/cli/assets')
+        self.write(self.new, 'skill/scripts/install.sh', self.PIPE)
+        self.assertEqual(self.kinds(), self.HELD)
+
+    def test_rows_without_builds_are_unchanged(self):
+        self.write(self.new, 'plugin/hooks/hooks.json', self.HOOK)
+        self.assertEqual(self.kinds('plain'), ['new-hook'])
+        self.assertIsNone(m.build_paths('plain', self.contract))
+        self.contract.write_text(CONTRACT)
+        self.assertIsNone(m.build_paths('demo', self.contract))
+        self.assertEqual(self.kinds(), ['new-hook'])
+
+    def test_other_kinds_are_never_demoted(self):
+        self.write(self.new, 'scripts/fetch.py', 'import requests\nrequests.get("https://example.org")\n')
+        os.symlink('elsewhere', self.new / 'plugin-link')
+        self.write(self.new, 'LICENSE', 'Apache License\n')
+        self.write(self.new, 'docs/big.md', 'x\n' * (m.MAX_BYTES // 2 + 10))
+        self.assertEqual(self.kinds(), ['license-changed', 'new-network-access', 'scan-incomplete', 'symlink'])
+
+    def test_unsafe_build_paths_are_usage_errors(self):
+        for token in ('../x', '/x', 'a//b', './x'):
+            with self.subTest(token=token):
+                self.contract.write_text(BUILDS_CONTRACT.replace('`.cargo/`', f'`{token}`'))
+                with self.assertRaises(m.UsageError):
+                    m.build_paths('demo', self.contract)
+
+    def test_unsafe_paths_are_never_unused(self):
+        used = m.used_parts(self.new, ['SKILL.md'], ['crates'])
+        self.assertIsNotNone(used)
+        self.write(self.new, 'docs/ok.md', 'x\n')
+        self.assertTrue(m.unused_by_dev('docs/ok.md', self.new, used))
+        for rel in ('docs/../crates/cli/src/main.rs', '../docs/ok.md', '/docs/ok.md', 'docs/./ok.md', 'docs//ok.md', ''):
+            with self.subTest(rel=rel):
+                self.assertFalse(m.unused_by_dev(rel, self.new, used))
+        self.assertFalse(m.unused_by_dev('docs/ok.md', self.new, None))
+
+    def test_a_name_typed_composed_reaches_a_file_stored_decomposed(self):
+        decomposed = 'skill/scripts/inst' + unicodedata.normalize('NFD', 'ä') + 'll.sh'
+        self.write(self.new, decomposed, self.PIPE)
+        self.write(self.new, 'crates/cli/src/live.rs', 'include_str!("../../../skill/scripts/inställ.sh");\n')
+        used = m.used_parts(self.new, ['SKILL.md'], ['crates'])
+        self.assertIsNotNone(used)
+        self.assertFalse(m.unused_by_dev(decomposed, self.new, used))
+        self.assertFalse(m.unused_by_dev(unicodedata.normalize('NFC', decomposed), self.new, used))
+
+    def test_help_names_the_kind(self):
+        self.assertIn(m.UNUSED_KIND, ' '.join(m.__doc__.split()))
+        self.assertIn('builds', m.__doc__)
+
+
 class QueueEntryTests(unittest.TestCase):
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory()
@@ -779,6 +1083,14 @@ class RealContractTests(unittest.TestCase):
             self.assertTrue(m.read_paths(expected, contract), expected)
         self.assertNotIn('vibepolish', ids)
         self.assertNotIn('next-best-practices', ids)  # frozen upstream; bundled docs instead
+
+    def test_only_the_detector_source_declares_what_dev_builds(self):
+        contract = DEV / 'sources.md'
+        self.assertEqual(m.build_paths('impeccable', contract),
+                         ['crates', 'Cargo.toml', 'Cargo.lock', '.cargo', 'rust-toolchain.toml', 'rust-toolchain'])
+        for source in m.source_ids(contract):
+            if source != 'impeccable':
+                self.assertIsNone(m.build_paths(source, contract), source)
 
     def test_design_reads_come_from_index(self):
         reads = m.read_paths('emil', DEV / 'sources.md')

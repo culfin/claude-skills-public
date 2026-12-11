@@ -9,32 +9,34 @@ this repository, own review) and every skill `/dev` does not reference.
 
 `reads` are paths relative to the source root. `design/INDEX.md`, `stack/INDEX.md` and
 `scripts/check-superpowers.py` there are references the checker resolves to their rows or required paths;
-they belong to `/dev`, not to a candidate. A new use
+they belong to `/dev`, not to a candidate. `builds` names what `/dev` builds from a source (`—`: nothing
+declared, every file counts as used); hook, settings, pipe-to-shell and install findings outside the
+read and build paths and the files they name do not hold the update. A new use
 of a source adds its paths here in the same commit.
 
-| id | kind | location | reads | overrides |
-|---|---|---|---|---|
-| superpowers | plugin | `superpowers@claude-plugins-official` | `scripts/check-superpowers.py` | O1–O3, O14–O17 |
-| emil | git | `$DEV_DESIGN_DIR/emil` | `design/INDEX.md`, `LICENSE` | O4 |
-| taste | git | `$DEV_DESIGN_DIR/taste` | `design/INDEX.md`, `LICENSE` | O5 |
-| impeccable | git | `$DEV_DESIGN_DIR/impeccable` | `design/INDEX.md`, `Cargo.toml`, `Cargo.lock`, `LICENSE` | O6, O7 |
-| docker | git | `$DEV_STACK_DIR/docker` | `stack/INDEX.md`, `LICENSE` | O8, O9 |
-| gha | git | `$DEV_STACK_DIR/gha` | `stack/INDEX.md`, `LICENSE` | O8, O9 |
-| better-auth | git | `$DEV_STACK_DIR/better-auth` | `stack/INDEX.md` | O8, O9 |
-| postgres | git | `$DEV_STACK_DIR/postgres` | `stack/INDEX.md`, `LICENSE` | O8, O9 |
-| stripe | git | `$DEV_STACK_DIR/stripe` | `stack/INDEX.md`, `LICENSE` | O8, O9, O10 |
-| fastify | git | `$DEV_STACK_DIR/fastify` | `stack/INDEX.md`, `LICENSE` | O8, O9 |
-| wordpress | git | `$DEV_STACK_DIR/wordpress` | `stack/INDEX.md`, `LICENSE` | O8, O9, O12 |
-| pg | plugin | `pg@aiguide` | `skills/design-postgres-tables/SKILL.md` | O8 |
-| svelte | plugin | `svelte@svelte` | `skills/svelte-core-bestpractices/SKILL.md`, `skills/svelte-code-writer/SKILL.md` | O8 |
-| shadcn | agents-skill | `~/.agents/skills/shadcn` | `SKILL.md` | O8 |
-| swiftui-pro | agents-skill | `~/.agents/skills/swiftui-pro` | `SKILL.md` | O8 |
-| swift-concurrency-pro | agents-skill | `~/.agents/skills/swift-concurrency-pro` | `SKILL.md` | O8 |
-| swift-testing-pro | agents-skill | `~/.agents/skills/swift-testing-pro` | `SKILL.md` | O8 |
-| rust-best-practices | local | `~/.claude/skills/rust-best-practices` | `SKILL.md` | O8 |
-| rust-testing | local | `~/.claude/skills/rust-testing` | `SKILL.md` | O8 |
-| tauri-v2 | local | `~/.claude/skills/tauri-v2` | `SKILL.md` | O8 |
-| winui-pro | local | `~/.claude/skills/winui-pro` | `SKILL.md` | O8 |
+| id | kind | location | reads | overrides | builds |
+|---|---|---|---|---|---|
+| superpowers | plugin | `superpowers@claude-plugins-official` | `scripts/check-superpowers.py` | O1–O3, O14–O17 | — |
+| emil | git | `$DEV_DESIGN_DIR/emil` | `design/INDEX.md`, `LICENSE` | O4 | — |
+| taste | git | `$DEV_DESIGN_DIR/taste` | `design/INDEX.md`, `LICENSE` | O5 | — |
+| impeccable | git | `$DEV_DESIGN_DIR/impeccable` | `design/INDEX.md`, `Cargo.toml`, `Cargo.lock`, `LICENSE` | O6, O7 | `crates/`, `Cargo.toml`, `Cargo.lock`, `.cargo/`, `rust-toolchain.toml`, `rust-toolchain` |
+| docker | git | `$DEV_STACK_DIR/docker` | `stack/INDEX.md`, `LICENSE` | O8, O9 | — |
+| gha | git | `$DEV_STACK_DIR/gha` | `stack/INDEX.md`, `LICENSE` | O8, O9 | — |
+| better-auth | git | `$DEV_STACK_DIR/better-auth` | `stack/INDEX.md` | O8, O9 | — |
+| postgres | git | `$DEV_STACK_DIR/postgres` | `stack/INDEX.md`, `LICENSE` | O8, O9 | — |
+| stripe | git | `$DEV_STACK_DIR/stripe` | `stack/INDEX.md`, `LICENSE` | O8, O9, O10 | — |
+| fastify | git | `$DEV_STACK_DIR/fastify` | `stack/INDEX.md`, `LICENSE` | O8, O9 | — |
+| wordpress | git | `$DEV_STACK_DIR/wordpress` | `stack/INDEX.md`, `LICENSE` | O8, O9, O12 | — |
+| pg | plugin | `pg@aiguide` | `skills/design-postgres-tables/SKILL.md` | O8 | — |
+| svelte | plugin | `svelte@svelte` | `skills/svelte-core-bestpractices/SKILL.md`, `skills/svelte-code-writer/SKILL.md` | O8 | — |
+| shadcn | agents-skill | `~/.agents/skills/shadcn` | `SKILL.md` | O8 | — |
+| swiftui-pro | agents-skill | `~/.agents/skills/swiftui-pro` | `SKILL.md` | O8 | — |
+| swift-concurrency-pro | agents-skill | `~/.agents/skills/swift-concurrency-pro` | `SKILL.md` | O8 | — |
+| swift-testing-pro | agents-skill | `~/.agents/skills/swift-testing-pro` | `SKILL.md` | O8 | — |
+| rust-best-practices | local | `~/.claude/skills/rust-best-practices` | `SKILL.md` | O8 | — |
+| rust-testing | local | `~/.claude/skills/rust-testing` | `SKILL.md` | O8 | — |
+| tauri-v2 | local | `~/.claude/skills/tauri-v2` | `SKILL.md` | O8 | — |
+| winui-pro | local | `~/.claude/skills/winui-pro` | `SKILL.md` | O8 | — |
 
 ## Overrides — where `/dev` deliberately departs from a source
 

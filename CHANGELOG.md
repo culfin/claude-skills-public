@@ -2,6 +2,32 @@
 
 Why things changed, not just what. Rules in the skills stay free of history; it lives here.
 
+## v4.70.0 — 2026-12-11
+
+**dev** — The design detector source ships copies of its skill for many harnesses, plugin manifests, test fixtures and docs. `check-source-update.py` held every update of it for hook, settings, pipe-to-shell and install patterns in those files, although `/dev` only reads its design index and builds its detector crates. One update gave 192 findings, almost all of them in files `/dev` never reads, builds or runs.
+
+**Now**
+- `sources.md` has an optional 6th column `builds` (`—` = nothing declared, every file counts as used, as before). The detector row declares `crates/`, the Cargo manifest and lock file, `.cargo/` and the toolchain files.
+- For a row with `builds`, `used_parts()` computes what `/dev` reads or builds. It starts from the read and build paths, root licence files, every Rust file outside a crate's tests/examples/benches, and every toolchain file and Cargo config. Until nothing new turns up, it then adds every path that a used file names:
+  - Rust string literals: escapes decoded, raw strings, `concat!` pieces joined, `stringify!`, `include!`/`#[path]` targets read as Rust code, `mod x;` files, and `..` handles. An `include!` built from macro arguments uses its literal folder prefix.
+  - TOML values: parsed, values only.
+  - Script strings and bare paths.
+  - In read documents: quoted, backticked and linked names.
+
+  Names are compared Unicode-normalised and case-folded. A file named this way is followed. A folder named by code or a document counts as used, but its files are followed only once they are named themselves; a folder a Cargo file names is followed whole.
+- A `new-hook`, `new-settings-json`, `new-pipe-to-shell` or `new-install-step` finding outside these parts becomes `not-used-by-dev`, which is shown but does not hold the update. `symlink`, `scan-incomplete`, `license-changed`, `missing-read-path` and `new-network-access` are never demoted.
+- Fail-closed (nothing is demoted):
+  - a build script, a `build` key, or a proc-macro crate;
+  - a Cargo.toml, Cargo config or toolchain file that does not parse or sets more than aliases, environment (no compiler or linker variables) and plain build options;
+  - an absolute `path`, or a path in a build file that leaves the tree;
+  - an `include!` from macro arguments without a literal prefix;
+  - a binary Rust or TOML file;
+  - a symlink in or above the used parts;
+  - a Cargo config or glob that names the whole tree.
+- Crate code stays held as a whole. A static check cannot tell which crate code the `detect` and `engine-probe` subcommands reach, and the crates contain code that writes hooks into agent settings. Tests, examples and benches of a crate are in `crates/` and stay held as well; their literals are only followed once built code or a manifest names them. On the current detector update: 192 findings, 163 now `not-used-by-dev`, 29 still held (crate code, files the build names, and the hook docs and launcher scripts that the read files link).
+
+Tests: `unittest discover`: 946 tests, 0 failures (1 skipped, the opt-in real-Codex smoke test); `pytest dev/tests`: 1254 passed, 1 skipped (the same), 357 subtests passed. New cases cover hooks in built, named, included, linked and macro-included files, unbounded Cargo config and toolchain files, and decomposed Unicode names (all held). They also cover noise literals, which are not followed: format strings, regexes, globs in docs, manifest keys, `starts_with("..")` guards, names cut to one letter, and empty or dot-only strings. Skill text is unchanged apart from the new column and one sentence in `sources.md`, so `claude plugin eval` was not run.
+
 ## v4.69.3 — 2026-12-10
 
 **dev** — `python3 -m unittest discover -s dev/tests -p "test_*.py"` had 8 failures on main with a python that has no pytest: `test_stack_index` and `test_merge_when_green` failed to load (`import pytest`), the `base-run.py` tests ran pytest with that python, and the modules written as plain `def test_…` functions (`test_machine`, `test_design_index`, `test_lead_register`, `test_morning_report`) never ran under unittest at all.
