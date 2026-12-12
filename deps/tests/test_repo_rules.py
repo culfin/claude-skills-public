@@ -19,7 +19,8 @@ def fake(squash=True, merge=True, rebase=True, rules=(), seen=NONE, full=None, c
     """gh stand-in. An str answer is an error text."""
     def run(cmd, **_):
         if cmd[0] == "git":
-            return subprocess.CompletedProcess(cmd, 0 if origin else 2, f"{origin}\n", "")
+            urls = origin if "--all" in cmd else origin.split("\n")[0]
+            return subprocess.CompletedProcess(cmd, 0 if origin else 2, f"{urls}\n", "")
         path = cmd[2]
         if calls is not None:
             calls.append(cmd)
@@ -33,7 +34,7 @@ def fake(squash=True, merge=True, rebase=True, rules=(), seen=NONE, full=None, c
         elif path.endswith("/protection"):
             answer = full if full is not None else "Not Found (HTTP 404)"
         else:
-            answer = seen if isinstance(seen, str) else {"protection": seen}
+            answer = seen if isinstance(seen, str) else {"protected": True} if seen is None else {"protection": seen}
         if isinstance(answer, str):
             return subprocess.CompletedProcess(cmd, 1, "", answer)
         return subprocess.CompletedProcess(cmd, 0, json.dumps(answer), "")
@@ -81,6 +82,8 @@ class MethodTests(unittest.TestCase):
         answer, err = quiet(module.method, "o/r", "main", None, run=fake(queue={"configuration": None}))
         self.assertEqual(answer, "squash")
         self.assertIn("merge queue", err)
+        self.assertIn("--match-head-commit", err)
+        self.assertIn("leave --method out", err)
 
     def test_unreadable_protection_is_said(self):
         self.assertIn("not readable", quiet(module.method, "o/r", "main", None, run=fake(squash=False, seen=CLASSIC))[1])
@@ -136,6 +139,11 @@ class PushTests(unittest.TestCase):
         self.assertEqual(self.push(seen=CLASSIC), "pr")
         self.assertEqual(self.push(rules="HTTP 403: Resource not accessible"), "pr")
 
+    def test_protected_without_a_summary_is_looked_up(self):
+        self.assertEqual(self.push(seen=None, full="Resource not accessible (HTTP 403)"), "pr")
+        self.assertEqual(self.push(seen=None, full={"required_pull_request_reviews": {"x": 1}}), "pr")
+        self.assertEqual(self.push(seen=None, full="Branch not protected (HTTP 404)"), "direct")
+
     def test_plan_without_rulesets(self):
         self.assertEqual(self.push(rules="Upgrade to GitHub Pro or make this repository public (HTTP 403)"), "direct")
 
@@ -169,6 +177,10 @@ class OriginTests(unittest.TestCase):
     def test_fork_checkout_stops(self):
         with self.assertRaisesRegex(module.Unreadable, "origin is me/r, not o/r"):
             self.push(origin="git@github.com:me/r.git")
+
+    def test_every_push_url_counts(self):
+        with self.assertRaisesRegex(module.Unreadable, "origin is me/r, not o/r"):
+            self.push(origin="git@github.com:o/r.git\ngit@github.com:me/r.git")
 
     def test_a_local_mirror_says_nothing_about_the_repo(self):
         for url in ("../remote.git", "/srv/git/me/r.git", "file:///srv/git/me/r.git"):

@@ -59,11 +59,13 @@ def branch_rules(repo, base, run):
     if err is not None:
         raise Unreadable(f"branch {base}: {err}")
     seen = branch.get("protection") or {}
-    if not seen.get("enabled"):
+    if not seen.get("enabled", branch.get("protected")):  # no summary, but protected: look it up
         return rules, None
     full, err = api(run, f"repos/{repo}/branches/{ref}/protection")  # admins only
     if err is None:
         return rules, full
+    if "Branch not protected" in err:
+        return rules, None
     contexts = (seen.get("required_status_checks") or {}).get("contexts")
     return rules, {"required_status_checks": {"contexts": contexts}} if contexts else {}
 
@@ -101,8 +103,10 @@ def method(repo, base, prefer=None, run=subprocess.run):
     if linear:
         allowed = [m for m in allowed if m != "merge"]
     if queue:
-        note(f"merge queue on {base}: the queue sets the method. Run `gh pr merge <N>` without a method flag and "
-             "without --delete-branch, then wait until the PR's state is MERGED")
+        note(f"merge queue on {base}: the queue sets the method. Run `gh pr merge <N> --match-head-commit <sha>` without a "
+             "method flag and without --delete-branch, then wait until the PR's state is MERGED")
+        if not queue_method:
+            note("the queue's method is not readable: leave --method out in ledger.py, it stops where it would have to guess")
     if queue_method:
         if prefer and prefer != queue_method.lower():
             raise Unreadable(f"the project rule wants `{prefer}`, the merge queue on {base} uses {queue_method.lower()}")
@@ -117,16 +121,17 @@ def method(repo, base, prefer=None, run=subprocess.run):
 def check_origin(repo, run):
     """The rules are those of REPO, `git push origin` goes elsewhere in a fork checkout: stop there."""
     try:
-        r = run(["git", "remote", "get-url", "--push", "origin"], capture_output=True, text=True, timeout=60)
+        r = run(["git", "remote", "get-url", "--push", "--all", "origin"], capture_output=True, text=True, timeout=60)
     except (OSError, subprocess.TimeoutExpired):
         return
-    # https://host/o/r, ssh://host/o/r or host:o/r; a local path names no GitHub repo
-    m = None if r.returncode else re.match(r"(?:\w+://[^/]+/|[^/:]+:)([^/:]+/[^/:]+?)(?:\.git)?/*$", r.stdout.strip())
-    if not m or m.group(1).lower() == repo.lower():
-        return
-    data, _ = api(run, f"repos/{m.group(1)}")  # a renamed repo answers with its new name
-    if ((data or {}).get("full_name") or m.group(1)).lower() != repo.lower():
-        raise Unreadable(f"origin is {m.group(1)}, not {repo}: a fork or another repo; run /deps in a checkout of {repo}")
+    for url in [] if r.returncode else r.stdout.split():  # a push goes to every one of them
+        # https://host/o/r, ssh://host/o/r or host:o/r; a local path names no GitHub repo
+        m = re.match(r"(?:\w+://[^/]+/|[^/:]+:)([^/:]+/[^/:]+?)(?:\.git)?/*$", url)
+        if not m or m.group(1).lower() == repo.lower():
+            continue
+        data, _ = api(run, f"repos/{m.group(1)}")  # a renamed repo answers with its new name
+        if ((data or {}).get("full_name") or m.group(1)).lower() != repo.lower():
+            raise Unreadable(f"origin is {m.group(1)}, not {repo}: a fork or another repo; run /deps in a checkout of {repo}")
 
 
 def push(repo, base, run=subprocess.run):

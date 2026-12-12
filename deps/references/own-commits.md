@@ -16,7 +16,8 @@ echo "merge method: $METHOD, own commits: $LAND"
   `CLAUDE.md`, `CONTRIBUTING.md`) goes first: add `--prefer <method>`. The script fails when GitHub does not
   allow that method → STOP and show the conflict; do not pick another one.
 - **`LAND`** is `direct` or `pr`. A written project rule that own changes go through a PR also means `pr`.
-- Follow what the script prints on stderr (merge queue, unreadable rules).
+- Follow what the script prints on stderr. With a merge queue its command replaces every `gh pr merge` line of this
+  skill; record and clean up only once the PR is `MERGED`.
 - Shell calls do not share variables: in a later call write the two answers out or ask again.
 - **Never test this with a push.** GitHub lets an admin's push through although the branch asks for a PR, so a
   push that works proves nothing. With `pr`, never push to the dev branch, and never merge with `--admin`.

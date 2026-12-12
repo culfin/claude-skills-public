@@ -18,7 +18,7 @@ import sys
 from collections import Counter
 from pathlib import Path
 
-DAYS, TIMEOUT, SHOWN = 30, 20, 3
+DAYS, TIMEOUT, SHOWN, LIMIT = 30, 20, 3, 500
 SEVERITIES = ("critical", "high", "medium", "low")
 REASONS = (("alerts are disabled", "alerts are off in this repo"), ("not authorized", "no access to the alerts"),
            ("not accessible", "no access to the alerts"), ("http 403", "no access to the alerts"),
@@ -37,7 +37,7 @@ def deps_installed():
 
 def gh(run, root, *args):
     try:
-        r = run(["gh", *args], capture_output=True, text=True, timeout=TIMEOUT, cwd=root)
+        r = run(["gh", *args], capture_output=True, text=True, errors="replace", timeout=TIMEOUT, cwd=root)
     except FileNotFoundError:
         raise NotChecked("gh is not installed") from None
     except subprocess.TimeoutExpired:
@@ -65,6 +65,8 @@ def alerts(run, root, repo):
     try:
         pages = json.loads(gh(run, root, "api", "--paginate", "--slurp",
                               f"repos/{repo}/dependabot/alerts?state=open&per_page=100"))
+        if not pages or not all(isinstance(page, list) for page in pages):
+            raise ValueError("not a list of pages")
         n = Counter(a["security_advisory"]["severity"] for page in pages for a in page)
     except NotChecked as exc:
         raise NotChecked(next((why for sign, why in REASONS if sign in str(exc).lower()), str(exc))) from None
@@ -85,14 +87,18 @@ def configured(run, root):
 
 def updates(run, root, repo, days, now):
     prs = json.loads(gh(run, root, "pr", "list", "--repo", repo, "--app", "dependabot", "--state", "open",
-                        "--limit", "500", "--json", "number,createdAt"))
+                        "--limit", str(LIMIT), "--json", "number,createdAt"))
+    if not isinstance(prs, list):
+        raise ValueError("not a list")
+    if len(prs) >= LIMIT:  # older ones may be missing
+        raise NotChecked(f"{LIMIT} or more update PRs open")
     if not prs:
         if not configured(run, root):
             raise NotChecked("no .github/dependabot.yml, so no update PRs (/deps setup)")
         return "no Dependabot PR open"
-    aged = sorted((((now - datetime.datetime.fromisoformat(p["createdAt"].replace("Z", "+00:00"))).days, p["number"])
+    aged = sorted((((now - datetime.datetime.fromisoformat(p["createdAt"].replace("Z", "+00:00"))), p["number"])
                    for p in prs), reverse=True)
-    old = [(age, n) for age, n in aged if age > days]
+    old = [(age.days, n) for age, n in aged if age > datetime.timedelta(days=days)]
     head = f"{len(prs)} PR{'s' if len(prs) > 1 else ''} open, "
     if not old:
         return head + f"none older than {days} days"
@@ -115,7 +121,7 @@ def main(argv=None, run=subprocess.run, now=None, installed=deps_installed):
     p.add_argument("--days", type=int, help="an update PR older than this is overdue")
     a = p.parse_args(argv)
     now = now or datetime.datetime.now(datetime.timezone.utc)
-    days = a.days if a.days is not None else project_days(a.root) or DAYS
+    days = next(d for d in (a.days, project_days(a.root), DAYS) if d is not None)
 
     def part(read, *args):
         try:
@@ -128,7 +134,7 @@ def main(argv=None, run=subprocess.run, now=None, installed=deps_installed):
         if not installed():
             raise NotChecked("the /deps skill is not installed")
         repo = repo_name(run, a.root)
-    except NotChecked as exc:
+    except (NotChecked, ValueError) as exc:
         print(f"Dependencies: not checked: {exc}")
         return 0
     print(f"Dependencies: alerts: {part(alerts, repo)}; updates: {part(updates, repo, days, now)}")

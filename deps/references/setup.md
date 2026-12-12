@@ -2,7 +2,7 @@
 
 One-time setup per project. Ensures test infrastructure and safe configuration.
 
-Before the first commit read `own-commits.md`: where the dev branch takes changes only by PR, all setup commits go on one branch.
+Before the first commit settle the branch strategy (step 5) and read `own-commits.md`: where the dev branch takes changes only by PR, all setup commits go on one branch.
 
 ## Step-by-Step
 
@@ -156,7 +156,7 @@ by `own-commits.md`: pushed, or on one `deps/setup-…` branch as a PR. Setup is
 ```bash
 # 1. Check no workflow FILES exist for each deleted file
 for f in "${FOUND_WORKFLOWS[@]}"; do
-  gh api "repos/{owner}/{repo}/contents/$f" 2>&1 | grep -q "Not Found" || echo "STILL EXISTS: $f"
+  gh api "repos/{owner}/{repo}/contents/$f?ref=$DEV_BRANCH" 2>&1 | grep -q "Not Found" || echo "STILL EXISTS: $f"
 done
 
 # 2. Check no active auto-merge WORKFLOW RUNS exist

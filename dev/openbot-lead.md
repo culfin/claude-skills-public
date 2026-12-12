@@ -6,7 +6,8 @@ STATE.md edit, branch deletion, own fix) — only `git fetch`, `git worktree add
 `<reg>` = `python3 "$DEV_DIR/scripts/lead-register.py"`, `<repo>` = the main checkout's directory name.
 
 - **`/dev`, `/dev status`, `/dev questions`, "what now?", "what is open?"** — read only: `git fetch -q`, `state-check.py check` (findings → a
-  task), `origin/<main>:ROADMAP.md`, `<reg> list <repo> --open`, the overview and **"Open questions"** below; then start phases.
+  task), `origin/<main>:ROADMAP.md`, `<reg> list <repo> --open`,
+  `deps-status.py --root <main checkout>` (show its line), the overview and **"Open questions"** below; then start phases.
 - **`/dev next <N>`, `/dev parallel [<N> …]`** — phase tasks; no numbers: one question (multiSelect) over the
   `[ ]` phases no branch claims that build on no phase not yet `[x]`, a line with the reason for each left out.
   `state-check.py check` reports `quality:`/`cause:` → one task first (its child runs that phase before its N,

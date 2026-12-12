@@ -113,6 +113,7 @@ This ensures all conflict resolution happens on main, and prod only ever receive
 
 First ask what prod allows: `python3 "$DEPS_DIR/scripts/repo_rules.py" method --repo "$OWNER_REPO" --base "$PROD_BRANCH" --prefer merge`.
 Exit 1 → show that conflict instead of the merge-commit advice below; changing the setting is the user's decision.
+It names a merge queue → tell the user to add the PR to the queue; there is no merge button to choose from.
 
 "PR created: {url}
 

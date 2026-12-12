@@ -526,14 +526,16 @@ $PM test                   # Unit tests (exact script from package.json)
 If local validation fails, use git bisect to find the causing merge — in a separate worktree, so the
 user's checkout stays untouched, and with a fresh install per step:
 ```bash
-git worktree add /tmp/deps-bisect $DEV_BRANCH && cd /tmp/deps-bisect
+git worktree add --detach /tmp/deps-bisect HEAD && cd /tmp/deps-bisect
 git bisect start --first-parent HEAD $ROLLBACK_HASH   # whole merges, not the commits inside a merge commit
 git bisect run sh -c "$FROZEN_INSTALL && $PM typecheck && $PM test"   # FROZEN_INSTALL: npm ci | pnpm install --frozen-lockfile | yarn install --immutable
 BAD_COMMIT=$(git bisect view --format="%H")
 git bisect reset && cd - && git worktree remove /tmp/deps-bisect
 python3 "$DEPS_DIR/scripts/ledger.py" find "$BAD_COMMIT" || exit 1   # not from this run: stop and report
-python3 "$DEPS_DIR/scripts/ledger.py" revert "$BAD_COMMIT"             # with LAND=pr on a deps/revert-… branch; then land it
+python3 "$DEPS_DIR/scripts/ledger.py" revert "$BAD_COMMIT"             # with LAND=pr on a deps/revert-… branch cut from origin/$DEV_BRANCH; then land it
 ```
+`HEAD` is the state that failed. The bad commit is your own lockfile or update commit that has not landed yet → fix
+it on its branch, nothing to revert.
 Bisect points at a commit, not at a cause: confirm the failure on that commit and a green run on its
 parent before reverting. An install that fails for unrelated reasons is not a "bad" revision
 (`git bisect skip`).
@@ -728,6 +730,6 @@ else
 fi
 ```
 
-Display: "PR created: {url} — review and merge on GitHub when ready."
+Show the user the text of `promote.md`, step 4 (it first asks which merge method `$PROD_BRANCH` allows).
 
 **The only manual step is merging the PR on GitHub.** Everything else is automated.

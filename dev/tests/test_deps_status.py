@@ -44,13 +44,15 @@ class DepsStatusTests(unittest.TestCase):
                 raise answer
             if cmd[1] == "repo" and "/" in answer:
                 return subprocess.CompletedProcess(cmd, 0, answer + "\n", "")
+            if isinstance(answer, dict):  # {"raw": …}: gh's output as it is
+                return subprocess.CompletedProcess(cmd, 0, answer["raw"], "")
             if isinstance(answer, str):
                 return subprocess.CompletedProcess(cmd, 1, "", answer)
             pages = [list(answer)] if cmd[1] == "api" else list(answer)
             return subprocess.CompletedProcess(cmd, 0, json.dumps(pages), "")
         out = io.StringIO()
         with redirect_stdout(out):
-            code = ds.main(["--root", str(self.root)] + (["--days", str(days)] if days else []),
+            code = ds.main(["--root", str(self.root)] + (["--days", str(days)] if days is not None else []),
                            run=run, now=NOW, installed=lambda: installed)
         self.assertEqual(code, 0)
         self.assertEqual(out.getvalue().count("\n"), 1)
@@ -81,6 +83,16 @@ class DepsStatusTests(unittest.TestCase):
         self.assertIn("alerts: 1 high", out)
         self.assertIn("updates: not checked: HTTP 502", out)
 
+    def test_an_answer_in_another_shape_is_never_none(self):
+        for raw in ("{}", "null", "[{}]", "[null]", "", "42"):
+            out = self.line({"raw": raw}, {"raw": raw})
+            self.assertEqual(out.count("not checked: GitHub's answer is not readable"), 2, (raw, out))
+        for bad in (UnicodeDecodeError("utf-8", b"x", 0, 1, "bad"), PermissionError(13, "denied")):
+            self.assertIn("Dependencies: not checked: ", self.line(repo=bad))
+
+    def test_a_capped_list_is_never_complete(self):
+        self.assertIn("updates: not checked: 500 or more update PRs open", self.line([], [pr(n, 1) for n in range(500)]))
+
     def test_without_dependabot_config_no_prs_proves_nothing(self):
         (self.root / ".github" / "dependabot.yml").unlink()
         self.assertIn("updates: not checked: no .github/dependabot.yml", self.line())
@@ -105,8 +117,14 @@ class DepsStatusTests(unittest.TestCase):
         road.write_text("---\ndefaults:\n  deps-overdue-days: 14   # project rule\n---\n# R\n")
         self.assertIn("1 older than 14 days (#7 15d)", self.line([], [pr(7, 15), pr(8, 14)]))
         self.assertIn("none older than 60 days", self.line([], [pr(7, 15)], days=60))
+        road.write_text("---\ndefaults:\n  deps-overdue-days: 0\n---\n# R\n")
+        self.assertIn("1 older than 0 days (#7 1d)", self.line([], [pr(7, 1)]))
+        self.assertIn("1 older than 0 days", self.line([], [pr(7, 1)], days=0))
         road.write_text("---\ndefaults:\n  x: 1\n---\ndeps-overdue-days: 1\n")  # only the frontmatter counts
         self.assertIn("none older than 30 days", self.line([], [pr(7, 15)]))
+
+    def test_a_part_of_a_day_counts(self):
+        self.assertIn("1 older than 30 days (#7 30d)", self.line([], [pr(7, 30.9)]))
 
     def test_a_long_list_is_cut(self):
         self.assertIn("5 older than 30 days (#5 95d, #4 94d, #3 93d, +2)",

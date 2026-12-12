@@ -11,6 +11,7 @@ A merge commit is reverted with `-m 1` and owns every commit it brought in; a re
 its commits. SHA may be a short one. The ledger lies inside .git, so it is never committed.
 """
 import argparse
+import datetime
 import json
 from pathlib import Path
 import subprocess
@@ -48,6 +49,14 @@ def record(label, shas):
     print(f"recorded {label}: {' '.join(s[:10] for s in shas)}")
 
 
+def same(sha, theirs):
+    """Is SHA this PR commit, rebased? A rebase keeps subject and author date; GitHub shortens long subjects."""
+    date, subject = git("log", "-1", "--format=%at %s", sha).split(" ", 1)
+    want = theirs["messageHeadline"]
+    fits = subject.startswith(want[:-1]) if want.endswith("…") else subject == want
+    return fits and int(date) == datetime.datetime.fromisoformat(theirs["authoredDate"].replace("Z", "+00:00")).timestamp()
+
+
 def record_pr(number, label, method=None):
     r = subprocess.run(["gh", "pr", "view", str(number), "--json", "state,mergeCommit,commits"],
                        capture_output=True, text=True)
@@ -63,7 +72,8 @@ def record_pr(number, label, method=None):
             raise ValueError(f"PR {number} has several commits: give --method squash or --method rebase")
         if method == "rebase":  # the PR's commits again, newest first
             shas = git("rev-list", "-n", str(len(pr["commits"])), tip).split()
-            if [git("log", "-1", "--format=%s", s) for s in shas] != [c["messageHeadline"] for c in reversed(pr["commits"])]:
+            if len(pr["commits"]) >= 100 or len(shas) != len(pr["commits"]) or \
+                    not all(map(same, shas, reversed(pr["commits"]))):  # gh lists 100 commits at most
                 raise ValueError(f"PR {number}: its commits are not the last ones up to {tip[:10]}; find and revert them by hand")
     record(f"#{number} {label}", shas)
 
