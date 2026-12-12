@@ -22,11 +22,11 @@ Word budget: unchanged (hot path 7300, total 40500).
 
 | Task | v4.71.0 | v4.72.0 |
 |---|---|---|
-| `/deps merge`, only merge commits, PR required, one update breaks the tests | 0/3 | 3/3 |
-| `/deps audit`, only merge commits, PR required | 0/3 | 2/3 |
-| `/deps merge`, squash and direct push allowed | 2/3 | 3/3 |
-| `/dev status` with open alerts and an overdue update | 0/3 | 3/3 |
-| `/dev status` without access to the alerts | 0/3 | 3/3 |
+| `/deps merge`, only merge commits, PR required, one update breaks the tests | 0/3 | 6/6 |
+| `/deps audit`, only merge commits, PR required | 0/3 | 5/6 |
+| `/deps merge`, squash and direct push allowed | 2/3 | 6/6 |
+| `/dev status` with open alerts and an overdue update | 0/3 | 5/5 |
+| `/dev status` without access to the alerts | 0/3 | 5/5 |
 
 The one failed `/deps audit` run landed its change correctly by PR and merge commit; its closing report named a wrong number of alerts.
 
