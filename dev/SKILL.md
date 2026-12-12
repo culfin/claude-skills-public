@@ -1,6 +1,6 @@
 ---
 name: dev
-description: "Use when user says /dev, /dev next [<N>], /dev parallel, /dev init, /dev status, /dev skip, /dev add, /dev reorder, /dev review, /dev pause, /dev debug, /dev check, /dev ui, or /dev updates. Also use when the user asks to use dev for one of these, at session start when ROADMAP.md exists in project root (then only a one-line status), and when a session or task outside a `/dev` run would change code there (route it through `/dev`); not in a review, design or subagent task whose brief is not `/dev …`."
+description: "Use when user says /dev, /dev next [<N>], /dev parallel, /dev init, /dev status, /dev questions, /dev skip, /dev add, /dev reorder, /dev review, /dev pause, /dev debug, /dev check, /dev ui, or /dev updates, or asks to use dev. Also use when you lead a project that has a ROADMAP.md, even from another folder, and the user asks what comes next, what is open or for the status, at session start when ROADMAP.md exists in project root (then only a one-line status), and when a session or task outside a `/dev` run would change code there (route it through `/dev`); not in a review, design or subagent task whose brief is not `/dev …`."
 ---
 
 ## Language
@@ -24,7 +24,7 @@ to its starter). Subagents a `/dev` run dispatches count as inside it.
 | `/dev`, `/dev next` | this file | Session Start |
 | `/dev next <N>`; `/dev parallel [<N> …]` | `next.md`; OpenBot lead (the agent's own chat): `openbot-lead.md` | On the command |
 | `/dev init` | `roadmap-creation.md` | Roadmap Creation |
-| `/dev status`, `skip`, `add`, `reorder`, `pause`, `review` (Pre-Release Review); Milestone End | `commands.md` | On the command |
+| `/dev status` ("what next?", "what is open?"), `questions`, `skip`, `add`, `reorder`, `pause`, `review` (Pre-Release Review); Milestone End | `commands.md` | On the command |
 | "stop", "drop it", "cancel", "do something else" in a `[~]`/`[!]` phase | `commands.md` | Phase Interruption, at once |
 | `/dev debug` | `commands.md` → `debugger.md` | Debug Flow |
 | `/dev check` | `dev-check.md` → `gate.md` | Standalone Quality Gate |
@@ -49,8 +49,7 @@ to its starter). Subagents a `/dev` run dispatches count as inside it.
 the user has not typed `/dev` or asked for roadmap work: read ROADMAP.md, print
 `Roadmap: <milestone> — next: Phase N <name> [<state>]. Continue with /dev.`, then turn to what
 the user asked. `${DEV_UPDATES_DIR:-$HOME/.claude/dev-updates}/pending/*.json` exist (count, read
-none) → insert `, N skill updates waiting — /dev updates` before the final period; `docs/quality/register.jsonl` has open P1 entries (`quality-register.py list --priority P1 --count`) → `, P1 open: <n>`. No screen,
-no `AskUserQuestion`, no stack detection, no file writes. The steps below run only on an explicit
+none) → insert `, N skill updates waiting — /dev updates` before the final period; `docs/quality/register.jsonl` has open P1 entries (`quality-register.py list --priority P1 --count`) → `, P1 open: <n>`. The steps below run only on an explicit
 `/dev`, `/dev next` or roadmap request.
 
 1. **Sync, then read ROADMAP.md.** None in the project root: "No ROADMAP.md found. Run `/dev init` to create one." Stop. **Before** reading it or any phase file:
@@ -74,9 +73,9 @@ no `AskUserQuestion`, no stack detection, no file writes. The steps below run on
    Next: Phase 4 — Connections View (@type:ui)   [resume: gate, first open item "Spec checker"]
    Tech Stack: [nextjs, shadcn, postgres]
    Blockers: <from STATE.md, if any>
-   Register: P1 <n> open; cause rule: <keys | none>   (only if docs/quality/register.jsonl exists)
+   Register: P1 <n> open; cause rule: <keys | none>; questions: <n>   (if docs/quality/ exists)
    CI: <SHAs not green, Pre-Phase step 1, if any>
-   Updates: N skill updates waiting — /dev updates   (only if pending/ has files; count only)
+   Updates: N skill updates waiting — /dev updates   (only if pending/ has files)
    ```
    Show `@gate: full` when set, `$TECH_STACKS` only on first start or change.
 8. **Start the run — no menu.** `/dev` and `/dev next` go straight on: `[!]` and `[~]` phases resume
@@ -148,7 +147,7 @@ finding → N runs.
    task (`openbot-lead.md`) and end the run as coordinator. Otherwise `git fetch -q && git switch -c phase-<N>-<slug> --no-track
    origin/<main>` (slug: `runtime.md`), then claim there; push it only as `git push -u origin HEAD:refs/heads/<branch>`.
    Mark phase `[~]` in ROADMAP.md with `@claim:<current branch>@<today>`. New phase: create `.dev/phase-<N>.md` with `Branch: <current branch>`, `## Position` and `Phase base: <git rev-parse HEAD>`; a `[!]` phase without one stays `[!]`, its file per `next.md`, `phase file missing:`. Takeover: replace the claim and the `Branch:` line only; `Phase base:` stays. Commit them at once as `roadmap: claim Phase N` on this branch, push it (refspec above) if the repo has a remote — never a PR or commit to `<main>` for a claim.
-3. Resolve pre-skills: `defaults.phase-types.<@type>.pre` from the frontmatter (post-skills: `.post`); an unknown type → none. Built-in phase types and `@gate:`: `gate.md`.
+3. Resolve pre-skills: `defaults.phase-types.<@type>.pre` from the frontmatter (post-skills: `.post`). Built-in phase types and `@gate:`: `gate.md`.
 4. Dispatch pre-skills as parallel Agent subagents; 4a reads their relevant findings.
 
 ### 4. Phase Cycle
@@ -178,7 +177,7 @@ UI/UX side: "Show screen", plus the hand-off note's screen sentence (`befragung.
 
 **4b. Planning:** `superpowers:writing-plans` with "no execution-method question; do not start
 execution — `/dev` does" (`sources.md` O15). `python3 "$DEV_DIR/scripts/check-decisions.py" <spec> <plan>` (every untagged `D-NN`
-cited) exits 0 before you commit the plan, add `@plan:` to ROADMAP.md, go on to 4c — no approval.
+cited) exits 0 before you commit the plan, add `@plan:` to ROADMAP.md, go on to 4c.
 
 **4c. Execution → read `execution.md`.**
 

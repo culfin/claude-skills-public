@@ -425,16 +425,210 @@ class RegisterTests(unittest.TestCase):
         self.assertEqual(self.add(by="phase 15", key="other-key")[0], 0)
         self.assertEqual(self.run_cli("check")[0], 0)
 
+    ASKABLE = ("--kind", "fact", "--background", "Every CI job gets a token that may write to the repo today.",
+               "--option", "read only: a job that writes needs its own right", "--option", "as it is: every job can write",
+               "--why", "least rights")
+
+    def ask(self, *extra, text="Restrict the default token rights to read?", by="phase 27", at=(), key="ci-token-rights"):
+        return self.add(*self.ASKABLE, *extra, cls="Q", key=key, at=at, by=by, text=text)
+
+    def questions(self):
+        return [json.loads(l) for l in (self.file.parent / "questions.jsonl").read_text().splitlines()]
+
+    def old_questions(self, *texts):
+        """Entries as they were stored before 4.71: a bare sentence."""
+        f = self.file.parent / "questions.jsonl"
+        f.parent.mkdir(parents=True, exist_ok=True)
+        f.write_text("".join(json.dumps({"id": f"q9-{n}", "priority": "P2", "text": t, "status": "open",
+                                         "seen": [{"by": "phase 9", "date": "2026-12-01"}]}) + "\n"
+                             for n, t in enumerate(texts, 1)))
+
+    def test_a_question_is_stored_ready_to_ask(self):
+        # 2026-12-12: stored questions were notes ("export csv sep ; vs ,?") nobody could put to the owner.
+        for drop, name in (("--kind", "--kind"), ("--background", "--background"), ("--why", "--why")):
+            args = list(self.ASKABLE)
+            i = args.index(drop)
+            code, _, err = self.add(*args[:i], *args[i + 2:], cls="Q", at=(), text="Read only?")
+            self.assertEqual(code, 1, drop)
+            self.assertIn(name, err)
+            self.assertIn("look it up", err)
+        one = [a for n, a in enumerate(self.ASKABLE) if n not in (6, 7)]
+        self.assertIn("--option", self.add(*one, cls="Q", at=(), text="Read only?")[2])
+        for bad in (("--option", "no effect named"), ("--option", "c: x", "--option", "d: y", "--option", "e: z"),
+                    ("--kind", "colour")):
+            self.assertEqual(self.ask(*bad)[0], 1, bad)
+        self.assertFalse((self.file.parent / "questions.jsonl").exists())
+        self.assertEqual(self.ask()[0], 0)
+        [q] = self.questions()
+        self.assertEqual((q["kind"], q["why"], q["options"]),
+                         ("fact", "least rights", ["read only: a job that writes needs its own right",
+                                                   "as it is: every job can write"]))
+        self.assertTrue(q["background"].startswith("Every CI job"))
+        self.assertEqual(self.add("--kind", "ui")[0], 1)  # a finding has none of these
+        self.assertEqual(self.run_cli("check")[0], 0)
+
+    def test_list_questions_says_what_can_be_asked_now(self):
+        self.old_questions("export csv sep?")
+        self.ask("--priority", "P1")
+        self.ask("--kind", "ui", text="Filters above or beside the table?", key="filter-place")
+        code, out, _ = self.run_cli("list", "--questions")
+        self.assertEqual(code, 0)
+        self.assertIn("P1 q27-1 x1 — Restrict the default token rights to read? [open]", out)
+        self.assertIn("   background: Every CI job", out)
+        self.assertIn("   1 (recommended: least rights) read only: a job that writes needs its own right\n"
+                      "   2 as it is: every job can write\n", out)
+        self.assertIn("P2 q27-2 x1 — Filters above or beside the table? [open] — ui: ", out)
+        self.assertIn("P2 q9-1 x1 — export csv sep? [open] — incomplete: kind, background, options, why", out)
+        self.assertEqual(out.strip().splitlines()[-1], "questions: 3 — 1 to ask now, 1 ui (page first), 1 incomplete")
+        rows = json.loads(self.run_cli("list", "--questions", "--json")[1])
+        self.assertEqual([(r["id"], r["ask"]) for r in rows], [("q27-1", "now"), ("q27-2", "ui"), ("q9-1", "incomplete")])
+        self.assertEqual(self.run_cli("check")[0], 0)  # old entries stay valid
+
+    def test_set_completes_an_old_question(self):
+        self.old_questions("export csv sep?", "keep 30 days?")
+        code, out, err = self.run_cli("set", "q9-1", *self.ASKABLE, "--text", "Which separator does the export use?",
+                                      "--priority", "P3")
+        self.assertEqual(code, 0, err)
+        self.assertEqual(out.strip(), "q9-1: open")
+        q = self.questions()[0]
+        self.assertEqual((q["text"], q["priority"], q["kind"], len(q["options"]), q["status"]),
+                         ("Which separator does the export use?", "P3", "fact", 2, "open"))
+        for bad in (("--kind", "colour"), ("--option", "only one: x"), ("--text", " "), ("--priority", "P4"),
+                    ("--background", "")):
+            self.assertEqual(self.run_cli("set", "q9-2", *bad)[0], 1, bad)
+        self.assertEqual(self.run_cli("set", "q9-2", "--kind", "ui")[0], 0)  # one field at a time works too
+        self.add()
+        self.assertEqual(self.run_cli("set", "14-1", "--kind", "ui")[0], 1)  # a finding has none of these
+        # the same question reported again in full completes the stored note
+        self.old_questions("Restrict the default token rights to read?")
+        self.assertIn("repeat: q9-1", self.ask()[1])
+        self.assertEqual(self.questions()[0]["why"], "least rights")
+
+    def test_merge_keeps_the_completed_question(self):
+        # One branch completes the note, the other only counts a repeat: the union merge leaves both lines.
+        for first in (0, 1):
+            self.old_questions("export csv sep?")
+            old = (self.file.parent / "questions.jsonl").read_text()
+            self.run_cli("set", "q9-1", *self.ASKABLE, "--text", "Which separator does the export use?")
+            new = (self.file.parent / "questions.jsonl").read_text()
+            (self.file.parent / "questions.jsonl").write_text(old + new if first else new + old)
+            [q] = json.loads(self.run_cli("list", "--questions", "--json")[1])
+            self.assertEqual((q["text"], q["ask"]), ("Which separator does the export use?", "now"))
+
+    def both_ways(self, *rows):
+        """The stored question after a union merge left ROWS in either order."""
+        f, out = self.file.parent / "questions.jsonl", []
+        for order in (rows, rows[::-1]):
+            f.write_text("".join(json.dumps(r) + "\n" for r in order))
+            self.assertEqual(self.run_cli("check", "--fix")[0], 0)
+            out += self.questions()
+        self.assertEqual(len(out), 2)
+        return out
+
+    def test_merge_keeps_an_answer(self):
+        self.ask()
+        [q] = self.questions()
+        for done in ("answered: phase 31", "dropped: moot"):
+            for m in self.both_ways(q, {**q, "status": done}):
+                self.assertEqual(m["status"], done)
+
+    def test_merge_never_mixes_two_wordings(self):
+        self.ask()
+        [q] = self.questions()
+        other = {**q, "text": "Which rights?", "kind": "ui", "options": ["a: x", "b: y"], "why": "z", "background": "B."}
+        for m in self.both_ways(q, other):
+            self.assertIn([m[k] for k in ("text", "background", "options", "why")],
+                          [[v[k] for k in ("text", "background", "options", "why")] for v in (q, other)])
+            self.assertEqual(m["kind"], "ui")  # one branch saw a question about looks: the page comes first
+
+    def test_merge_joins_partly_completed_questions(self):
+        self.old_questions("sep?")
+        [q] = self.questions()
+        for m in self.both_ways({**q, "kind": "fact"}, {**q, "why": "least work"}):
+            self.assertEqual((m["kind"], m["why"], m["text"]), ("fact", "least work", "sep?"))
+
+    def test_merge_never_mixes_partly_completed_wordings(self):
+        self.old_questions("sep?")
+        [q] = self.questions()
+        csv = {**q, "text": "Keep CSV?", "kind": "fact", "background": "Today CSV."}
+        fmt = {**q, "text": "JSON or XML?", "options": ["JSON: small", "XML: old tools"], "why": "small", "kind": "fact"}
+        for m in self.both_ways(csv, fmt):
+            self.assertEqual({k: m.get(k) for k in ("text", "background", "options", "why")},
+                             {k: fmt.get(k) for k in ("text", "background", "options", "why")})
+        self.assertIn("incomplete: background", self.run_cli("list", "--questions")[1])
+        # Same question, but the two branches wrote different backgrounds: one of them, whole.
+        for m in self.both_ways({**fmt, "background": "A."}, {**csv, "text": fmt["text"], "background": "B."}):
+            self.assertEqual((m["background"], m["why"]), ("A.", "small"))
+
+    def test_a_broken_questions_file_does_not_stop_the_findings(self):
+        self.add()
+        (self.file.parent / "questions.jsonl").write_bytes(b"\xff\xfe")
+        code, out, err = self.run_cli("list", "--count")
+        self.assertEqual((code, out.strip()), (0, "1"), err)
+        self.assertEqual(self.run_cli("list", "--questions")[0], 1)
+        self.assertEqual(self.run_cli("check")[0], 1)
+
+    def test_a_malformed_question_is_not_ready(self):
+        self.ask()
+        [q] = self.questions()
+        f = self.file.parent / "questions.jsonl"
+        for bad in ({"kind": "typo"}, {"options": ["no effect"]}, {"options": 5}, {"options": [1, 2]}, {"why": 3}, {"text": " "}):
+            f.write_text(json.dumps({**q, **bad}) + "\n")
+            code, out, _ = self.run_cli("list", "--questions")
+            self.assertEqual(code, 0, bad)
+            self.assertIn("incomplete", out, bad)
+        f.write_text(json.dumps(q) + "\n{broken\n")
+        code, out, err = self.run_cli("list", "--questions")
+        self.assertEqual(code, 1)  # never a quiet "none"
+        self.assertIn("q27-1", out)
+        self.assertIn("line 2", err)
+
+    def test_an_answer_may_have_several_lines(self):
+        self.ask()
+        self.assertEqual(self.run_cli("set", "q27-1", "--status", "answered: owner 2026-12-12: read only,\nbut not for deploys")[0], 0)
+        self.assertEqual(self.questions()[0]["status"], "answered: owner 2026-12-12: read only, but not for deploys")
+
+    def test_ref_may_exist_only_on_the_remote(self):
+        self.init_git("phase-27-x")
+        self.ask()
+        self.git("add", "-A")
+        self.git("commit", "-qm", "q")
+        self.git("update-ref", "refs/remotes/origin/only-remote", "HEAD")
+        self.file.write_bytes(b"\xff\xfe")  # the findings file is not what is read
+        code, out, err = self.run_cli("list", "--questions", "--ref", "only-remote", "--count")
+        self.assertEqual((code, out.strip()), (0, "1"), err)
+
+    def test_list_questions_reads_a_git_ref(self):
+        # The lead's checkout may be behind: it reads origin/<main>, without touching the checkout.
+        self.init_git("phase-27-x")
+        self.ask()
+        self.git("add", "-A")
+        self.git("commit", "-qm", "q")
+        self.run_cli("set", "q27-1", "--status", "answered: phase 31")
+        self.assertEqual(self.run_cli("list", "--questions", "--count")[1].strip(), "0")
+        self.assertEqual(self.run_cli("list", "--questions", "--ref", "phase-27-x", "--count")[1].strip(), "1")
+        code, _, err = self.run_cli("list", "--questions", "--ref", "origin/nope")
+        self.assertEqual(code, 1)
+        self.assertIn("origin/nope", err)
+        self.assertEqual(self.run_cli("list", "--ref", "phase-27-x")[0], 1)
+        sub = self.root / "app"  # ROADMAP.md below the git top level
+        (sub / "docs" / "quality").mkdir(parents=True)
+        (sub / "docs" / "quality" / "questions.jsonl").write_text((self.file.parent / "questions.jsonl").read_text())
+        out = io.StringIO()
+        with redirect_stdout(out):
+            self.assertEqual(qr.main(["--root", str(sub), "list", "--questions", "--ref", "phase-27-x", "--count"]), 0)
+        self.assertEqual(out.getvalue().strip(), "0")  # not in that commit yet: none, no error
+
     def test_owner_questions_go_to_their_own_file(self):
-        code, out, err = self.add("--priority", "P1", cls="Q", key="ci-token-rights", at=(), by="phase 27",
+        code, out, err = self.add(*self.ASKABLE, "--priority", "P1", cls="Q", key="ci-token-rights", at=(), by="phase 27",
                                   text="Restrict the default GITHUB_TOKEN rights to read?")
         self.assertEqual(code, 0, err)
         self.assertEqual(out.strip(), "question: q27-1 P1 — Restrict the default GITHUB_TOKEN rights to read?")
-        self.add(cls="Q", at=("src/maintenance/page.tsx:30",), by="phase 27", key="maintenance-page",
+        self.add(*self.ASKABLE, cls="Q", at=("src/maintenance/page.tsx:30",), by="phase 27", key="maintenance-page",
                  text="Show an expected end time on the maintenance page?")
-        self.add("--priority", "P3", cls="Q", at=("src/export/csv.ts",), by="phase 28", key="csv-codes",
+        self.add(*self.ASKABLE, "--priority", "P3", cls="Q", at=("src/export/csv.ts",), by="phase 28", key="csv-codes",
                  text="Translate the CSV export's error codes?")
-        _, out, _ = self.add("--priority", "P1", cls="Q", key="ci-token-rights", at=(), by="phase 29",
+        _, out, _ = self.add(*self.ASKABLE, "--priority", "P1", cls="Q", key="ci-token-rights", at=(), by="phase 29",
                              text="Restrict the default GITHUB_TOKEN rights to read?")
         self.assertEqual(out.strip(), "repeat: q27-1 (asked for 2x) P1 — Restrict the default GITHUB_TOKEN rights to read?")
         self.assertFalse(self.file.exists())  # the register itself stays without questions
@@ -442,7 +636,7 @@ class RegisterTests(unittest.TestCase):
         self.assertEqual(len(qfile.read_text().splitlines()), 3)
         self.assertIn("questions.jsonl merge=union", (self.file.parent / ".gitattributes").read_text())
         _, out, _ = self.run_cli("list", "--questions")
-        self.assertEqual([l.split()[:2] for l in out.strip().splitlines()],
+        self.assertEqual([l.split()[:2] for l in out.splitlines() if l.startswith("P")],
                          [["P1", "q27-1"], ["P2", "q27-2"], ["P3", "q28-1"]])
         self.assertEqual(self.run_cli("list", "--count")[1].strip(), "0")  # P1 counts stay findings only
         # 2026-12-06: `--priority` (and `--key`) ignored with --questions: 28 counted instead of 11 P1.
@@ -455,7 +649,7 @@ class RegisterTests(unittest.TestCase):
         self.assertEqual(code, 0, out)
         self.assertIn("questions ok: 3", out)
         for kwargs in (dict(cls="Q", at=(), text=" "), dict(cls="W", at=())):
-            self.assertEqual(self.add(**kwargs)[0], 1, kwargs)
+            self.assertEqual(self.add(*(self.ASKABLE if kwargs["cls"] == "Q" else ()), **kwargs)[0], 1, kwargs)
         self.assertEqual(self.add("--priority", "P3", cls="F")[0], 1)  # a finding's priority comes from its class
 
     def test_verify_knows_renames_and_other_branches(self):

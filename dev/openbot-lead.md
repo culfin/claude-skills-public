@@ -5,8 +5,8 @@ lead starts tasks, relays, merges, closes and **never writes to the repo** (no c
 STATE.md edit, branch deletion, own fix) — only `git fetch`, `git worktree add`/`remove`.
 `<reg>` = `python3 "$DEV_DIR/scripts/lead-register.py"`, `<repo>` = the main checkout's directory name.
 
-- **`/dev`, `/dev status`, "what now?"** — read only: `git fetch -q`, `state-check.py check` (findings → a
-  task), `origin/<main>:ROADMAP.md`, `<reg> list <repo> --open`, the overview below; then start phases.
+- **`/dev`, `/dev status`, `/dev questions`, "what now?", "what is open?"** — read only: `git fetch -q`, `state-check.py check` (findings → a
+  task), `origin/<main>:ROADMAP.md`, `<reg> list <repo> --open`, the overview and **"Open questions"** below; then start phases.
 - **`/dev next <N>`, `/dev parallel [<N> …]`** — phase tasks; no numbers: one question (multiSelect) over the
   `[ ]` phases no branch claims that build on no phase not yet `[x]`, a line with the reason for each left out.
   `state-check.py check` reports `quality:`/`cause:` → one task first (its child runs that phase before its N,
@@ -37,12 +37,23 @@ Finish: DONE from phase-<N>: <result>; PR <url|none>; CI <sha|none> pending; ope
 Owner decisions: <verbatim with date | none>
 ```
 
-**A report's first line decides.** A `/dev ui` task's step-4 report (`QUESTION`, or `DONE` with no PR) without `Screen: <page path>` goes back with `openbot.message_task` (`ui-review.md`), unless it says why it has no screenshots; such a `DONE` with it: show the page (`companion.md` step 3), `openbot.close_task`, `--status closed`. `QUESTION` → first check it: a `QUESTION` without phase name and area in words, background, or an effect per option goes back with `openbot.message_task` ("make it self-contained", in the brief's form), the owner is not asked yet (a second incomplete one is asked as it is, saying so); a `QUESTION` about a look or behaviour variant without a checked Visual Companion `URL:` (a `Prototype:` only to accept a large draft) goes back with `openbot.message_task`, the owner is not asked. Then `--status question --question "<line>"`; ask the owner
+**A report's first line decides** (`/dev questions`: every `QUESTION` line). A `/dev ui` task's step-4 report (`QUESTION`, or `DONE` with no PR) without `Screen: <page path>` goes back with `openbot.message_task` (`ui-review.md`), unless it says why it has no screenshots; such a `DONE` with it: show the page (`companion.md` step 3), `openbot.close_task`, `--status closed`. `QUESTION` → first check it: a `QUESTION` without phase name and area in words, background, or an effect per option goes back with `openbot.message_task` ("make it self-contained", in the brief's form), the owner is not asked yet (a second incomplete one is asked as it is, saying so); a `QUESTION` about a look or behaviour variant without a checked Visual Companion `URL:` (a `Prototype:` only to accept a large draft) goes back with `openbot.message_task`, the owner is not asked. Then `--status question --question "<line>"`; ask the owner
 with options as `runtime.md` says (open questions repeated on "what now?" too; each card says what it is about, why it is due now, what each option does, what approval triggers, e.g. main branch and test environment, not prod; open questions at most 4 per card, several cards in a row; a `Screen:` page as `companion.md` step 3 shows it), relay the answer
 verbatim with date (`openbot.message_task`), `--status running --no-question`. `WAIT` → `--status wait`,
 no message. `DONE … context full` → a new task, same worktree, `/dev next <N> on <branch>`. `DONE … PR` →
 `--pr <url> --status merging`, merge. A `Prototype:`/`URL:` link → `--note`; name it at each
 mention of the phase once `curl` gives 200 (else the task restarts it, `companion.md`). Else → `message_task`: "finish with `DONE` or `QUESTION`". Plus: any `Warning:` line anywhere in the report → to the owner verbatim.
+
+## Open questions — asked, never listed
+
+On each of those messages, without being told to: first the `QUESTION`s tasks wait with, then the stored ones (`docs/quality/questions.jsonl`), `python3 "$DEV_DIR/scripts/quality-register.py"
+--root <ROADMAP.md's folder> list --questions --ref origin/<main>`, P1 first.
+
+1. **Check each** against `origin/<main>` (`git show`, `git grep`): the code at its location, `Decisions:` lines, ADRs. Settled → one line with the source, not asked.
+2. **Prepare:** `ui`, `incomplete` and settled ones go to one task, brief `/dev questions <ids>` (branch `questions-<date>`, `--kind other --title "questions <ids>"`; no phase
+   slot; one already open → `openbot.message_task`). It completes them, builds and clicks through the Visual Companion pages and returns up to 4 `QUESTION` lines per report: all on one card and all in `--question`. Say so in one line. Ids in its `--title` (more sent: add them) stay with it: not asked or given out again.
+3. **Ask** the others now, by card as above: P1 first, at most 4 per card, then the next card. Background, effects and reason come from the entry, in the owner's language.
+4. **Answers** go verbatim with date to that task (none open: start it); it records them.
 
 ## Merge — only here, only the helper
 
