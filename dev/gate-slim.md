@@ -34,7 +34,7 @@ Only with ROADMAP.md frontmatter `defaults.gate: slim`. Replaces `gate.md`'s che
    a follow-up (a migration it needs is written; running it beyond dev stays a halt). Any other finding
    outside the spec, pre-existing one or unfixed note is **never a ROADMAP.md milestone or phase**: triage
    it and record it in the register as `gate.md` Step B's first bullets say (`quality-register.py add`; FP →
-   `Not findings:`, Q → `add --class Q`; `cause rule:` → the cause phase).
+   `Not findings:`, Q → `add --class Q` as there; `cause rule:` → the cause phase).
 
 The gate summary adds:
 

@@ -70,8 +70,7 @@ The interview replaces only the conversation of `superpowers:brainstorming`; siz
 4. Nothing foreseeable → no round. Later questions are asked when they
    appear; an architectural phase still gets its interview, minus what is decided.
 5. **A `Quality:` phase** (also via `/dev next <N>`) starts 4a with one such round of every open owner question
-   (`quality-register.py list --questions`, P1 first); each answer → the `Decisions:` line of the phase
-   it concerns (else its own), then `set <id> --status "answered: phase <N>"`.
+   (`commands.md`, "Open questions"); an answer no other phase covers → its own `Decisions:` line.
 
 ## ADRs
 

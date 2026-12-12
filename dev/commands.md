@@ -9,7 +9,27 @@
    | Spec | Plan` (status done/next/pending/claimed by <branch>), then requirements.
 3. **OpenBot mode:** `openbot-lead.md` (register, worktree "Overview and clean-up").
 
-After display: AskUserQuestion with Start/Add/Skip/Done options.
+After display: "Open questions" (below); none → AskUserQuestion with Start/Add/Skip/Done options.
+
+## Open questions (`/dev questions [<ids>]`)
+
+The owner's questions the gates stored in `docs/quality/questions.jsonl`. Asked without being told to: on `/dev status` and its wordings ("what
+next?", "what is open?"), in a `Quality:` phase's 4a, at Milestone End. OpenBot lead: `openbot-lead.md`, "Open questions".
+
+1. **List:** `quality-register.py list --questions` in this checkout; none → one line, done.
+2. **Check each** against the current code (`git fetch -q`, `origin/<main>`): the code at its location, `Decisions:` lines, ADRs. Already decided, done or
+   answerable there → not asked: one line with the source, `set <id> --status "answered: <source>"` (moot: `"dropped: <reason>"`).
+3. **Complete** each `incomplete` one: `set <id> --kind … --text … --background … --option … --why …`, read from the code.
+4. **`ui` ones:** build the Visual Companion page and click through it first (`runtime.md`, "Asking for the user"); several
+   questions about one view share a page.
+5. **Ask** with AskUserQuestion, P1 first, at most 4 per card, the next card after the answers: place and background,
+   the question, each option with its effect, the recommended one first with its reason; `ui`: the page's link. No
+   question as chat text or table. Those ready now go first, the others follow. "Later" leaves it open.
+6. **Record** each answer, verbatim with date, on the `Decisions:` line of the phase it changes (none: offer `/dev add`);
+   `set <id> --status "answered: <phase N or owner YYYY-MM-DD>: <answer>"`; commit `roadmap: owner answers`.
+
+**Child task** (brief `/dev questions <ids>`, with answers if the lead has some): record those, then 2–4, commit, push; ask with up to
+4 `QUESTION` lines in one report, the stored id in each (`ui`: with `URL:`), then 6, then the next ones; each recorded or "later" → PR, `DONE`.
 
 ## Milestone End
 
@@ -38,7 +58,7 @@ All phases `[x]` or `[—]` (`SKILL.md`, step 7). Several `Milestone End pending
    `guards:` it names, green → commit `roadmap: archive <milestone>`.
    `check` still reports `size:` → offer to move the STATE.md sections it names there too.
 6. **Show summary** — in the chat: milestone name + goal at the top, completed phases with highlights of their `docs/gates/` summaries (critical findings/fixes), then the **retrospective**: goal reached? — each `Done when:` item (else the `Goal:`) met or not, with evidence, open questions (`list --questions`) included; finding patterns — the largest keys of `list --group key` and what this milestone added; next goal — one sentence for the next milestone. The milestone changed the user interface → also **Show screen** with real screenshots of the changed views (building block "Real screen" or "Before/After"). Before proposing a deploy, add its rollback plan.
-7. Remove this milestone's `Milestone End pending:` line from STATE.md, then AskUserQuestion: Next milestone (Recommended), Pre-release review (if configured), Pause.
+7. Remove this milestone's `Milestone End pending:` line from STATE.md, then "Open questions" (above), then AskUserQuestion: Next milestone (Recommended), Pre-release review (if configured), Pause.
 
 ## Pause Session (`/dev pause`)
 
