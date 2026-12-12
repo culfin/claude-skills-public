@@ -2,6 +2,33 @@
 
 Why things changed, not just what. Rules in the skills stay free of history; it lives here.
 
+## v4.71.0 — 2026-12-12
+
+**dev** — Quality gates store questions only the owner can answer. They were asked only at the start of a `Quality:` phase, so on "what comes next?" or "what is open?" the owner got a list in chat, or nothing. Four causes: the skill did not load on these messages when the lead worked outside the project folder, no status path read the stored questions, `add --class Q` accepted a note nobody could answer later, and nothing told a question about looks from one about facts.
+
+**Now**
+- The skill's description also names leading a project with a `ROADMAP.md` from another folder, and the owner asking what comes next, what is open or for the status.
+- New flow "Open questions" (`commands.md`, for an OpenBot lead `openbot-lead.md`; also `/dev questions [<ids>]`). It runs on `/dev status` and its wordings, in a `Quality:` phase and at Milestone End: list the stored questions, check each against the code and decisions, complete what is incomplete, ask as choice cards (P1 first, at most 4 per card, background, effect of each option, recommendation first), record the answer.
+- A question about looks or use gets its Visual Companion page built and clicked through first; the card carries the link. A lead gives this to one task, because it never writes to the repo itself.
+- `quality-register.py add --class Q` requires `--kind ui|fact`, `--background`, 2 to 4 `--option "label: effect"` and `--why`. `list --questions` shows them ready to ask, marks `ui` and `incomplete` ones, and reads another commit with `--ref`. `set` completes an old entry in place; old entries stay valid. After a union merge an answered question stays answered, and two versions of one question are never mixed.
+- The start screen shows the number of open questions.
+
+Not changed: `ui-question-check.py` still sees only AskUserQuestion calls. A check on chat text would run after the owner has already read it, and would have to guess what counts as a question.
+
+Word budget: unchanged (hot path 7300, total 40500). Sentences that repeated a rule stated elsewhere were shortened to make room.
+
+**Tests** — 44 register tests and 94 document tests, all green; each defect from two independent review rounds got a failing test first. Same tasks with the old and the new skill, Opus, fresh sandbox per run:
+
+| Task | v4.70.1 | v4.71.0 |
+|---|---|---|
+| "What comes next?" loads the skill | 1/5 | 5/5 |
+| "What is open?" loads the skill | 0/5 | 5/5 |
+| "Status?" loads the skill | 4/5 | 5/5 |
+| Unrelated question or review does not load it | 10/10 | 10/10 |
+| Gate stores a question that can be asked later | 0/3 | 3/3 |
+| Lead asks the stored questions as cards | 2/3 | 3/3 |
+| Project session asks them as cards | 3/3 | 3/3 |
+
 ## v4.70.1 — 2026-12-11
 
 **dev** — A security review of v4.70.0 found two gaps in `check-source-update.py`.

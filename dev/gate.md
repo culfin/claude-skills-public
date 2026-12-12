@@ -7,8 +7,7 @@ The gate cannot be skipped or configured away.
 Step D runs typecheck, lint, test and build — **only what the project configures**: a missing linter or type checker is "not configured", not a failure; all that runs must be green.
 Order: the CI workflow, `Makefile`/`justfile` targets, package scripts
 (`package.json`, `pyproject.toml`, `composer.json`), then the standard command of each tool the
-project configures or its stack always has (`cargo check`/`clippy`/`test`, `go vet`/`test`, `ruff check`,
-`mypy`, `pytest`, `swift test`, `dotnet test`; TypeScript without a typecheck script: `$PM tsc --noEmit`). `$PM` from the lock file: `pnpm-lock.yaml`, `bun.lock(b)`, `yarn.lock`; else `npm`.
+project configures or its stack always has (TypeScript without a typecheck script: `$PM tsc --noEmit`). `$PM` from the lock file: `pnpm-lock.yaml`, `bun.lock(b)`, `yarn.lock`; else `npm`.
 Swift and .NET typecheck with the build. No build file (`scripts.build`, `Makefile`, `Cargo.toml`,
 `go.mod`, `Package.swift`, `.csproj`) → evidence "no build step".
 
@@ -190,8 +189,8 @@ substitute counts (same analyzer in another subagent, or an equivalent tool), ne
   **So is a weak test in a file the phase diff changes** (cannot fail, green on the phase base, too loose,
   a mock or copy instead of the real path, a guard that misses cases — a guard test globs its files and reports a
   planted `self-test` violation): it joins this gate's fix dispatch; `add` refuses it before round 3.
-  FP → `Not findings:` with reason and reference; Q → `add --class Q --priority <P1–P3>` as
-  below (the next Quality phase asks it, no halt now) and `Questions:`.
+  FP → `Not findings:` with reason and reference; Q → `add --class Q --priority <P1–P3>
+  --kind <ui|fact> --background --option "<label>: <effect>" --why`, ready to ask (`--help`), no halt now, and `Questions:`.
   The rest, one entry per cause however small: `python3 "$DEV_DIR/scripts/quality-register.py" add --class
   <c> --key <area-mechanism> --at <file:line>… --by "phase <N>" --source <analyzer> --text "<finding>"`
   (S: `--guard <check>` if one could enforce it); it counts repeats; `cause rule:` → the cause phase

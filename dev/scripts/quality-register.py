@@ -4,12 +4,14 @@
     quality-register.py add --class C --key K --at FILE:LINE [--at …] --by "phase N" --text T
                             [--source ANALYZER] [--guard CHECK] [--branch B] [--date YYYY-MM-DD] [--round K]
                             [--root DIR]
-    quality-register.py add --class Q --priority P1|P2|P3 --by "phase N" --text QUESTION [--at …] [--key K]
+    quality-register.py add --class Q --priority P1|P2|P3 --by "phase N" --text QUESTION --kind ui|fact
+                            --background B --option "LABEL: EFFECT" --option … --why REASON [--at …] [--key K]
     quality-register.py set ID [--status "open | planned: phase N | fixed: <sha> | dropped: <reason>"] [--branch B]
     quality-register.py set QID --status "answered: phase N | dropped: <reason>"
+    quality-register.py set QID [--kind …] [--background …] [--option … --option …] [--why …] [--text …] [--priority P]
     quality-register.py list [--all] [--priority P1] [--class C] [--key K] [--file PATH] [--planned N]
                              [--group key] [--count] [--json]
-    quality-register.py list --questions [--all] [--priority P] [--key K] [--count] [--json]
+    quality-register.py list --questions [--ref origin/<main>] [--all] [--priority P] [--key K] [--count] [--json]
     quality-register.py check [--fix]
     quality-register.py verify [--apply]
 
@@ -68,8 +70,19 @@ src/config/switches.ts"); a project may also exclude docs/quality/ from such a g
 
 Owner questions (class Q) are no findings: `add --class Q` writes them to docs/quality/questions.jsonl
 (union merge too) with --priority P1 (answer changes a decision soon), P2 (default) or P3, location
-(path or path:line) and key optional; the same open question asked again counts a repeat. The next Quality phase asks every open
-one (`list --questions`, P1 first) and sets each `answered: phase <N>` (commands.md).
+(path or path:line) and key optional; the same open question asked again counts a repeat. Another session
+asks it later, so it is stored ready to ask: what code, configuration, docs or a decision answers is looked up,
+never stored. All required, in plain words for somebody who does not know the code:
+    --text        one question, naming the place in the product
+    --background  2-3 sentences: what it is about, how it is today, why it matters
+    --option      2 to 4 times "label: effect", the recommended one first
+    --why         the reason for the recommendation
+    --kind        ui: variants of look, layout, flow or behaviour; asked with a clicked-through Visual Companion
+                  page (runtime.md). fact: scope, rule, data, cost, rights, also a label's wording or one yes/no
+Entries from before 4.71 lack these fields: they stay valid, `list --questions` marks them `incomplete`, `set QID`
+completes them (`--option` replaces all options). `list --questions` shows each with its background and options,
+P1 first, and how it is asked: now, `ui` (page first) or `incomplete`; `--ref` reads a commit instead of the
+working directory. Who asks, checks and records them: commands.md, "Open questions".
 
 `add` dedupes: an open or planned entry with the same key, the same priority and a location in the same
 file is the same cause — new locations join its `at` (other wording joins `text` as "— also <loc>: <text>",
@@ -119,9 +132,12 @@ AT = re.compile(r"^(?P<path>[^\s:][^:]*):(?P<line>\d+)(?:-\d+)?$")
 STATUS = re.compile(r"^(open|planned: phase \S+|fixed: [0-9a-f]{7,40}|dropped: \S.*)$")
 Q_STATUS = re.compile(r"^(open|answered: \S.*|dropped: \S.*)$")
 Q_FIELDS = ("id", "priority", "text", "seen", "status")
+Q_ASK = ("kind", "background", "options", "why")  # what makes a stored question askable (entries before 4.71: none)
+Q_KINDS = ("ui", "fact")
+OPTION = re.compile(r"^[^:]*[^:\s][^:]*:\s*\S")  # "label: effect"
 DATE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 Q_AT = re.compile(r"^[^\s:][^:]*(?::\d+(?:-\d+)?)?$")  # a question may name a whole file
-RANK = {"fixed": 3, "dropped": 2, "planned": 1, "open": 0}
+RANK = {"fixed": 3, "answered": 3, "dropped": 2, "planned": 1, "open": 0}
 CAUSE_RULE = 3
 ALSO = " — also "  # `add` joins another finding of the same cause and file to `text`
 FIELDS = ("id", "key", "class", "priority", "at", "text", "seen", "status")
@@ -131,13 +147,22 @@ def path_of(root, questions=False):
     return Path(root) / (QUESTIONS if questions else REGISTER)
 
 
-def load(root, questions=False):
-    """(entries, problems) — entries in file order; a line that is no JSON object is a problem, not an entry."""
+def load(root, questions=False, ref=None):
+    """(entries, problems) — entries in file order; a line that is no JSON object is a problem, not an entry.
+    With REF the file as that commit has it (none there: no entries)."""
     f = path_of(root, questions)
-    if not f.is_file():
+    if ref:
+        repo = Repo(root)
+        commit = repo.ref(ref)
+        if not commit:
+            raise ValueError(f"--ref {ref}: no such commit here (git fetch first?)")
+        text = repo.show(commit, (QUESTIONS if questions else REGISTER).as_posix()) or ""
+    elif not f.is_file():
         return [], []
+    else:
+        text = f.read_text(encoding="utf-8")
     entries, problems = [], []
-    for n, line in enumerate(f.read_text(encoding="utf-8").splitlines(), 1):
+    for n, line in enumerate(text.splitlines(), 1):
         if not line.strip():
             continue
         try:
@@ -156,6 +181,31 @@ def status_kind(status):
     return str(status).split(":", 1)[0]
 
 
+def lacks(q):
+    """The fields a stored question still needs (missing or malformed) before it can be put to the owner."""
+    return [k for k in Q_ASK if not typed(k, q.get(k)) or ask_problems(**{k: q[k]})] + (
+        [] if isinstance(q.get("text"), str) and q["text"].strip() else ["text"])
+
+
+def typed(field, value):
+    if field == "options":
+        return isinstance(value, list) and all(isinstance(o, str) for o in value)
+    return isinstance(value, str)
+
+
+def ask_problems(kind=None, background=None, options=None, why=None):
+    """What is wrong with the given fields (None: not given)."""
+    out = []
+    if kind is not None and kind not in Q_KINDS:
+        out.append("--kind: ui (variants of look, layout, flow or behaviour) or fact")
+    out += [f"{name}: empty" for name, v in (("--background", background), ("--why", why))
+            if v is not None and not v.strip()]
+    if options is not None and not 2 <= len(options) <= 4:
+        out.append("--option: 2 to 4 times, the recommended one first")
+    out += [f'--option {o!r}: give "label: effect"' for o in options or [] if not OPTION.match(o)]
+    return out
+
+
 def merge_dupes(entries):
     """One entry per id: union merges of two branches leave both versions of a changed line."""
     out, index = [], {}
@@ -166,7 +216,17 @@ def merge_dupes(entries):
             out.append(e)
             continue
         a = out[index[i]]
-        if isinstance(a.get("text"), str) and isinstance(e.get("text"), str):  # texts `add` appended on each branch
+        if "class" not in e:  # an owner question
+            la, le, own = lacks(a), lacks(e), ("text", *Q_ASK)
+            if all(a[k] == e[k] for k in own if k != "kind" and k not in la and k not in le):
+                a.update({k: e[k] for k in la if k not in le})  # the same wording: each fills the other's gaps
+            elif len(le) < len(la):  # two wordings never mix: the more complete version as a whole
+                for k in (*own, "priority"):
+                    a.pop(k, None)
+                    a.update({k: e[k]} if k in e else {})
+            if e.get("kind") == "ui":  # seen as a question about looks on one branch: its page comes first
+                a["kind"] = "ui"
+        elif isinstance(a.get("text"), str) and isinstance(e.get("text"), str):  # texts `add` appended on each branch
             parts = a["text"].split(ALSO)
             a["text"] = ALSO.join(parts + [p for p in e["text"].split(ALSO) if p not in parts])
         for loc in e.get("at", []):
@@ -232,6 +292,10 @@ def question_problems(qs):
         if not isinstance(q["seen"], list) or not q["seen"] or not all(
                 isinstance(s, dict) and s.get("by") and DATE.match(str(s.get("date", ""))) for s in q["seen"]):
             out.append(f"{i}: 'seen' needs [{{\"by\": \"phase N\", \"date\": \"YYYY-MM-DD\"}}, …]")
+        bad = [k for k in Q_ASK if k in q and not typed(k, q[k])]
+        out += [f"{i}: {k!r} has the wrong type" for k in bad]
+        if not bad:
+            out += [f"{i}: {p}" for p in ask_problems(*(q.get(k) for k in Q_ASK))]
         if not isinstance(q["status"], str) or not Q_STATUS.match(q["status"]):
             out.append(f"{i}: status {q['status']!r} is not open | answered: <where> | dropped: <reason>")
     return out
@@ -378,7 +442,8 @@ def weak_test_refusal(root, cls, key, at, by):
             "dispatch (gate.md Step B), not into the register") if mine else None
 
 
-def add(root, cls, key, at, by, text, source=None, guard=None, date=None, priority=None, branch=None, rnd=None):
+def add(root, cls, key, at, by, text, source=None, guard=None, date=None, priority=None, branch=None, rnd=None,
+        fields=None):
     """Returns the output line; raises ValueError for an entry the register refuses."""
     if rnd is not None and rnd < 1:
         raise ValueError(f"--round {rnd}: fix rounds start at 1")
@@ -386,7 +451,9 @@ def add(root, cls, key, at, by, text, source=None, guard=None, date=None, priori
     if refusal:
         raise ValueError(refusal)
     if cls == "Q":
-        return ask(root, key, at, by, text, source, date, priority)
+        return ask(root, key, at, by, text, source, date, priority, fields)
+    if any(v is not None for v in (fields or {}).values()):
+        raise ValueError("--kind, --background, --option and --why belong to an owner question (--class Q)")
     if cls in NOT_ENTRIES:
         raise ValueError(f"class {cls}: {NOT_ENTRIES[cls]}")
     if cls not in PRIORITY:
@@ -447,8 +514,16 @@ def add(root, cls, key, at, by, text, source=None, guard=None, date=None, priori
     return f"new: {e['id']} {e['priority']} {cls} {key} — {', '.join(at)}{hint}" + cause_rule(entries, key, root)
 
 
-def ask(root, key, at, by, text, source=None, date=None, priority=None):
-    """An owner question (class Q) goes to questions.jsonl; the next Quality phase asks it."""
+def ask(root, key, at, by, text, source=None, date=None, priority=None, fields=None):
+    """An owner question (class Q) goes to questions.jsonl, ready to ask (commands.md, "Open questions")."""
+    fields = {k: (fields or {}).get(k) for k in Q_ASK}
+    missing = [f"--{k.removesuffix('s')}" for k in Q_ASK if fields[k] is None]
+    if missing:
+        raise ValueError(f"a stored question must be ready to ask, missing: {', '.join(missing)} (--help, \"Owner "
+                         "questions\"). Code, docs or a decision answers it → look it up instead of storing it")
+    bad = ask_problems(**fields)
+    if bad:
+        raise ValueError("; ".join(bad))
     priority = priority or "P2"
     if priority not in ("P1", "P2", "P3"):
         raise ValueError("--priority: P1, P2 or P3 (how much the answer changes)")
@@ -473,12 +548,14 @@ def ask(root, key, at, by, text, source=None, date=None, priority=None):
             e["at"] += [a for a in at if a not in e["at"]]
             if by not in {s.get("by") for s in e.get("seen", [])}:
                 e.setdefault("seen", []).append({"by": by, "date": date})
+            if lacks(e):
+                e.update(fields)
             save(root, entries, questions=True)
             return f"repeat: {e['id']} (asked for {len(e['seen'])}x) {e['priority']} — {e['text']}"
     ident = next_id([dict(x, id=str(x.get("id"))[1:]) for x in entries], origin_of(by), root, by,
                     "\n".join([key or "", *sorted(at), norm]))
     e = {"id": "q" + ident, "priority": priority, "text": text.strip(), "seen": [{"by": by, "date": date}],
-         "status": "open"}
+         "status": "open", **fields}
     if key:
         e["key"] = key
     if at:
@@ -524,9 +601,17 @@ def cause_rule(entries, key, root=None, phases=None):
             f"(commands.md, \"Quality and cause phases\")")
 
 
-def set_status(root, ident, status=None, branch=None):
-    if status is None and branch is None:
-        raise ValueError("set needs --status or --branch")
+def set_status(root, ident, status=None, branch=None, text=None, priority=None, fields=None):
+    new = {k: v for k, v in {"text": text, "priority": priority, **(fields or {})}.items() if v is not None}
+    if status is None and branch is None and not new:
+        raise ValueError("set needs --status or --branch (a question: also --kind, --background, --option, --why, --text)")
+    if new:
+        bad = ask_problems(**{k: new.get(k) for k in Q_ASK})
+        bad += ["--text: empty"] if text is not None and not text.strip() else []
+        bad += ["--priority: P1, P2 or P3"] if priority not in (None, "P1", "P2", "P3") else []
+        if bad:
+            raise ValueError("; ".join(bad))
+    status = status and " ".join(status.split())  # an answer may come in several lines
     for questions in (False, True):
         entries, broken = load(root, questions)
         if broken:
@@ -535,10 +620,13 @@ def set_status(root, ident, status=None, branch=None):
         for e in entries:
             if e.get("id") != ident:
                 continue
-            if questions and (branch or not Q_STATUS.match(status)):
+            if new and not questions:
+                raise ValueError(f"{ident} is a finding: only --status and --branch change")
+            if questions and (branch or status is not None and not Q_STATUS.match(status)):
                 raise ValueError(f"question {ident}: --status open | answered: <where> (e.g. phase 31) | dropped: <reason>")
             if not questions and status is not None and not STATUS.match(status):
                 raise ValueError(f"status {status!r}: open | planned: phase N | fixed: <sha> | dropped: <reason>")
+            e.update(new)
             if status is not None:
                 e["status"] = status
             if branch:
@@ -716,6 +804,37 @@ def select(entries, every=False, priority=None, cls=None, key=None, file=None, p
     return sorted(out, key=lambda e: (e.get("priority", "P9"), -len(e.get("seen", [])), str(e.get("id"))))
 
 
+def how(q):
+    """How a stored question is asked: 'now', 'ui' (its page first) or 'incomplete'."""
+    return "incomplete" if lacks(q) else "ui" if q["kind"] == "ui" else "now"
+
+
+def question_lines(rows):
+    out = []
+    for q in rows:
+        at = f" {', '.join(q['at'])}" if q.get("at") else ""
+        line = f"{q.get('priority')} {q.get('id')} x{len(q.get('seen', []))}{at} — {q.get('text')} [{q.get('status')}]"
+        out.append(line + {"now": "", "ui": " — ui: build and click through its Visual Companion page, then ask",
+                           "incomplete": f" — incomplete: {', '.join(lacks(q))}"}[how(q)])
+        if q.get("background"):
+            out.append(f"   background: {q['background']}")
+        options = q["options"] if isinstance(q.get("options"), list) else []
+        out += [f"   {n}{' (recommended: ' + str(q.get('why')) + ')' if n == 1 and q.get('why') else ''} {o}"
+                for n, o in enumerate(options, 1)]
+    if rows:
+        n = [how(q) for q in rows]
+        out.append(f"questions: {len(rows)} — {n.count('now')} to ask now, {n.count('ui')} ui (page first), "
+                   f"{n.count('incomplete')} incomplete")
+    return out
+
+
+def add_question_args(parser):
+    parser.add_argument("--kind", help="Q only: ui (variants of look, layout, flow or behaviour) or fact")
+    parser.add_argument("--background", help="Q only: 2-3 plain sentences")
+    parser.add_argument("--option", action="append", dest="options", help='Q only: "label: effect", recommended first')
+    parser.add_argument("--why", help="Q only: the reason for the recommendation")
+
+
 def main(argv=None):
     p = argparse.ArgumentParser(description=__doc__.splitlines()[0], epilog=__doc__.split("\n\n", 1)[1],
                                 formatter_class=argparse.RawDescriptionHelpFormatter)
@@ -733,10 +852,14 @@ def main(argv=None):
     a.add_argument("--priority", help="Q only: P1, P2 (default) or P3")
     a.add_argument("--branch", help="the code lives only on this branch (verify checks it there)")
     a.add_argument("--round", dest="rnd", type=int, help="the gate's fix round that found it (3+: gate.md Step B)")
-    s = sub.add_parser("set", help="change an entry's status or branch")
+    add_question_args(a)
+    s = sub.add_parser("set", help="change an entry's status or branch, complete a question")
     s.add_argument("id")
     s.add_argument("--status")
     s.add_argument("--branch")
+    s.add_argument("--text", help="Q only: the question in plain words")
+    s.add_argument("--priority", help="Q only: P1, P2 or P3")
+    add_question_args(s)
     ls = sub.add_parser("list", help="open and planned entries, P1 first")
     ls.add_argument("--all", action="store_true", help="also fixed and dropped")
     ls.add_argument("--priority")
@@ -748,6 +871,7 @@ def main(argv=None):
     ls.add_argument("--count", action="store_true")
     ls.add_argument("--json", action="store_true")
     ls.add_argument("--questions", action="store_true", help="the owner's open questions instead, P1 first")
+    ls.add_argument("--ref", help="with --questions: read this commit, e.g. origin/main, not the working directory")
     c = sub.add_parser("check", help="validate the register")
     c.add_argument("--fix", action="store_true", help="merge entries that share an id")
     v = sub.add_parser("verify", help="check open and planned entries against the code (Milestone End)")
@@ -755,9 +879,10 @@ def main(argv=None):
     args = p.parse_args(argv)
     try:
         if args.cmd in ("add", "set"):
+            fields = {k: getattr(args, k) for k in Q_ASK}
             print(add(args.root, args.cls, args.key, args.at or [], args.by, args.text, args.source, args.guard,
-                      args.date, args.priority, args.branch, args.rnd) if args.cmd == "add"
-                  else set_status(args.root, args.id, args.status, args.branch))
+                      args.date, args.priority, args.branch, args.rnd, fields) if args.cmd == "add"
+                  else set_status(args.root, args.id, args.status, args.branch, args.text, args.priority, fields))
             warn = ignored_message(args.root)
             if warn:
                 print(warn, file=sys.stderr)
@@ -765,12 +890,15 @@ def main(argv=None):
         if args.cmd == "verify":
             print("\n".join(verify(args.root, args.apply)))
             return 0
+        if args.cmd == "list" and args.ref and not args.questions:
+            raise ValueError("--ref only reads questions (--questions)")
+        qs, qbroken = (load(args.root, questions=True, ref=getattr(args, "ref", None))
+                       if args.cmd == "check" or args.questions else ([], []))
     except ValueError as exc:
         print(exc, file=sys.stderr)
         return 1
-    entries, broken = load(args.root)
+    entries, broken = ([], []) if args.cmd == "list" and args.questions else load(args.root)
     if args.cmd == "check":
-        qs, qbroken = load(args.root, questions=True)
         if args.fix:
             for q, es, bad in ((False, entries, broken), (True, qs, qbroken)):
                 if not bad and path_of(args.root, q).is_file():
@@ -787,7 +915,6 @@ def main(argv=None):
                 print(f"questions ok: {len(merge_dupes(qs))}")
         return 1 if problems else 0
     if args.questions:
-        qs, _ = load(args.root, questions=True)
         rows = sorted((q for q in merge_dupes(qs) if (args.all or status_kind(q.get("status")) == "open")
                        and (not args.priority or q.get("priority") == args.priority)
                        and (not args.key or q.get("key") == args.key)),
@@ -795,12 +922,12 @@ def main(argv=None):
         if args.count:
             print(len(rows))
         elif args.json:
-            print(json.dumps(rows, ensure_ascii=False, indent=1))
-        else:
-            for q in rows:
-                at = f" {', '.join(q['at'])}" if q.get("at") else ""
-                print(f"{q.get('priority')} {q.get('id')} x{len(q.get('seen', []))}{at} — {q.get('text')} [{q.get('status')}]")
-        return 0
+            print(json.dumps([{**q, "ask": how(q)} for q in rows], ensure_ascii=False, indent=1))
+        elif rows:
+            print("\n".join(question_lines(rows)))
+        for line in qbroken:
+            print(f"questions.jsonl {line}: not shown", file=sys.stderr)
+        return 1 if qbroken else 0
     rows = select(entries, args.all, args.priority, args.cls, args.key, args.file, args.planned)
     if args.count:
         print(len(rows))

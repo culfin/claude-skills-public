@@ -1202,16 +1202,40 @@ class DevDocsTests(unittest.TestCase):
         self.assertIn("`state-check.py check` reports `quality:` while P1 entries are open and no phase plans them", cmd)
         self.assertIn("(`check`: `cause:`)", cmd)
 
-    def test_owner_questions_wait_for_the_quality_phase(self):
+    def test_owner_questions_are_asked_without_being_told_to(self):
+        # Owner 2026-12-12: "ask me about all open points … with options … and the Visual Companion": the stored
+        # questions came up only in a Quality phase, as notes without background, and "what comes next?" did
+        # not load this skill in an agent that leads the project from another folder (0 of 4 real messages).
+        desc = text("SKILL.md").split("---", 2)[1]
+        self.assertIn("/dev questions", desc)
+        self.assertIn("when you lead a project that has a ROADMAP.md, even from another folder, and the user asks "
+                      "what comes next, what is open or for the status", desc)
+        self.assertLessEqual(len(desc.split('description: "', 1)[1].rstrip().rstrip('"')), 1024)
+        self.assertIn('| `/dev status` ("what next?", "what is open?"), `questions`,', text("SKILL.md"))
+        cmd = " ".join(text("commands.md").split()).split("## Open questions (`/dev questions [<ids>]`)", 1)[1].split(" ## ", 1)[0]
+        for needle in ("list --questions", "**Check each** against the current code",
+                       "**Complete** each `incomplete` one", "build the Visual Companion page and click through it first",
+                       "P1 first, at most 4 per card", "No question as chat text or table",
+                       'set <id> --status "answered: <phase N or owner YYYY-MM-DD>: <answer>"',
+                       "4 `QUESTION` lines in one report"):
+            self.assertIn(needle, cmd)
+        lead = " ".join(text("openbot-lead.md").split())
+        self.assertIn('`/dev questions`, "what now?", "what is open?"** — read only', lead)
+        part = lead.split("## Open questions — asked, never listed", 1)[1].split(" ## ", 1)[0]
+        for needle in ("without being told to", "Settled → one line with the source, not asked",
+                       "go to one task, brief `/dev questions <ids>`", "**Ask** the others now, by card",
+                       "**Answers** go verbatim with date to that task"):
+            self.assertIn(needle, part)
+
+    def test_owner_questions_halt_no_gate(self):
         # Owner 2026-12-05: questions come "in the quality phase". Before, a Q lived only in one gate summary's
         # `Questions:` line; a migration found 124 never asked, kept only in PR texts.
         gate = " ".join(text("gate.md").split())
-        self.assertIn("the next Quality phase asks it, no halt now", gate)
+        self.assertIn("ready to ask (`--help`), no halt now", gate)
         self.assertIn("Q → `add --class Q`", " ".join(text("gate-slim.md").split()))
         bef = " ".join(text("befragung.md").split())
         for needle in ("**A `Quality:` phase** (also via `/dev next <N>`) starts 4a with one such round of every open owner question",
-                       "(`quality-register.py list --questions`, P1 first)",
-                       '`set <id> --status "answered: phase <N>"`'):
+                       '(`commands.md`, "Open questions")'):
             self.assertIn(needle, bef)
         self.assertIn("opens with the owner's open questions (`befragung.md`, \"Bundled round\")",
                       " ".join(text("commands.md").split()))
