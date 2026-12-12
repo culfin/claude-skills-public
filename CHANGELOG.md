@@ -18,7 +18,7 @@ Where squash and direct pushes are allowed, nothing changes.
 
 Word budget: unchanged (hot path 7300, total 40500).
 
-**Tests** — 71 deps tests, 11 for the status line, 95 document tests; two independent review rounds, each defect with a failing test first where a script was at fault. Same tasks with the old and the new skill, fresh sandbox per run, in a project with a real git remote and a GitHub stand-in that refuses squash and lets admin pushes through:
+**Tests** — 70 deps tests, 11 for the status line, 95 document tests; two independent review rounds, each defect with a failing test first where a script was at fault. Same tasks with the old and the new skill, fresh sandbox per run, in a project with a real git remote and a GitHub stand-in that refuses squash and lets admin pushes through:
 
 | Task | v4.71.0 | v4.72.0 |
 |---|---|---|
