@@ -198,7 +198,8 @@ so a green unit-test run is the real proof.
 
 Commit only the override file + lockfile (e.g. `pnpm-workspace.yaml` + `pnpm-lock.yaml`) —
 scope must be exactly those. Document each pin with a one-line comment: package, patched
-version, who pins the vulnerable one, and the CVE class.
+version, who pins the vulnerable one, and the CVE class. Land the commit by `own-commits.md`: pushed, or on a
+branch as a PR where the dev branch asks for one. An alert closes only once the fix is on the default branch.
 
 ## Read-only mode (`/deps check` and status)
 

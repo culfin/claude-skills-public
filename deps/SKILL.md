@@ -38,7 +38,7 @@ Automates the Dependabot PR lifecycle: analyze, merge, test, promote.
 4. If `merge` with `--limit N` → pass limit to merge process (see merge.md "Batch size control")
 5. If no subcommand → show status (see below)
 6. Load the corresponding reference file, plus the pattern files for the ecosystems in play (see "Learned Patterns" below)
-7. Follow its instructions step by step
+7. Follow its instructions step by step. Before the first merge or push: `references/own-commits.md`
 8. During `check` or `merge`: an update that lifts a technology listed in `references/whats-new.md` across a **minor or major** version → once the impact analyses are done, follow that file (a subagent reads the release notes for the skipped range; report only; unreachable → `skipped: <reason>`)
 
 ## Status (default when no subcommand)
@@ -116,9 +116,9 @@ These rules apply to ALL commands. Never skip or work around them.
 4. **Never merge while something else merges Dependabot PRs** — an *enabled* workflow that merges or auto-merges them, or GitHub auto-merge switched on for a PR. A disabled or unrelated workflow file is not a blocker (check in merge.md step 6); a real competitor → STOP, run setup first
 5. **Always run local validation after every runtime merge** — typecheck + lint + unit tests; revert and stop on failure. Dev-deps: validate once after all.
 6. **Always wait for CI before promote** — E2E/Playwright runs on GitHub CI, not locally; promote (auto or manual) requires green CI
-7. **Always push reverts immediately** — dev branch must never stay broken
+7. **Always land reverts immediately** — dev branch must never stay broken
 8. **Always persist the report** — `/deps promote` depends on it
-9. **Merge via GitHub API** — `gh pr merge --squash --delete-branch`, not local git merge
+9. **Merge via GitHub API, with a method the repo allows** — `gh pr merge --$METHOD --delete-branch` (squash where allowed), not local git merge. Where the dev branch takes changes only by PR, own commits go through a PR too, never by an admin's direct push. Both: `references/own-commits.md`
 10. **Detect test scripts from package.json** — never guess script names, read them
 11. **Fix ALL warnings after merges** — lint, build, and test output must be warning-free before report
 12. **Prod must never hold content main lacks** — decided by content, not by commit topology: merge prod into main in memory (`git merge-tree`, see Status) and compare with main's tree. Equal → in sync, even if prod is ahead by promote merge commits; do NOT sync-merge for topology alone. Different → a hotfix or a conflict resolution landed on prod; sync prod back into main (promote.md Step 5) and rerun checks. Counting `--no-merges` commits is not enough: content inside a merge commit is invisible to it.
@@ -145,7 +145,7 @@ Read `references/ecosystems.md` for project type detection, package manager iden
 | 4 | E2E often cannot run locally — check, don't assume | ci |
 | 5 | Dev-deps rarely break — batch them, but still validate | workflow |
 | 6 | Runtime deps need individual validation | workflow |
-| 7 | `gh pr merge --squash` is silent on success | ci |
+| 7 | `gh pr merge` is silent on success | ci |
 | 8 | Test script names vary | js |
 | 9 | Impact analysis is the core value | workflow |
 | 10 | Auto-promote after merge | workflow |

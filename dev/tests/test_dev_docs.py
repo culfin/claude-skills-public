@@ -1539,6 +1539,17 @@ class DevDocsTests(unittest.TestCase):
         self.assertIn("- Register: <n new, m repeats — ids; late: ids | none>", g)
         self.assertIn("`add` refuses it before round 3", g)
 
+    def test_status_and_milestone_end_point_to_deps(self):
+        # v4.72.0: /dev never mentioned open security alerts or overdue updates; it only reports, /deps acts.
+        c = " ".join(text("commands.md").split())
+        status, end = c.split("## Milestone End")[0].split("## Open questions")[0], c.split("## Milestone End")[1]
+        self.assertIn("the line of `deps-status.py` (repeat it, `not checked` too; change nothing; it fails → say so)", status)
+        self.assertIn("the line of `deps-status.py`", end.split("6. **Show summary**")[1].split(" 7. ")[0])
+        lead = " ".join(text("openbot-lead.md").split())
+        self.assertIn("`deps-status.py --root <main checkout>` (show its line)", lead)
+        # The one-line session start stays fast: no network call there.
+        self.assertNotIn("deps-status", text("SKILL.md"))
+
     def test_word_budget(self):
         # Keep /dev lean: hot path read on every phase (models.md included since v4), whole skill not above v2.
         def words(f):

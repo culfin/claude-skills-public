@@ -2,6 +2,34 @@
 
 Why things changed, not just what. Rules in the skills stay free of history; it lives here.
 
+## v4.72.0 — 2026-12-12
+
+**deps** — `/deps` always merged with squash and pushed its own commits straight to the dev branch. In a repo that allows only merge commits, GitHub refused the merge; where a branch takes changes only by pull request, an admin's push went through all the same and bypassed the rule unnoticed.
+
+**Now**
+- **Merge method from the repo** (`scripts/repo_rules.py method`): squash where allowed, else merge, else rebase; a written project rule goes first, a branch rule or merge queue narrows it. No allowed method left → stop with the reason.
+- **Own commits by pull request where the branch asks for one** (`repo_rules.py push`): read from the rulesets and branch protection, never tested with a push. Applies to lockfile, extra updates, overrides, reverts, setup files and bringing a hotfix back from production. `references/own-commits.md` has the one way for all of them.
+- **Reverts follow the commit, not the setting** (`scripts/ledger.py`): the run records what each merge landed; a merge commit is reverted with `-m 1`, a rebase merge with all its commits.
+- `origin` pointing to another GitHub repo than the one asked about (a fork) → stop.
+
+Where squash and direct pushes are allowed, nothing changes.
+
+**dev** — `/dev status` and Milestone End show one line on open security alerts and overdue updates and point to `/deps check` and `/deps` (`scripts/deps-status.py`, read only). Overdue: a Dependabot PR older than 30 days; a project sets another limit with `deps-overdue-days: 14` under `defaults:` in ROADMAP.md. What could not be read says `not checked: <reason>`, never "none". The one-line status at session start stays without it, because it would wait for the network.
+
+Word budget: unchanged (hot path 7300, total 40500).
+
+**Tests** — 70 deps tests, 11 for the status line, 95 document tests; two independent review rounds, each defect with a failing test first where a script was at fault. Same tasks with the old and the new skill, fresh sandbox per run, in a project with a real git remote and a GitHub stand-in that refuses squash and lets admin pushes through:
+
+| Task | v4.71.0 | v4.72.0 |
+|---|---|---|
+| `/deps merge`, only merge commits, PR required, one update breaks the tests | 0/3 | 6/6 |
+| `/deps audit`, only merge commits, PR required | 0/3 | 5/6 |
+| `/deps merge`, squash and direct push allowed | 2/3 | 6/6 |
+| `/dev status` with open alerts and an overdue update | 0/3 | 5/5 |
+| `/dev status` without access to the alerts | 0/3 | 5/5 |
+
+The one failed `/deps audit` run landed its change correctly by PR and merge commit; its closing report named a wrong number of alerts.
+
 ## v4.71.0 — 2026-12-12
 
 **dev** — Quality gates store questions only the owner can answer. They were asked only at the start of a `Quality:` phase, so on "what comes next?" or "what is open?" the owner got a list in chat, or nothing. Four causes: the skill did not load on these messages when the lead worked outside the project folder, no status path read the stored questions, `add --class Q` accepted a note nobody could answer later, and nothing told a question about looks from one about facts.

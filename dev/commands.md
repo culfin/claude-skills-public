@@ -6,7 +6,8 @@
    (`quality-register.py list --priority P1 --count`) and the keys `list --group key` marks `[cause rule]`,
    then `## Position` and `## Handoff` of the phase file of a phase this branch claims (`state.md`).
 2. **Show full roadmap** — chat only: per milestone `### Milestone 2: UI Shell (1/3)` and a table `# | Phase | Type | Status
-   | Spec | Plan` (status done/next/pending/claimed by <branch>), then requirements.
+   | Spec | Plan` (status done/next/pending/claimed by <branch>), then requirements and the line of `deps-status.py`
+   (repeat it, `not checked` too; change nothing; it fails → say so).
 3. **OpenBot mode:** `openbot-lead.md` (register, worktree "Overview and clean-up").
 
 After display: "Open questions" (below); none → AskUserQuestion with Start/Add/Skip/Done options.
@@ -57,7 +58,7 @@ All phases `[x]` or `[—]` (`SKILL.md`, step 7). Several `Milestone End pending
    `defaults.archive` applies, `roadmap-creation.md` Align step 2); run the
    `guards:` it names, green → commit `roadmap: archive <milestone>`.
    `check` still reports `size:` → offer to move the STATE.md sections it names there too.
-6. **Show summary** — in the chat: milestone name + goal at the top, completed phases with highlights of their `docs/gates/` summaries (critical findings/fixes), then the **retrospective**: goal reached? — each `Done when:` item (else the `Goal:`) met or not, with evidence, open questions (`list --questions`) included; finding patterns — the largest keys of `list --group key` and what this milestone added; next goal — one sentence for the next milestone. The milestone changed the user interface → also **Show screen** with real screenshots of the changed views (building block "Real screen" or "Before/After"). Before proposing a deploy, add its rollback plan.
+6. **Show summary** — in the chat: milestone name + goal at the top, completed phases with highlights of their `docs/gates/` summaries (critical findings/fixes), then the **retrospective**: goal reached? — each `Done when:` item (else the `Goal:`) met or not, with evidence, open questions (`list --questions`) included; finding patterns — the largest keys of `list --group key` and what this milestone added; next goal — one sentence for the next milestone. The milestone changed the user interface → also **Show screen** with real screenshots of the changed views (building block "Real screen" or "Before/After"). Then the line of `deps-status.py`. Before proposing a deploy, add its rollback plan.
 7. Remove this milestone's `Milestone End pending:` line from STATE.md, then "Open questions" (above), then AskUserQuestion: Next milestone (Recommended), Pre-release review (if configured), Pause.
 
 ## Pause Session (`/dev pause`)
