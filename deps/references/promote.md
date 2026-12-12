@@ -28,8 +28,8 @@ Creates a PR to promote dependency updates from main to prod, and syncs branches
      dev branch first, push, and let CI run on the new dev head (step 4 then checks that SHA):
      ```bash
      git merge origin/$PROD_BRANCH --no-edit
-     git push origin $DEV_BRANCH
      ```
+     Land it by `own-commits.md`: pushed, or as a PR where the dev branch asks for one.
    - `PROD_OWN_CONTENT == 0` → **do nothing**, even if prod is ahead by promote merge commits. main
      already contains everything; a sync merge would only move merge nodes around.
 4. **Candidate CI — every required check green on exactly the commit you promote:**
@@ -103,13 +103,16 @@ If the promote PR shows conflicts (e.g., `changelog.json`, `pnpm-lock.yaml`):
    git fetch origin $PROD_BRANCH
    git merge origin/$PROD_BRANCH --no-edit
    # Resolve any conflicts here — on main, not on prod
-   git push origin $DEV_BRANCH
    ```
+   Land it by `own-commits.md`: pushed, or as a PR where the dev branch asks for one.
 3. Recreate the promote PR (go back to Step 3)
 
 This ensures all conflict resolution happens on main, and prod only ever receives clean merges via PR.
 
 ### 4. Inform user
+
+First ask what prod allows: `python3 "$DEPS_DIR/scripts/repo_rules.py" method --repo "$OWNER_REPO" --base "$PROD_BRANCH" --prefer merge`.
+Exit 1 → show that conflict instead of the merge-commit advice below; changing the setting is the user's decision.
 
 "PR created: {url}
 
@@ -124,14 +127,19 @@ Rebase creates new commit SHAs on prod, which makes the branches diverge."
 
 > **Scope:** this runs only when `/deps promote` itself created and merged the PR — here the sync-back deliberately pulls back `/deps`'s *own* fresh promote merge commit (so it uses the raw `PROD_AHEAD`, unlike the Step 3 pre-flight, which compares content). If this repo promotes via a different workflow that intentionally skips sync-back (e.g. a project's own prod-release command, leaving prod ahead by merge nodes by design), `/deps promote` is not the promote path and this step does not run — do not retrofit a sync-back onto that workflow.
 
+**`LAND=pr` (`own-commits.md`) → skip this step**: the dev branch takes PRs only, and a PR for a merge node alone is not worth it.
+
 **Option A: Automatic (if still in the same session)**
 
 After user confirms the PR was merged:
 ```bash
 git fetch origin $PROD_BRANCH $DEV_BRANCH
+LAND=$(python3 "$DEPS_DIR/scripts/repo_rules.py" push --repo "$OWNER_REPO" --base "$DEV_BRANCH")
 PROD_AHEAD=$(git rev-list --count origin/$DEV_BRANCH..origin/$PROD_BRANCH)
 
-if [ "$PROD_AHEAD" -gt 0 ]; then
+if [ "$LAND" != direct ]; then
+  echo "Sync-back skipped: $DEV_BRANCH takes pull requests only."
+elif [ "$PROD_AHEAD" -gt 0 ]; then
   git checkout $DEV_BRANCH
   git pull origin $DEV_BRANCH
   git merge origin/$PROD_BRANCH --no-edit

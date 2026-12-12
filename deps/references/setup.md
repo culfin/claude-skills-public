@@ -2,6 +2,8 @@
 
 One-time setup per project. Ensures test infrastructure and safe configuration.
 
+Before the first commit read `own-commits.md`: where the dev branch takes changes only by PR, all setup commits go on one branch.
+
 ## Step-by-Step
 
 ### 0. Verify Prerequisites
@@ -95,7 +97,6 @@ For **libraries** (no UI), create `test/smoke_test.dart` or `tests/smoke.test.ts
 ```bash
 git add <smoke-test-file>
 git commit -m "test: add smoke tests for /deps dependency validation"
-git push origin $DEV_BRANCH
 ```
 
 **Do NOT skip this step.** The smoke test is the baseline that `/deps merge` runs after every dependency update. Without it, dependency breakage goes undetected.
@@ -147,7 +148,9 @@ If found:
    "The /deps skill replaces this workflow. Both running simultaneously causes race conditions — the workflow could merge a PR while /deps is analyzing it."
 2. Delete ALL found workflow file(s)
 3. Commit: `chore: remove dependabot auto-merge workflow(s) (replaced by /deps skill)`
-4. Push to dev branch (read from `.deps/config.json` or default `main`)
+
+**In every case** (found or not): land all setup commits on the dev branch (from `.deps/config.json` or default `main`)
+by `own-commits.md`: pushed, or on one `deps/setup-…` branch as a PR. Setup is complete once they are on the dev branch.
 
 **Verify removal on remote — check BOTH:**
 ```bash

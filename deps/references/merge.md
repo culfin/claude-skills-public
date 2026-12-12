@@ -26,8 +26,12 @@ git checkout $DEV_BRANCH && git pull origin $DEV_BRANCH
 Start this run's merge ledger (used by the revert strategy). It lives inside `.git`, so it is never
 committed and never trips the clean-tree check:
 ```bash
-LEDGER="$(git rev-parse --absolute-git-dir)/deps-merged-this-run.txt"; : > "$LEDGER"
+python3 "$DEPS_DIR/scripts/ledger.py" start
 ```
+
+### 3b. Merge method and the way for own commits
+Read `own-commits.md` and run its "Ask once per run": `METHOD` (squash, merge or rebase) and `LAND` (`direct` or
+`pr`). Below, **"land it"** means: push to `$DEV_BRANCH` with `direct`, branch and PR with `pr`.
 
 ### 4. Snapshot rollback point
 ```bash
@@ -207,7 +211,7 @@ After sorting, split the queue into two waves based on risk:
 
 **Wave 1: Dev-Dependencies (low risk)** — packages in `devDependencies` only: test tools, linters, type definitions, build tools. These don't affect production code.
 - Display brief impact summary per PR (version + one-line what changed)
-- Merge ALL in wave 1 sequentially via `gh pr merge --squash` + `git pull`
+- Merge ALL in wave 1 sequentially, each as in step b) below: merge, pull, ledger
 - One `$PM install` after all wave 1 merges
 - One validation run (typecheck + lint + test) after all wave 1 merges
 - If validation fails: bisect to find the causing merge, revert it
@@ -246,7 +250,8 @@ For each major update:
    d) Commit "refactor: migrate to {package} v{version}" on that branch, install, validate locally
       (typecheck + lint + test)
    e) Push the branch; wait for required CI on its new head SHA (not the PR's old run)
-   f) Merge only when both are green: gh pr merge <N> --squash --match-head-commit <sha>
+   f) Merge only when both are green: gh pr merge <N> --$METHOD --match-head-commit <sha>,
+      then pull and record it as in step b) below
    g) If validation fails before the merge: nothing to revert — report it, leave the PR open.
       Dependabot will not rebase a PR with foreign commits; say so in the report.
    ```
@@ -326,16 +331,21 @@ Code-Vorschlag: {what we could adopt, where, effort}
    `references/whats-new.md` and the jump crosses a minor or major version, follow that file once
    the wave's analyses are done — report only, `skipped: <reason>` when the notes are unreachable.
 
-### b) Squash-merge via GitHub API
+### b) Merge via GitHub API
 
 ```bash
-gh pr merge $PR_NUMBER --squash --delete-branch
+gh pr merge $PR_NUMBER --$METHOD --delete-branch --match-head-commit $HEAD_SHA
 ```
+`HEAD_SHA` is the `headRefOid` whose checks and diff you read. Refused because the head moved → read both again.
 
-Wait for merge to complete, then pull:
+Wait for merge to complete, then pull and record it (needed by the revert strategy):
 ```bash
 git pull origin $DEV_BRANCH
+python3 "$DEPS_DIR/scripts/ledger.py" pr $PR_NUMBER "$PACKAGE" --method $METHOD
 ```
+
+Refused because the head is behind (the branch asks for up-to-date PRs; `mergeStateStatus` is `BEHIND`) → comment
+`@dependabot rebase`, wait for green on the new head, merge then. Refused for a missing review → skip, report it.
 
 ### c) Lockfile — do NOT fix per PR
 
@@ -356,7 +366,7 @@ The only exception: if `$PM typecheck` or `$PM test` fails because of missing pa
 3. If gaps found and the dependency is a runtime dependency:
    - Create targeted tests for uncovered features
    - Commit: `test: add coverage for {feature} (triggered by {package} update)`
-   - Push to $DEV_BRANCH
+   - Land it (`own-commits.md`); with `pr`, together with the other own commits after the last merge
 4. If pure dev-dependency (eslint, prettier, typescript, etc.): smoke tests are sufficient
 
 ### e) Run local validation
@@ -432,21 +442,15 @@ the user (pattern 31 in `patterns-js.md`).
 
 ### f) Revert strategy (on failure)
 
-**Revert only what this run merged — by SHA, never by counting.** Record every merge commit the
-moment it lands, in the report's ledger:
-
-```bash
-MERGED_SHA=$(gh pr view <N> --json mergeCommit -q .mergeCommit.oid)   # after gh pr merge
-echo "<N> $PACKAGE $MERGED_SHA" >> "$LEDGER"
-```
-
-On failure, revert exactly the ledger entry (and any test-coverage commit this run made for it):
+**Revert only what this run merged — by SHA, never by counting.** On failure, revert exactly the ledger
+entry (and any test-coverage commit this run made for it):
 
 ```bash
 git fetch origin && git checkout $DEV_BRANCH && git pull --ff-only origin $DEV_BRANCH
-git revert --no-edit $MERGED_SHA
-git push origin $DEV_BRANCH
+# with LAND=pr: git switch -c deps/revert-<package>-<date> first
+python3 "$DEPS_DIR/scripts/ledger.py" revert <sha>   # adds -m 1 for a merge commit
 ```
+Then land it at once (`own-commits.md`).
 
 `HEAD~N..HEAD` is wrong: if anyone else pushed in the meantime, it reverts their work. If the
 cause points at a commit that is **not** in the ledger — someone else's push — do not revert it:
@@ -464,7 +468,7 @@ Branch is automatically deleted by `--delete-branch` flag in step (b). No manual
 
 ### Push order — finish ALL PR merges before pushing anything local
 
-Every squash-merge is itself a commit on `$DEV_BRANCH` and triggers a deploy, so PR merges
+Every merge changes `$DEV_BRANCH` and triggers a deploy, so PR merges
 cannot be batched away. What you CAN control is where your own commits land relative to them.
 **Do all PR merges first, then push the lockfile/beyond-Dependabot commit last**, so exactly
 one deploy sees the final state.
@@ -493,9 +497,9 @@ $PM install
 git diff --quiet pnpm-lock.yaml 2>/dev/null || {
   git add pnpm-lock.yaml   # or equivalent lockfile
   git commit -m "chore: update lockfile after dependency updates"
-  git push origin $DEV_BRANCH
 }
 ```
+Land it once the final local validation below passes (`own-commits.md`; with `pr`, switch to the branch before the commit).
 
 **⚠ Before staging, check `pnpm-workspace.yaml` — `$PM install`/`add` may have waived a security policy there.** If the project sets `minimumReleaseAge`, pnpm appends too-fresh packages to a `minimumReleaseAgeExclude:` block in that file, creating it if absent, and says nothing. Committing it disables the guard for exactly the packages it exists to catch. The narrow `git add pnpm-lock.yaml` above does not pick the file up — that is deliberate, but it also means the change sits unnoticed in your working tree:
 
@@ -505,7 +509,7 @@ git status --porcelain pnpm-workspace.yaml   # expect NO output
 
 Not empty → do NOT stage it. Roll the too-fresh versions back to the highest ones that already satisfy the window. Full mechanics, including why `pnpm clean --lockfile` is the wrong repair, in pattern 35 in `patterns-js.md`.
 
-**Why one lockfile commit:** Each Dependabot squash-merge includes a lockfile generated against a different base. Sequential merges create duplicated keys. Fixing per PR creates more conflicts for the next PR (observed: 60% breakage rate). One fix after all merges is cleaner.
+**Why one lockfile commit:** Each Dependabot merge includes a lockfile generated against a different base. Sequential merges create duplicated keys. Fixing per PR creates more conflicts for the next PR (observed: 60% breakage rate). One fix after all merges is cleaner.
 
 ### Local validation (final)
 
@@ -523,13 +527,12 @@ If local validation fails, use git bisect to find the causing merge — in a sep
 user's checkout stays untouched, and with a fresh install per step:
 ```bash
 git worktree add /tmp/deps-bisect $DEV_BRANCH && cd /tmp/deps-bisect
-git bisect start HEAD $ROLLBACK_HASH
+git bisect start --first-parent HEAD $ROLLBACK_HASH   # whole merges, not the commits inside a merge commit
 git bisect run sh -c "$FROZEN_INSTALL && $PM typecheck && $PM test"   # FROZEN_INSTALL: npm ci | pnpm install --frozen-lockfile | yarn install --immutable
 BAD_COMMIT=$(git bisect view --format="%H")
 git bisect reset && cd - && git worktree remove /tmp/deps-bisect
-grep -q "$BAD_COMMIT" "$LEDGER" || { echo "Not ours: $BAD_COMMIT — stop and report"; exit 1; }
-git revert $BAD_COMMIT --no-edit
-git push origin $DEV_BRANCH
+python3 "$DEPS_DIR/scripts/ledger.py" find "$BAD_COMMIT" || exit 1   # not from this run: stop and report
+python3 "$DEPS_DIR/scripts/ledger.py" revert "$BAD_COMMIT"             # with LAND=pr on a deps/revert-… branch; then land it
 ```
 Bisect points at a commit, not at a cause: confirm the failure on that commit and a green run on its
 parent before reverting. An install that fails for unrelated reasons is not a "bad" revision
@@ -559,7 +562,7 @@ after a dispatch: record a timestamp before dispatching and only trust runs with
 - **CI green** → "All merges passed. CI on $DEV_BRANCH is green. Ready for /deps promote."
 - **CI red** → **diagnose before reverting anything** (see below). Only once a genuine test
   failure is confirmed: identify the failing test, find the causing merge via git log, revert
-  it, push, and update the report.
+  it ("Revert strategy"), and update the report.
 
 **⚠ Red on $DEV_BRANCH is often infrastructure, not your updates — check the failing STEP first.**
 Reverting a good merge because of a registry hiccup wastes a full cycle and puts a bogus
@@ -614,8 +617,7 @@ $PM run lint 2>&1 | grep -i "warning"
 $PM run build 2>&1 | grep -iE "warn|⨯"
 # If any from updated packages → fix, commit
 
-# 3. Push fixes
-git push origin $DEV_BRANCH
+# 3. Land the fixes: own-commits.md
 ```
 
 Commit message: `fix: resolve warnings from dependency updates`
@@ -696,7 +698,7 @@ After displaying the report, if there are code suggestions:
 "The following improvements are possible based on the updated dependencies. Which ones should I implement?"
 
 Per suggestion, user decides:
-- **"yes"** → implement on main, commit, push
+- **"yes"** → implement, commit, land it (`own-commits.md`)
 - **"later"** → create a GitHub issue or TODO
 - **"no"** → skip
 
