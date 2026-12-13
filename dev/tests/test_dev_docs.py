@@ -61,7 +61,7 @@ class DevDocsTests(unittest.TestCase):
         self.assertIn("Explore and research", m)
         self.assertIn("Fix review and Similar-bugs scan in every round | **standard** |", m)
         self.assertIn("| Implementer | **cheap** when the plan gives every change in full (new files, exact edits, "
-                      "tests, commands); else **standard** |", m)
+                      "tests, commands); else **standard**; sensitive: **capable** allowed |", m)
         self.assertIn("**Model hook** (`hooks/agent-model-check.py`, `SETUP.md`)", " ".join(text("runtime.md").split()))
         setup = (DEV.parent / "SETUP.md").read_text()
         self.assertIn('"matcher": "Agent|Task"', setup)
@@ -91,8 +91,8 @@ class DevDocsTests(unittest.TestCase):
         r = " ".join(text("runtime.md").split())
         self.assertIn("or for `subagent_type: Explore`", r)
         # v4.65.0: the reasons live in models.md (pinned above); runtime.md points there.
-        self.assertIn("and fable without its reason in `description` (`models.md`); denied → repeat with the tier's "
-                      "model (no reason: `opus`).", r)
+        self.assertIn("and fable without its reason in `description` (`models.md`); denied → do what it "
+                      "says (no fable reason: `opus`).", r)
 
     def test_effort_follows_the_tier(self):
         # v4.48.0 (owner 2026-12-08: /dev picks model and effort per task): without a rule the agents left
@@ -1446,12 +1446,10 @@ class DevDocsTests(unittest.TestCase):
         self.assertIn("`--owner-waits` for a task the owner waits for: Kimi is ~6× slower, so it is skipped", r)
         self.assertIn("A project's `defaults.builder: claude`: neither, but Kimi at a Claude limit", r)
         self.assertIn("non-sensitive task", r)
-        self.assertIn("Exit 3 or any other exit: Claude does the task", r)
+        self.assertIn("Exit 3 or any other: Claude does the task", r)
         self.assertIn('python3 "$DEV_DIR/scripts/build-chain.py" run --brief <file> --head <sha> --out <file>', r)
-        self.assertIn('add "no extras beyond the request" and "state your assumptions"', r)
-        self.assertIn("counts against the task caps like any task", r)
+        self.assertIn("counts against the task caps", r)
         self.assertIn("never merged unreviewed", r)
-        self.assertIn("The model hook does not apply (no `Agent` call)", r)
         script = (DEV / "scripts" / "opencode-task.py").read_text()
         self.assertIn("opencode-go/kimi-k3.1-pro", script)
         self.assertIn("opencode-go/hy4", script)
@@ -1593,6 +1591,26 @@ class DevDocsTests(unittest.TestCase):
         self.assertIn("Diff review: Codex first (`runtime.md`)", a)
         # lean.md keeps its own `Builder:` meaning (no line for a mixed build); the small phase records `Route:`.
         self.assertNotIn("`Builder: <route>`", " ".join(text("execution.md").split()))
+
+    def test_build_chain_first_at_the_build_step(self):
+        # v4.75.0: the build step itself names the chain; before, only a models.md row and runtime.md did, and
+        # leads dispatched Claude for non-sensitive work. The hook holds the same line.
+        e = " ".join(text("execution.md").split())
+        setup, small = e.split("## Small phase")
+        self.assertIn("**Who builds**", setup)
+        self.assertIn("not sensitive → the build chain first (`runtime.md`), never straight to an implementer", setup)
+        for reason in ("(sensitive: migration)", "`(chain: claude, <reasons>)`", "`(finish: <gap>)`"):
+            self.assertIn(reason, setup)
+        self.assertNotIn("One implementer with", small)
+        w = " ".join(text("execution-waves.md").split())
+        self.assertIn("a chain task (its implementer after exit 3 too) builds in its own `git worktree add -b task-<N>` from BASE", w)
+        lean = " ".join(text("lean.md").split())
+        self.assertIn("Claude implementer, capable tier: `(sensitive: <subject>)` |", lean)
+        self.assertIn("Claude, `(ui)` in the `description` |", lean)
+        r = " ".join(text("runtime.md").split())
+        self.assertIn("an Implementer or Fix agent (attempt 1) without its reason to skip the build chain (`execution.md`)", r)
+        setup_md = " ".join((DEV.parent / "SETUP.md").read_text().split())
+        self.assertIn("build chain", setup_md.split("## `/dev` model hook")[1].split("## `/dev` UI question hook")[0])
 
     def test_word_budget(self):
         # Keep /dev lean: hot path read on every phase (models.md included since v4), whole skill not above v2.

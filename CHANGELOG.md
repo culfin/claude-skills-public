@@ -2,6 +2,31 @@
 
 Why things changed, not just what. Rules in the skills stay free of history; it lives here.
 
+## v4.75.0 — 2026-12-13
+
+**dev** — Codex had almost all of its quota left, yet leads kept sending non-sensitive builds straight to Claude. Two causes: the build step named only "one implementer", the build chain stood in a table row and in `runtime.md`; and nothing noticed when the chain was skipped. The other way round, the model hook denied opus for sensitive builds, although `lean.md` asks for the capable tier there.
+
+**Now**
+- **Who builds** (`execution.md`): the build step itself says it: not sensitive → the build chain first, never straight to an implementer. A Claude implementer names its reason in `description`: `(sensitive: <subject>)`, `(chain: claude, <reasons>)`, `(finish: <gap>)`, in the lean flow `(ui)`.
+- **The model hook holds the line** (`hooks/agent-model-check.py`, `SETUP.md`): in the main session of a `/dev` phase it denies an Implementer or a Fix agent (attempt 1) without such a reason and names the command for the chain. Reviews, scans, research, runners, merge conflicts, later attempts, subagents and sessions without `/dev` are unaffected. It trusts the reason and does not look for the chain run.
+- **Sensitive Implementer on opus:** allowed with `(sensitive: <subject>)`; fable stays denied, and a Fix agent at attempt 1 stays on the standard tier.
+- **Waves:** a chain task builds in its own worktree and task branch from BASE; its implementer after exit 3 uses the same one.
+- Fixed: the hook read "Fix round 7 attempt 1" as a seventh attempt and let opus through.
+
+Word budget: unchanged (hot path 7300, total 40700); the words come from shorter wording.
+
+**Tests** — 45 hook tests, 98 document tests; an independent review, each confirmed defect with a test that fails on the version before. Same tasks with the old and the new skill, 5 runs each:
+
+| Task | v4.74.0 | v4.75.0 |
+|---|---|---|
+| Chain handed back: Claude builds and says why | 0/5 | 5/5 |
+| Small phase: chain first | 5/5 | 5/5 |
+| Wave with one sensitive and two normal tasks | 5/5 | 5/5 |
+| Sensitive phase in the lean flow | 5/5 | 5/5 |
+| Gate fix, attempt 1 | 5/5 | 5/5 |
+
+Seven neighbouring tasks, 3 runs each: 21/21 before and after. A fresh session already chose the chain with the old text, so these tasks do not reproduce the skipping seen in real runs; there the hook holds the rule.
+
 ## v4.74.0 — 2026-12-13
 
 **dev** — An agent made images with the host's built-in image tool, which bills OpenBot credits. The owner's rule: images never cost credits.

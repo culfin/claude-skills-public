@@ -4,7 +4,7 @@
 
 | Role | Tier |
 |---|---|
-| Implementer | **cheap** when the plan gives every change in full (new files, exact edits, tests, commands); else **standard** |
+| Implementer | **cheap** when the plan gives every change in full (new files, exact edits, tests, commands); else **standard**; sensitive: **capable** allowed |
 | Task review, Diff review, Spec checker, Performance review, Tech-Stack Review, Accessibility review, UX review, Polish review, other design reviews and subagents (`/dev ui`, design pass, taste), Explore and research, configured skills unless they say otherwise; Fix review and Similar-bugs scan in every round | **standard** |
 | Security review | **capable**; **critical** if the phase touches sign-in, permissions, payments, crypto, secrets, health or personal data, or shared-data migrations, and in pre-release full scans |
 | Fix agent (gate) | by attempt at the same finding (`gate.md`): 1 **standard**, 2 **capable**, 3 **critical**; a round takes its highest |

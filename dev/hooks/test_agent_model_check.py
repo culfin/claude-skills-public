@@ -1,8 +1,10 @@
 # dev/hooks/test_agent_model_check.py
 import json
 import os
+import shutil
 import subprocess
 import sys
+import tempfile
 import unittest
 
 HOOK = os.path.join(os.path.dirname(os.path.abspath(__file__)), "agent-model-check.py")
@@ -304,6 +306,146 @@ class AgentModelCheck(unittest.TestCase):
     def test_broken_input_fails_open(self):
         self.assertAllowed("not json")
         self.assertAllowed({"tool_name": "Agent"})
+
+
+class BuildChainFirst(unittest.TestCase):
+    """v4.75.0: in a /dev session a Claude Implementer or Fix agent (attempt 1) names why the build chain does not build."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.transcript = os.path.join(self.tmp.name, "s.jsonl")
+        with open(self.transcript, "w") as fh:
+            fh.write(json.dumps({"type": "user"}) + "\n")
+            fh.write('{"name":"Skill","input":{"skill":"dev","args":"next 4"}}\n')
+        old = os.environ.get("DEV_LEAD_EDIT_STATE")
+        os.environ["DEV_LEAD_EDIT_STATE"] = os.path.join(self.tmp.name, "state")
+        self.addCleanup(lambda: os.environ.pop("DEV_LEAD_EDIT_STATE") if old is None
+                        else os.environ.__setitem__("DEV_LEAD_EDIT_STATE", old))
+
+    def reason(self, d, m="sonnet", **extra):
+        code, out = run({**call(description=d, prompt="x", model=m), "transcript_path": self.transcript, **extra})
+        self.assertEqual(code, 0)
+        return out["hookSpecificOutput"]["permissionDecisionReason"] if out else None
+
+    def test_builder_without_reason_is_sent_to_the_chain(self):
+        for d in ("Implement Phase 4.1", "Implementer: three failing export tests", "4.4 Implement waves W1-W2",
+                  "Implement Task 1: price table", "Fix agent (attempt 1: F1-F6)", "Fix agent round 4 (test mocks)",
+                  "Gate fix round 2", "Gate-Fixrunde 1 Phase 4", "Fix dispatch 2 for phase 3", "Fix weak tests of phase 3",
+                  "Implementer fix round 1 (phase 5)", "Fix round 7 attempt 1: export snapshot", "Implement Phase 6 (capable tier)",
+                  "Implement Task 3 (capable: long text)", "Implementer (sensitive phase)"):
+            for m in ("haiku", "sonnet", "opus"):
+                got = self.reason(d, m)
+                self.assertIsNotNone(got, (d, m))
+                self.assertIn("build-chain.py", got)
+                self.assertIn("run --brief <file> --head <sha> --out <file>", got)
+
+    def test_named_reason_passes(self):
+        for d in ("Implement Phase 3 (sensitive: deploy)", "Implementer 3 (capable: touches auth and CI files)",
+                  "Implement Task 1 (sensitive: migration 0042)", "Implement Phase 4.1 (chain: claude, codex quota tight)",
+                  "Implement Phase 4.1 (chain: claude (codex quota tight; kimi quota tight))",
+                  "Implementer 4.1 (finish: two red tests Codex left)", "Implement Phase 5 (ui)", "Implement Phase 5 (UI, lean)",
+                  "Fix agent (attempt 1, sensitive: SQL: F2)", "Fix agent (attempt 1: F2; chain: claude, timeout)",
+                  "Fix agent (attempt 2: F3)", "Fix agent (attempt 4: Task 3)", "Fix round 3 (attempt 1: F9, attempt 2: F3)"):
+            self.assertIsNone(self.reason(d, "opus" if "attempt 2" in d or "attempt 4" in d else "sonnet"), d)
+
+    def test_other_roles_need_no_reason(self):
+        for d in ("Fix review round 2", "Fix-Review Runde 3", "Similar-bugs scan round 3", "Diff review fix round 9",
+                  "Task review 3", "Suite runner: fix build", "Log triage CI", "Security review", "Explore fixtures",
+                  "Research fix options", "Verify fix in staging", "Fix check round 2", "fix-header-jump review",
+                  "Fix verification", "Spec check phase 4"):
+            self.assertIsNone(self.reason(d), d)
+
+    def test_any_sensitive_subject_counts(self):
+        for x in ("billing", "password reset", "RLS policies", "nginx config", "Patientendaten", "Verschlüsselung"):
+            self.assertIsNone(self.reason(f"Implement Phase 4 (sensitive: {x})"), x)
+            self.assertIsNone(self.reason(f"Implement Phase 4 (sensitive: {x})", "opus"), x)
+        self.assertIsNone(self.reason("Implementiere Phase 4 (sensibel: Zahlungen)"))
+        for d in ("Implement Phase 4 (nicht sensibel: Daten unberührt)", "Implement Phase 4 (not-sensitive: data)",
+                  "Implement Phase 4 (sensitive: )", "Fix agent (attempt 1: F2, UI texts)", "Fix agent (UI texts)"):
+            self.assertIsNotNone(self.reason(d), d)
+
+    def test_reviews_research_and_conflicts_are_no_builds(self):
+        for d in ("Fix round 2: Diff review", "Gate fix round 2: Spec checker", "Fix round 2 re-review", "Fix-Runde 2 Prüfung",
+                  "Fix options research", "Implementation review phase 4", "Implementierung prüfen", "Implementation plan phase 4",
+                  "Fix merge conflict with main (phase 4)", "Fix security review (critical: sign-in)"):
+            self.assertIsNone(self.reason(d), d)
+        for d in ("Fix Task 1 review findings", "Fix review findings F1-F4 of phase 4", "Fix agent (attempt 1: review findings)",
+                  "Implement Phase 4 after review", "Implementation of phase 4", "Implement Task 1: Adressprüfung"):
+            self.assertIsNotNone(self.reason(d), d)
+
+    def test_build_names_after_a_task_or_wave(self):
+        for d in ("Task 3: implement parser", "Wave 1: Implement Task 2", "Phase 4.7 umsetzen", "Task 3 fix round 2"):
+            self.assertIsNotNone(self.reason(d), d)
+
+    def test_later_attempts_however_worded(self):
+        for d in ("Fix round 7, second attempt", "Fix agent (2. Versuch: F3)", "Fix agent (zweiter Versuch: F3)",
+                  "Fix agent (attempt 1: F9; 2nd attempt: F3)", "Fix agent (third attempt: F3)"):
+            self.assertIsNone(self.reason(d, "opus"), d)
+        self.assertIn("(attempt 2: <finding>)", self.reason("Fix agent (F3)"))
+
+    def test_chain_route_wording(self):
+        self.assertIsNone(self.reason("Fix agent (attempt 1: F2; build chain route: claude)"))
+
+    def test_without_an_active_phase_only_phase_work_counts(self):
+        repo = os.path.join(self.tmp.name, "repo")
+        subprocess.run(["git", "init", "-q", "-b", "phase-4", repo], check=True)
+        def roadmap(line):
+            with open(os.path.join(repo, "ROADMAP.md"), "w") as fh:
+                fh.write(line + "\n")
+        roadmap("- [ ] Phase 4 — Export")
+        self.assertIsNone(self.reason("Implement the CSV export", cwd=repo))
+        self.assertIsNone(self.reason("Fix typo in README", cwd=repo))
+        self.assertIsNotNone(self.reason("Implement Phase 4: CSV export", cwd=repo))
+        roadmap("- [~] Phase 4 — Export @claim:phase-4@2026-01-01")
+        self.assertIsNotNone(self.reason("Implement the CSV export", cwd=repo))
+
+    def test_runner_and_triage_stay_free(self):
+        for d in ("Test runner: implement phase 4 suite", "Log triage phase 4: fix round 2"):
+            self.assertIsNone(self.reason(d, "haiku"), d)
+
+    def test_broken_helper_keeps_the_model_rule(self):
+        alone = os.path.join(self.tmp.name, "agent-model-check.py")
+        shutil.copy(HOOK, alone)
+        out = subprocess.run([sys.executable, alone], input=json.dumps({**call(description="Implement Phase 4", prompt="x"),
+                             "transcript_path": self.transcript}), capture_output=True, text=True)
+        self.assertIn("haiku|sonnet|opus|fable", out.stdout)
+
+    def test_only_dev_sessions_and_the_main_session(self):
+        plain = os.path.join(self.tmp.name, "plain.jsonl")
+        with open(plain, "w") as fh:
+            fh.write('{"type":"user","message":"read /skills/dev-tools"}\n')
+        self.assertIsNone(self.reason("Implement Phase 4", transcript_path=plain))
+        self.assertIsNone(self.reason("Implement Phase 4", transcript_path="/nonexistent"))
+        self.assertIsNone(self.reason("Implement Phase 4", agent_id="a1"))
+
+    def test_missing_model_and_missing_reason_come_in_one_answer(self):
+        got = self.reason("Implement Phase 4", m="")
+        self.assertIn("haiku|sonnet|opus|fable", got)
+        self.assertIn("build-chain.py", got)
+
+
+class SensitiveImplementer(unittest.TestCase):
+    """v4.75.0: lean.md builds a sensitive phase on the capable tier; the hook denied opus there."""
+
+    def denied(self, d, m):
+        return run(call(description=d, prompt="x", model=m))[1] is not None
+
+    def test_opus_with_a_named_sensitive_subject(self):
+        for d in ("Implement Phase 3 (sensitive: deploy)", "Implementer 3 (capable: touches auth and CI files)",
+                  "Implement Phase 3.2 (capable: SQL over personal data)", "Implement password fix (sensitive: auth)"):
+            self.assertFalse(self.denied(d, "opus"), d)
+            self.assertTrue(self.denied(d, "fable"), d)
+
+    def test_opus_without_one_stays_denied(self):
+        for d in ("Implement Phase 4", "Implement Phase 4 (capable tier)", "Implementer (sensitive phase)",
+                  "Implement Task 3 (capable: long text)", "Implement M3 migration",
+                  "Implement Phase 4 (not sensitive: auth untouched)",
+                  "Fix agent (attempt 1, sensitive: SQL: F2)", "Implementer fix round 1 (sensitive: auth)",
+                  # "7 attempt 1" was read as a seventh attempt
+                  "Fix round 7 attempt 1: export snapshot", "Fix round 4, 3.2-10 attempt 1",
+                  "Fix review (sensitive: auth)"):
+            self.assertTrue(self.denied(d, "opus"), d)
 
 
 if __name__ == "__main__":

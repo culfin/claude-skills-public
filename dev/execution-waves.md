@@ -33,14 +33,14 @@ continue from that state — review its commits, or redispatch into that same wo
 
 **Per wave.** Before it starts, commit the phase's own work (other changes stay untouched). Record the wave's BASE (`git rev-parse HEAD` on the phase branch).
 
-- **More than one task in the wave:** dispatch each implementer with `isolation: "worktree"` (an OpenBot task: `runtime.md`, "Subagent worktrees").
+- **More than one task in the wave:** a chain task (its implementer after exit 3 too) builds in its own `git worktree add -b task-<N>` from BASE; dispatch each implementer with `isolation: "worktree"` (an OpenBot task: `runtime.md`, "Subagent worktrees").
   If the worktree does not start from the phase branch's HEAD, the implementer first
   creates its task branch from BASE (given in the dispatch). A
   single-task wave, or a host without worktree isolation, runs serially in the current tree.
 - **Load brake** (an OpenBot task: one check, then the wave in one message in the foreground): one Agent call per message, with `bash "$DEV_DIR/scripts/load-ok.sh"` before each. Exit 1 → one background `bash "$DEV_DIR/scripts/load-ok.sh" --wait`
   (polls ≤ 10 min; its end wakes you; no foreground `sleep`); exit 1 again →
-  run the rest serially in the current tree. A serial task's BASE is HEAD before its
-  dispatch (ledger line).
+  run the rest serially in the current tree; a serial task's BASE is HEAD before its
+  dispatch.
 - **In a worktree, implementers run only the unit tests their change reaches;** integration and E2E run once on the merged
   state (gate Step D).
 - **Ladder before writing** (tell every implementer): the phase or repo already has it, then the
@@ -68,7 +68,7 @@ finding, spec first: ledger `Task <N>: parked — <finding> — Ruling: <decisio
 wrong>`; the task then merges as `complete`. A ruling a later task builds on goes into that task's dispatch. The run halts only when every way forward would be a guess, or for "Halt on Irreversible Actions". An implementer or
 reviewer naming a weakness of the task's own tests (one that cannot fail, tests a parameter instead
 of the default) starts a fix round — never `minor`. No RED evidence (new tests failing first) in a
-behavior-changing task's report → `base-run.py --base <its BASE>`; a test green there starts one too. Minor findings go to the ledger as `Task <N>: minor (deferred): …`; gate Step B triages them. Never fix findings in the main session.
+behavior-changing task's report → `base-run.py --base <its BASE>`; a test green there starts one too. Minor findings go to the ledger as `Task <N>: minor (deferred): …`; gate Step B triages them.
 
 **Merge after the wave,** once every task in it is reviewed clean or parked: bring the task branches into the
 phase branch one by one in plan order (`git merge --no-ff <task branch>`, or cherry-pick its commits)
