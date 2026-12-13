@@ -46,9 +46,8 @@ Entry fields:
                           A W or W-test entry for a weak test (class W-test or a test key such as
                           `test-cannot-fail`) at a test file the reporting phase changed (`--by "phase N"`,
                           diff against its phase file's `Phase base:`) is refused: a weak test of the
-                          phase is critical, fixed in this gate's fix dispatch (gate.md Step B) — unless
-                          --round is 3 or more: from round 3 a new finding that is critical only by the
-                          triage goes to the register instead of another round
+                          phase is critical, fixed in this gate's fix dispatch (gate.md Step B), in
+                          every round
               S           style or convention; --guard names the lint, test or check that would
                           enforce it, without one it is fixed when the file is next touched
               (FP and Q are no entries: a false positive is dismissed with its reason in the gate
@@ -62,7 +61,7 @@ Entry fields:
               number of reports (one per phase or run)
     status    open | planned: phase N | fixed: <sha> | dropped: <reason>
     branch    the code exists only on this branch (a side line, e.g. desktop): verify reads it there
-    round     the gate's fix round that found it (--round; from 3 on gate.md Step B registers it)
+    round     the gate's fix round that found it (--round)
 
 Text, key and guard are committed: never write a name the project's guards forbid outside their files
 (a `git grep` check in CI or AGENTS.md) — describe it ("the 3-D Secure skip switch in
@@ -425,8 +424,7 @@ def top_path(root, path):
 
 def weak_test_refusal(root, cls, key, at, by):
     """A weak test (W/W-test with a test key or class W-test) at a test file the reporting phase changed is
-    critical for this gate (gate.md Step B): the message, or None. `add` skips this check from fix round 3
-    (--round 3+): such a finding then goes to the register instead of another round."""
+    critical for this gate (gate.md Step B), in every fix round: the message, or None."""
     if cls not in ("W", "W-test") or not (cls == "W-test" or TEST_KEY.search(key or "")):
         return None
     tests = sorted({file_of(a) for a in at or []} - {""})
@@ -447,7 +445,7 @@ def add(root, cls, key, at, by, text, source=None, guard=None, date=None, priori
     """Returns the output line; raises ValueError for an entry the register refuses."""
     if rnd is not None and rnd < 1:
         raise ValueError(f"--round {rnd}: fix rounds start at 1")
-    refusal = None if rnd is not None and rnd >= 3 else weak_test_refusal(root, cls, key, at, by)
+    refusal = weak_test_refusal(root, cls, key, at, by)
     if refusal:
         raise ValueError(refusal)
     if cls == "Q":
@@ -851,7 +849,7 @@ def main(argv=None):
     a.add_argument("--date")
     a.add_argument("--priority", help="Q only: P1, P2 (default) or P3")
     a.add_argument("--branch", help="the code lives only on this branch (verify checks it there)")
-    a.add_argument("--round", dest="rnd", type=int, help="the gate's fix round that found it (3+: gate.md Step B)")
+    a.add_argument("--round", dest="rnd", type=int, help="the gate's fix round that found it")
     add_question_args(a)
     s = sub.add_parser("set", help="change an entry's status or branch, complete a question")
     s.add_argument("id")

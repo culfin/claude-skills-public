@@ -742,8 +742,8 @@ class WeakTestInPhaseDiffTests(unittest.TestCase):
                 self.assertIn("gate.md", err)
         self.assertFalse((self.root / "docs" / "quality" / "register.jsonl").exists())
 
-    def test_weak_test_from_round_3_is_an_entry(self):
-        # v4.68.0: from fix round 3 on, a finding critical only by the triage goes to the register (gate.md Step B)
+    def test_weak_test_is_refused_in_every_round(self):
+        # v4.76.0 (owner 2026-12-13): fixed in the gate, however late; v4.68.0 let it into the register from round 3
         def add(rnd):
             out, err = io.StringIO(), io.StringIO()
             with redirect_stdout(out), redirect_stderr(err):
@@ -752,11 +752,9 @@ class WeakTestInPhaseDiffTests(unittest.TestCase):
         self.assertEqual(add("1"), 1)
         self.assertEqual(add("2"), 1)
         self.assertFalse((self.root / "docs" / "quality" / "register.jsonl").exists())
-        self.assertEqual(add("3"), 0)
-        entries = [json.loads(l) for l in (self.root / "docs" / "quality" / "register.jsonl").read_text().splitlines()]
-        self.assertEqual([e.get("round") for e in entries], [3])
-        self.assertEqual(add("4"), 0)  # a repeat of the same entry
-        self.assertEqual(len((self.root / "docs" / "quality" / "register.jsonl").read_text().splitlines()), 1)
+        self.assertEqual(add("3"), 1)
+        self.assertEqual(add("9"), 1)
+        self.assertFalse((self.root / "docs" / "quality" / "register.jsonl").exists())
         self.assertEqual(add("0"), 1)  # fix rounds start at 1
         self.assertEqual(add("-3"), 1)
         with redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):

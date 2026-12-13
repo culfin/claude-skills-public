@@ -1138,7 +1138,7 @@ class DevDocsTests(unittest.TestCase):
             self.assertIn(needle, step_b)
         self.assertNotIn("Minor (deferred)", gate)
         self.assertIn("complex ones: one register entry per pattern", gate.split("## Step C", 1)[1])
-        for needle in ("- Register: <n new, m repeats — ids; late: ids | none>; Not findings:", "- Questions:",
+        for needle in ("- Register: <n new, m repeats — ids | none>; Not findings:", "- Questions:",
                        "`docs/quality/` included", "the settled decisions (the phase's `Decisions:`",
                        "a finding against one is FP", "Exit 3 → `skipped: codex failed — <fallback line>`, never a substitute."):
             self.assertIn(needle, gate)
@@ -1352,7 +1352,7 @@ class DevDocsTests(unittest.TestCase):
         self.assertIn("`W-test` a test gap outside the phase's own tests", gate)
         self.assertIn("**So is a weak test in a file the phase diff changes** (cannot fail, green on the phase base, "
                       "too loose, a mock or copy instead of the real path, a guard that misses cases — a guard test globs its "
-                      "files and reports a planted `self-test` violation): it joins this gate's fix dispatch; `add` refuses it before round 3.", gate)
+                      "files and reports a planted `self-test` violation): it joins this gate's fix dispatch; `add` refuses it.", gate)
         self.assertIn("on unchanged lines, and so is a weak test there (`gate.md` Step B): it goes into the next fix round", slim)
         # A guard test without its planted violation is fixed, never undone or allowed away.
         self.assertIn("undo it (`guard-…`: add the self-test or glob instead)", gate)
@@ -1514,29 +1514,28 @@ class DevDocsTests(unittest.TestCase):
                 self.assertEqual(sum(name in json.dumps(e) for e in entries), 1)
                 self.assertLessEqual(len([f for f in os.listdir(os.path.dirname(p)) if ".bak-" in f]), 1)
 
-    def test_late_fix_rounds_do_not_cascade(self):
-        # v4.68.0 (owner 10.12.2026): fix rounds cascaded; a new finding in a fixed finding's area is its next
-        # attempt (capable tier); real criticals block. v4.76.0: late small ones share one closing round.
+    def test_late_fix_rounds_stay_in_the_gate(self):
+        # v4.68.0 sent late small findings to the register to stop cascades; v4.76.0 (owner 2026-12-13: fix until
+        # everything is fixed) fixes them too, a cascade gets a root-cause pass instead.
         g = " ".join(text("gate.md").split())
-        self.assertIn("starts the next round k (fix dispatches run + 1). **From k = 3 on** it waits for **one closing "
-                      "round** instead, only if all hold", g)
-        self.assertIn("no analyzer rated it critical; no broken criterion, regression of an earlier fix, security, "
-                      "data-loss or `R-reachable` risk; it touches neither the fix diff's lines nor a fixed finding's "
-                      "file or `--key`", g)
-        self.assertIn("Else, or in doubt, it blocks; in a fixed finding's area it is that finding's next "
-                      "attempt (`models.md` tier), in every round. A red run always blocks.", g)
-        self.assertIn("- Register: <n new, m repeats — ids; late: ids | none>", g)
-        self.assertIn("`add` refuses it before round 3", g)
+        self.assertIn("starts the next round k (fix dispatches run + 1). In a fixed finding's area it is that "
+                      "finding's next attempt (`models.md` tier). A red run always blocks.", g)
+        self.assertIn("None of it goes to the register, however late or small.", g)
+        self.assertIn("a `parked` defect is critical", g)
+        self.assertIn("`add` refuses it.", g)
+        for old in ("From k = 3 on", "late:", "before round 3", "closing round"):
+            self.assertNotIn(old, g)
 
     def test_fixing_goes_on_without_asking(self):
         # v4.76.0 (owner 2026-12-13): "nicht immer nach jeder Runde gefragt werden, sondern solange weitergefixt
         # werden, bis alles behoben ist, ohne mich zu fragen".
         flat = lambda f: " ".join(text(f).split())
         g, sk, slim, lead = flat("gate.md"), flat("SKILL.md"), flat("gate-slim.md"), flat("openbot-lead.md")
-        self.assertIn("**Rounds run until nothing blocking is open: no limit, halt or question about going on.**", g)
+        self.assertIn("**Rounds run until nothing critical is open: no limit, halt or question about going on.**", g)
         self.assertIn("**New approach, not another patch:**", g)
-        self.assertIn("still open after 3 attempts", g)
-        self.assertIn("a guard's gap only deliberate hiding by own developers opens", g)
+        self.assertIn("still open after 3 attempts, or the third round with the same kind of defect in new places", g)
+        self.assertIn("A cause that needs a product choice → `QUESTION` about that choice, never about the rounds.", g)
+        self.assertIn("a guard's gap that takes deliberate hiding by the project's own developers", g)
         self.assertIn("Never for another fix round", sk)
         self.assertIn("`gate.md` Step B", slim)
         self.assertIn("whether to fix on", lead)

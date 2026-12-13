@@ -5,7 +5,7 @@ Only with ROADMAP.md frontmatter `defaults.gate: slim`. Replaces `gate.md`'s che
 1. **Deterministic checks first:** Step D; red → fix dispatch (Step B; not a round). **Green rule:** every test or guard
    script the project defines (`package.json` `test:*`/`check:*`/`guard*`, the jobs CI runs) that the diff
    can reach also runs at the gate commit. A red one is a gap for a fix round, never a note or a follow-up;
-   pre-existing only with the same red run on the phase base (both runs as evidence). Still red: a phase with a red test or guard is not done.
+   pre-existing only with the same red run on the phase base (both runs as evidence). Still red → next round: a phase with a red test or guard is not done.
 2. `gate-tier.py … --slim`: line 1 and `- …` as usual; its `+ <trigger>: <why> → <item>` lines add
    items (`gate.md` Step A rows, correctness only, criticals and at most 3 notes). Checklist: Step D's
    items, `Code review`, those items, summary, commit, headed `<!-- gate: slim; triggers: <… | none> -->`.
@@ -18,7 +18,7 @@ Only with ROADMAP.md frontmatter `defaults.gate: slim`. Replaces `gate.md`'s che
    and effect probe, evidence `substitute: <reason>`. Fill `Criteria:` from Step D's tests; an uncovered criterion is a gap. Similar-bugs scan only after a fixed critical (Codex first: `runtime.md`).
    **Every gate dispatch runs in the foreground** (`run_in_background: false`; parallel ones in one
    message): the gate waits for each; a headless run ends with the turn, unresumed.
-4. **Fix rounds until nothing is open** (`gate.md` Step B, its closing round and new approach too). A round is one fix dispatch — an Agent, never the main session's own
+4. **Fix rounds until nothing is open** (`gate.md` Step B, new approach included). A round is one fix dispatch — an Agent, never the main session's own
    edits — whose prompt lists **every open in-spec critical** (finder — file:line — what) and the other
    in-spec gaps, plus `Fix review` (`/code-review high <reviewed sha>...HEAD`, and the items that found
    something), or a code change forced by red Step D (CI repair after the gate: `ci.md`). Every round

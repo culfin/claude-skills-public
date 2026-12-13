@@ -181,15 +181,15 @@ substitute counts (same analyzer in another subagent, or an equivalent tool), ne
 ## Step B — Fix
 
 - **Only (d) findings with their proven patches:** apply them (`git apply`), run those tests, commit, tick `Fix review — test patches only` with that run; no fix dispatch or other review.
-- **First triage every non-critical finding** (ledger `minor`/`parked` lines too): `F` a defect users meet
+- **First triage every non-critical finding** (ledger `minor` lines too; a `parked` defect is critical): `F` a defect users meet
   (wrong result, broken page or URL, wrong display, crash, barrier); `R-reachable` a security, data,
   calculation or noticeable performance risk on a real path, `R-latent` only in theory or behind another
   guard; `W` maintainability (`W-test` a test gap outside the phase's own tests); `S` style; `FP` a misreading or against a decision,
   ADR or the threat model; `Q` for the owner. **`F` in a changed file or against a criterion is critical.**
   **So is a weak test in a file the phase diff changes** (cannot fail, green on the phase base, too loose,
   a mock or copy instead of the real path, a guard that misses cases — a guard test globs its files and reports a
-  planted `self-test` violation): it joins this gate's fix dispatch; `add` refuses it before round 3.
-  FP → `Not findings:` with reason and reference (also a guard's gap only deliberate hiding by own developers opens); Q → `add --class Q --priority <P1–P3>
+  planted `self-test` violation): it joins this gate's fix dispatch; `add` refuses it.
+  FP → `Not findings:` with reason and reference (also a guard's gap that takes deliberate hiding by the project's own developers); Q → `add --class Q --priority <P1–P3>
   --kind <ui|fact> --background --option "<label>: <effect>" --why`, ready to ask (`--help`), no halt now, and `Questions:`.
   The rest, one entry per cause however small: `python3 "$DEV_DIR/scripts/quality-register.py" add --class
   <c> --key <area-mechanism> --at <file:line>… --by "phase <N>" --source <analyzer> --text "<finding>"`
@@ -203,18 +203,15 @@ substitute counts (same analyzer in another subagent, or an equivalent tool), ne
   requirement (a weakened criterion is critical), only on the fix diff against the wave's `@state`, untracked files included:
   `git diff <@state of the wave> $(python3 "$DEV_DIR/scripts/check-evidence.py" id)`. Add `- [ ] Fix review` (and
   `- [ ] Similar-bugs scan` if a defect was fixed) now; tick Fix review with the merged result.
-- A Fix review with a new critical finding starts the next round k (fix dispatches run + 1). **From k = 3 on** it
-  waits for **one closing round** instead, only if all hold: critical by the triage alone (`F` in a changed
-  file, a weak test); no analyzer rated it critical; no broken criterion, regression of an earlier fix, security,
-  data-loss or `R-reachable` risk; it touches neither the fix diff's lines nor a fixed finding's file or `--key`.
-  Else, or in doubt, it blocks; in a fixed finding's area it is that finding's next attempt (`models.md` tier), in
-  every round. A red run always blocks. The closing round fixes them after the last
-  blocker; what its Fix review adds of that kind → register (`add … --round <k>`), `late:`.
-- **Rounds run until nothing blocking is open: no limit, halt or question about going on.** Two analyses
-  disagree → the requirement's wording decides, else ask the user (once per run).
-- **New approach, not another patch:** a finding or its fix's regression still open after 3 attempts, or a third round with
-  the same defect kind → a critical-tier root-cause pass (`superpowers:systematic-debugging`) lists every
-  place; one dispatch fixes all at the cause (shared part, redesign, removal) with one guard test; attempts restart.
+- A Fix review with a new critical finding (by its triage too) starts the next round k (fix dispatches run + 1). In a
+  fixed finding's area it is that finding's next attempt (`models.md` tier). A red run always blocks.
+- **Rounds run until nothing critical is open: no limit, halt or question about going on.** None of it goes to the
+  register, however late or small. Two analyses, or finder and fixer, disagree → the requirement's wording decides,
+  else ask the user (once per run).
+- **New approach, not another patch:** a finding or its fix's regression still open after 3 attempts, or the third round
+  with the same kind of defect in new places → a critical-tier root-cause pass (`superpowers:systematic-debugging`) lists
+  every place; one dispatch fixes all at the cause (shared part, redesign, removal) with one guard test; attempts
+  restart. A cause that needs a product choice → `QUESTION` about that choice, never about the rounds.
 
 ## Step C — Similar-bugs
 
@@ -257,7 +254,7 @@ In `docs/gates/phase-<N>.md` before the gate commit:
 - Criteria: <C1 met (<test>); C2 untested → test added; …>; effect probe: <C2 red | none>
 - Criticals: <finder — what; finder — what (Codex alone, Step D too) | none>
 - Skipped checks: <none | check — reason, one per skipped item>
-- Register: <n new, m repeats — ids; late: ids | none>; Not findings: <finder — what — reason, reference | none>
+- Register: <n new, m repeats — ids | none>; Not findings: <finder — what — reason, reference | none>
 - Questions: <ids | none>
 - Known pre-existing failures: <none | test, evidence it fails on the base, follow-up>
 ```
