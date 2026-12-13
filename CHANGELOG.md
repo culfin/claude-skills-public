@@ -2,6 +2,19 @@
 
 Why things changed, not just what. Rules in the skills stay free of history; it lives here.
 
+## v4.75.1 — 2026-12-13
+
+**dev** — `base-run.py` missed new Rust tests without a word (field report: "0 new" for a phase with 27 new tests).
+
+- **Changed test files:** the copy kept the file's old date. The base pass had just built that file, so cargo took the copy for unchanged and ran the old binary: 0 new, no error. The copy now gets a fresh date.
+- **`#[tokio::test]` and the like:** only `#[test]` counted; a file with nothing else was skipped silently. Now any `#[…::test]`, with arguments too, `#[rstest]`, `#[test_case(…)]` and `#[wasm_bindgen_test]` count. A `tests/*.rs` without a known attribute is named in a note.
+- **`#[should_panic]`:** cargo prints these as `test x - should panic ... ok`; the line was not read.
+- **Never a silent 0:** a new test function that the run does not report is an `error:`, or a note if the file has `#[cfg(…)]`.
+
+No skill text changed, so no eval.
+
+**Tests** — 6 new ones, two with a real cargo crate; on v4.75.0 five fail. One old test looked at other tests' temp directories and could fail in a parallel run; it now uses its own.
+
 ## v4.75.0 — 2026-12-13
 
 **dev** — Codex had almost all of its quota left, yet leads kept sending non-sensitive builds straight to Claude. Two causes: the build step named only "one implementer", the build chain stood in a table row and in `runtime.md`; and nothing noticed when the chain was skipped. The other way round, the model hook denied opus for sensitive builds, although `lean.md` asks for the capable tier there.
