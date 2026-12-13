@@ -189,7 +189,7 @@ substitute counts (same analyzer in another subagent, or an equivalent tool), ne
   **So is a weak test in a file the phase diff changes** (cannot fail, green on the phase base, too loose,
   a mock or copy instead of the real path, a guard that misses cases — a guard test globs its files and reports a
   planted `self-test` violation): it joins this gate's fix dispatch; `add` refuses it before round 3.
-  FP → `Not findings:` with reason and reference; Q → `add --class Q --priority <P1–P3>
+  FP → `Not findings:` with reason and reference (also a guard's gap only deliberate hiding by own developers opens); Q → `add --class Q --priority <P1–P3>
   --kind <ui|fact> --background --option "<label>: <effect>" --why`, ready to ask (`--help`), no halt now, and `Questions:`.
   The rest, one entry per cause however small: `python3 "$DEV_DIR/scripts/quality-register.py" add --class
   <c> --key <area-mechanism> --at <file:line>… --by "phase <N>" --source <analyzer> --text "<finding>"`
@@ -199,19 +199,22 @@ substitute counts (same analyzer in another subagent, or an equivalent tool), ne
   sensitive: `build-chain.py` first) with the Spec checker's test patches; it follows `receiving-code-review`.
   Never the main session's own edits, not even one line (`hooks/lead-edit-check.py` denies them).
   Lowering the floor (skipping a test, loosening a check) is not a fix. If a finding's or red run's cause is unclear, the fix agent follows `superpowers:systematic-debugging`.
-- **Fix review** — afterwards, rerun only the analyses that had a critical finding, with the
+- **Fix review** — then rerun only the analyses that had a critical finding, with the
   requirement (a weakened criterion is critical), only on the fix diff against the wave's `@state`, untracked files included:
   `git diff <@state of the wave> $(python3 "$DEV_DIR/scripts/check-evidence.py" id)`. Add `- [ ] Fix review` (and
   `- [ ] Similar-bugs scan` if a defect was fixed) now; tick Fix review with the merged result.
-- A Fix review with a new critical finding starts the next round k (fix dispatches run + 1). **From k = 3 on (full
-  gate only)** it goes to the register (`add … --round <k>`) and `Register: … late: <ids>` instead, only if all hold:
-  critical by the triage alone (`F` in a changed file, a weak test); no analyzer rated it critical; no broken
-  criterion, regression of an earlier fix, security, data-loss or `R-reachable` risk; it touches neither the fix
-  diff's lines nor a fixed finding's file or `--key`. Else, or in doubt, it blocks; in a fixed finding's area it is
-  that finding's next attempt (`models.md` tier), in every round. A red run always blocks. Two analyses disagree → the
-  requirement's wording decides; it does not → ask the user (once per run). **The limit counts attempts per
-  finding, not rounds:** halt and report when the same critical finding — or a regression caused by
-  an earlier fix — is still open after 3 attempts. Other new findings neither reset nor use up a count; rounds that only implement a user decision, only change test code, or only take along notes do not count. Backstop: halt after 6 counted rounds.
+- A Fix review with a new critical finding starts the next round k (fix dispatches run + 1). **From k = 3 on** it
+  waits for **one closing round** instead, only if all hold: critical by the triage alone (`F` in a changed
+  file, a weak test); no analyzer rated it critical; no broken criterion, regression of an earlier fix, security,
+  data-loss or `R-reachable` risk; it touches neither the fix diff's lines nor a fixed finding's file or `--key`.
+  Else, or in doubt, it blocks; in a fixed finding's area it is that finding's next attempt (`models.md` tier), in
+  every round. A red run always blocks. The closing round fixes them after the last
+  blocker; what its Fix review adds of that kind → register (`add … --round <k>`), `late:`.
+- **Rounds run until nothing blocking is open: no limit, halt or question about going on.** Two analyses
+  disagree → the requirement's wording decides, else ask the user (once per run).
+- **New approach, not another patch:** a finding or its fix's regression still open after 3 attempts, or a third round with
+  the same defect kind → a critical-tier root-cause pass (`superpowers:systematic-debugging`) lists every
+  place; one dispatch fixes all at the cause (shared part, redesign, removal) with one guard test; attempts restart.
 
 ## Step C — Similar-bugs
 

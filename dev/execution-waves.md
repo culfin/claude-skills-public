@@ -65,7 +65,7 @@ to work only inside the task's existing worktree (its absolute path). After each
 task's acceptance criteria verbatim: a fix that weakens one (a looser value, a dropped case) is a finding.
 **Still open after round 5 — rule, don't stall:** stop dispatching for it and rule on each open
 finding, spec first: ledger `Task <N>: parked — <finding> — Ruling: <decision> — <why> — <cost if
-wrong>`; the task then merges as `complete`. A ruling a later task builds on goes into that task's dispatch. The run halts only when every way forward would be a guess, or for "Halt on Irreversible Actions". An implementer or
+wrong>`; the task then merges as `complete`. A ruling a later task builds on goes into that task's dispatch. A parked defect is fixed in the gate. The run halts only for a choice `befragung.md` leaves to the user or "Halt on Irreversible Actions". An implementer or
 reviewer naming a weakness of the task's own tests (one that cannot fail, tests a parameter instead
 of the default) starts a fix round — never `minor`. No RED evidence (new tests failing first) in a
 behavior-changing task's report → `base-run.py --base <its BASE>`; a test green there starts one too. Minor findings go to the ledger as `Task <N>: minor (deferred): …`; gate Step B triages them.

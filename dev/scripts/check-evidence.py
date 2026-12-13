@@ -69,10 +69,8 @@ A quality register next to ROADMAP.md (docs/quality/register.jsonl, quality-regi
 
 A slim gate (gate-slim.md, `defaults.gate: slim`) marks its section with `<!-- gate: slim … -->`. Its
 untriggered specialists are absent, as any untriggered item. Each Fix review evidence starts with
-`round <k>:`; k > 2 is refused (`mark`) and reported (`check`): at most 2 fix rounds, then the lead decides —
-unless the evidence carries the owner's approval for every round past 2, each with its date:
-`approved round <k>: "<owner's words>" <YYYY-MM-DD>` or `approved round <k>: card "<card title>" <YYYY-MM-DD>`.
-It also names every critical with its state, `criticals: <C1 fixed, C2 open: <reason> | none>`; a missing
+`round <k>:`, without a limit (owner, 2026-12-13: fixing goes on until nothing is open; an older
+`approved round <k>: …` is ignored). It also names every critical with its state, `criticals: <C1 fixed, C2 open: <reason> | none>`; a missing
 `criticals:`, an `open` without its reason, or `none` while other items report a critical is refused and reported
 the same way. A slim gate summary without a `Criticals:` line is reported, and so is a `Path:` line (required for a
 large or security phase) that shows a task built inline for a reason other than docs-only, generated, revert or no-agent.
@@ -90,7 +88,6 @@ Exit 0 = consistent. Exit 1 = problems, one per line. What it cannot know: wheth
 text is true, or whether the checklist lists every required check — that stays the gate's job.
 """
 import argparse
-import datetime
 import importlib.util
 import os
 import re
@@ -139,25 +136,9 @@ SLIM_REVIEW = ("code review",)
 REVIEW_ITEMS = LEGACY + SLIM_REVIEW + ("diff review", "spec checker", "security review", "tech-stack review",
                 "performance review", "accessibility review", "taste pre-flight", "ux review", "design check", "polish review",
                 "second opinion: codex diff")
-# Slim gate: marker comment in the checklist section, and its fix-round limit.
+# Slim gate: marker comment in the checklist section.
 SLIM = re.compile(r"<!--\s*gate:\s*slim\b", re.I)
-SLIM_MAX_ROUNDS = 2
 ROUND = re.compile(r"^round\s+(\d+)\b", re.I)
-# A round past SLIM_MAX_ROUNDS needs its own owner approval: words or an ask_ui card, each with its date.
-APPROVED = re.compile(r'\bapproved round (\d+): (?:card )?"([^"]*)" (\d{4}-\d{2}-\d{2})\b', re.I)
-
-
-def approved_rounds(evidence):
-    """Round numbers past the limit that carry a quoted, dated approval (`approved round <k>: [card] "<…>" <date>`)."""
-    out = set()
-    for k, words, day in APPROVED.findall(evidence):
-        try:
-            datetime.date.fromisoformat(day)
-        except ValueError:
-            continue
-        if words.strip():
-            out.add(int(k))
-    return out
 CRITICALS = re.compile(r"\bcriticals:\s*(.*)$", re.I)
 # "open" with no ": <reason>" after it (a reason needs at least one word).
 OPEN_BARE = re.compile(r"\bopen\b(?!\s*:\s*\w)", re.I)
@@ -257,20 +238,12 @@ def rule_applies(rule):
 
 
 def round_problem(name, evidence, earlier=0):
-    """Slim gate: a Fix review names its round, at most SLIM_MAX_ROUNDS, and every critical the gate found so far
+    """Slim gate: a Fix review names its round and every critical the gate found so far
     (EARLIER = criticals the other items report); None if fine."""
     if not name.lower().startswith("fix review") or SKIP.match(evidence):
         return None
-    m = ROUND.match(evidence)
-    if not m:
+    if not ROUND.match(evidence):
         return f"slim gate: {name} must name its round (write '— round <k>: <result>')"
-    k = int(m.group(1))
-    missing = sorted(set(range(SLIM_MAX_ROUNDS + 1, k + 1)) - approved_rounds(evidence))
-    if missing:
-        return (f"slim gate: {name} round {k} refused — at most {SLIM_MAX_ROUNDS} fix rounds; halt, keep the PR "
-                "open, list the remaining findings under 'Open:' in the gate summary for the lead (gate-slim.md). "
-                f"Only an owner approval per extra round lifts it: '; approved round {missing[0]}: \"<owner's words>\" "
-                "<YYYY-MM-DD>' or '; approved round <k>: card \"<card title>\" <YYYY-MM-DD>'")
     if not rule_applies("round criticals"):
         return None
     c = CRITICALS.search(evidence)
