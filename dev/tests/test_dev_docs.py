@@ -206,7 +206,10 @@ class DevDocsTests(unittest.TestCase):
         self.assertIn("UNVERIFIED", text("stack/docs.md"))
         b = " ".join(text("befragung.md").split())
         # Owner 30.11.2026: the interview runs to an empty frontier and the user decides when it ends.
-        self.assertIn("**The user ends the interview, never you.**", b)
+        self.assertIn("**In the user's own chat the user ends the interview, never you.**", b)
+        # Owner 13.12.2026: a task asks once, then works alone; nobody sits in its chat to end anything.
+        self.assertIn("**Task:** the answers end the interview; what rests on an assumption is written down as one and named in the finish as a fact, never to be confirmed.", b)
+        self.assertIn("**Task:** one round, one report — a decision that hangs on another's answer goes along with its condition", b)
         self.assertIn('"Done, write the spec" or "Keep asking"', b)
         self.assertIn("each area that rests only on an assumption marked", b)
         self.assertIn("goes into a section \"Assumptions\"", b)
@@ -253,7 +256,6 @@ class DevDocsTests(unittest.TestCase):
         self.assertNotIn("add the pattern to `gate-tier.py`", g)
         self.assertIn("rerun the tier with `--gate full`", g)
         self.assertIn("Spec checker, Performance review", text("models.md"))  # Similar-bugs: own clause
-        self.assertIn("never their specs or plans", text("befragung.md"))
 
     def test_v3_1_state_claims_probe_security(self):
         s, g, st = text("SKILL.md"), text("gate.md"), text("state.md")
@@ -455,7 +457,7 @@ class DevDocsTests(unittest.TestCase):
                       "`openbot.ask_user`), recommended first with \"(Recommended)\" — never as plain chat text or a "
                       "table, also when repeating or summing up open questions.", r)
         lead = " ".join(text("openbot-lead.md").split())
-        self.assertIn("ask the owner with options as `runtime.md` says (open questions repeated on \"what now?\" too", lead)
+        self.assertIn("**Ask the owner** the rest with options as `runtime.md` says (open questions repeated on \"what now?\" too", lead)
 
     def test_full_design_check_and_triage(self):
         # Package D, owner 2026-12-06 verbatim: "in zukunft diese vorschläge selber einarbeiten wenn sie sinnvoll
@@ -487,12 +489,12 @@ class DevDocsTests(unittest.TestCase):
                        "A report path in the brief replaces `UI-REVIEW.md`",
                        "no steps 5–6, no commit question", "an active phase still wins",
                        "**A child task** ends step 4 (audit only too) with the `QUESTION` line (`runtime.md`; phase name: "
-                       "`UI review — <scope>`) carrying `Screen: <page path>`",
+                       "`UI review — <scope>`; `owner: product`) carrying `Screen: <page path>`",
                        "after step 6 the `DONE` carries the Before/After page", "never with a report alone"):
             self.assertIn(needle, ui)
         lead = " ".join(text("openbot-lead.md").split())
-        self.assertIn("A `/dev ui` task's step-4 report (`QUESTION`, or `DONE` with no PR) without `Screen: <page path>` goes back "
-                      "with `openbot.message_task`", lead)
+        self.assertIn("a `/dev ui` task's step-4 report (`QUESTION`, or `DONE` with no PR) without `Screen: <page path>` → back "
+                      "(`ui-review.md`)", lead)
         self.assertIn("such a `DONE` with it: show the page (`companion.md` step 3), `openbot.close_task`, `--status closed`", lead)
         self.assertIn("a `Screen:` page as `companion.md` step 3 shows it", lead)
         c = " ".join(text("companion.md").split())
@@ -522,8 +524,8 @@ class DevDocsTests(unittest.TestCase):
                        "for the `DONE`'s `URL: <link>` (checked as in 4) until the merge"):
             self.assertIn(needle, c)
         lead = " ".join(text("openbot-lead.md").split())
-        self.assertIn("A `Prototype:`/`URL:` link → `--note`; name it at each mention of the phase once `curl` gives 200", lead)
-        self.assertIn("stop its link's server", lead)
+        # v4.77.0: what a link in a report asks of the lead and when its server stops is `lead-register.py`'s output.
+        self.assertIn("`Warning:` and link lines", lead)
         self.assertIn("stays up until the lead releases it", " ".join(text("runtime.md").split()))
         self.assertIn("is asked in its Visual Companion page (`runtime.md`), **not** via `AskUserQuestion`",
                       " ".join(text("befragung.md").split()))
@@ -539,7 +541,7 @@ class DevDocsTests(unittest.TestCase):
         self.assertIn("The lead goes on in a new task (`openbot-lead.md`)", r)
         lead = " ".join(text("openbot-lead.md").split())
         # A context-full child's successor reuses its worktree, no remove-and-re-add.
-        self.assertIn("`DONE … context full` → a new task, same worktree, `/dev next <N> on <branch>`", lead)
+        # (v4.77.0: `lead-register.py report` prints it, pinned in test_lead_register.py.)
         self.assertNotIn("adds a fresh one", lead)
         # v4.12.4 RED: a child starts at its worktree root; with ROADMAP.md in a subfolder
         # `/dev next <N>` there stops with "No ROADMAP.md found".
@@ -667,13 +669,15 @@ class DevDocsTests(unittest.TestCase):
         for doc in (r, lead):
             self.assertIn(fmt, doc)
         self.assertIn("background: 2–3 plain sentences, no jargon", r)
-        self.assertIn("one line, never a block", r)
+        self.assertIn("one line each, never a block", r)
         self.assertIn("no `;` or `|` inside background or effects", r)
-        self.assertIn("a second incomplete one is asked as it is, saying so", lead)
+        # v4.77.0: the check itself, the way back and the second incomplete one are `lead-register.py report`.
+        self.assertIn("**Every report goes through** `<reg> report <repo> <N or branch>`", lead)
+        for doc in (r, lead):
+            self.assertIn("; owner: <product | rule | beyond dev | access>, <why>`", doc)
         for f in DEV.glob("*.md"):
             self.assertNotIn("options <a (recommended)|b", f.read_text(), f.name)
-        for needle in ("a `QUESTION` without phase name and area in words, background, or an effect per option goes back with `openbot.message_task`",
-                       "what it is about, why it is due now, what each option does, what approval triggers",
+        for needle in ("what it is about, why it is due now, what each option does, what approval triggers",
                        "at most 4 per card, several cards in a row"):
             self.assertIn(needle, lead)
         self.assertIn("Routine run (morning report, night shift): nobody can answer", r)
@@ -695,9 +699,9 @@ class DevDocsTests(unittest.TestCase):
                        "The pick: the last `choice` in `state_dir/events` (read before the next page clears it) or the chat answer; then `… stop`",
                        "A large draft: its prototype (`companion.md`), variants chosen here"):
             self.assertIn(needle, r)
-        self.assertIn("a `QUESTION` about a look or behaviour variant without a checked Visual Companion `URL:` "
-                      "(a `Prototype:` only to accept a large draft) "
-                      "goes back with `openbot.message_task`, the owner is not asked", lead)
+        self.assertIn("Yours to judge, the owner is not asked:", lead)
+        self.assertIn("a look or behaviour variant without a checked Visual Companion `URL:` "
+                      "(a `Prototype:` only to accept a large draft) → back for it", lead)
         self.assertIn("a task builds and clicks through the page at desktop and phone width first", lead)
         comp = " ".join(text("companion.md").split())
         self.assertIn("(an owner decision on look: `runtime.md`)", comp)
@@ -717,8 +721,8 @@ class DevDocsTests(unittest.TestCase):
                        "At most **3 phase tasks** per project and the machine's `phase_max` (default 6, less other repos' unused `phase_reserve`; `<reg> slots <repo>` checks both; exit 5 → `--status queued`, no message to the owner)",
                        "--repo <main checkout path>", "default limits, `run_in_background`, `timeout` 7200000",
                        "Never `gh pr merge`, not after an abort either: start the helper again",
-                       "**4** → `message_task` \"CI red on <sha>: repair per ci.md, then DONE\"",
-                       "`close_task` only after exit 0 or a phase the owner drops",
+                       "`<reg> merge-end <repo> <N> --exit <code> --on-main <yes|no>`",
+                       "`close_task` only when it says so or the owner drops the phase",
                        "`openbot.ask_ui` card, `danger: true`", "**Scope**", "**Risk**", "**Rollback**",
                        "covers that action and scope only", "skipped or expired card is none",
                        "reject, skip or expiry → `message_task` \"not approved: do not run it\"",
@@ -758,7 +762,9 @@ class DevDocsTests(unittest.TestCase):
         self.assertIn("claims no further phase", " ".join(text("runtime.md").split()))
         # Package B 2026-12-06: the lead checks the milestone after each merge and starts Milestone End as a task.
         lead = " ".join(text("openbot-lead.md").split())
-        self.assertIn("all phases of the milestone `[x]`/`[—]` on `origin/<main>` → a `milestone-end` task: \"append `Milestone End pending: <milestone>` to STATE.md, then `/dev`\"", lead)
+        # v4.77.0: printed by `lead-register.py merge-end` after each merge.
+        self.assertIn("prints your next steps (message to the task, close, new task, owner); do them", lead)
+        self.assertIn("a `milestone-end` task", text("scripts/lead-register.py"))
         self.assertIn("on a Claude host cheap = haiku", " ".join(text("models.md").split()))
         # v4.16.7: a Milestone End task is itself a child and must run it; a non-merging child names the due milestone in its DONE.
         self.assertIn("skips step 7.6 (Milestone End) — the lead checks after each merge — unless its brief starts Milestone End, then it runs it", workers)
@@ -945,7 +951,8 @@ class DevDocsTests(unittest.TestCase):
         self.assertNotIn("runtime.md", small)
         self.assertIn("`installPath` in `~/.claude/plugins/installed_plugins.json`", e)
         self.assertNotIn("First explicit `/dev` run", s)
-        self.assertIn("`/dev next <N>` and a child task skip it", s)
+        self.assertIn("A run, also an OpenBot lead's start of phase tasks, begins with the bundled round (`befragung.md`); "
+                      "a child task asks its phase's questions in one report.", s)
         self.assertIn("**OpenBot task:** each turn end is a report — wait inside the turn (`runtime.md`).", s)
         self.assertIn("`## Position` is written only at a halt, pause or hand-off", s)
         self.assertNotIn("Each step overwrites", s)
@@ -1107,7 +1114,7 @@ class DevDocsTests(unittest.TestCase):
             self.assertIn(needle, rt)
         lead = " ".join(text("openbot-lead.md").split())
         for needle in ("scripts/merge-when-green.py\" --repo <main checkout path> --pr <n> --follow-deploy",
-                       "**8** → close the task, `--status deploy-red`", "scripts/morning-report.py\""):
+                       "`<reg> merge-end <repo> <N>", "scripts/morning-report.py\""):
             self.assertIn(needle, lead)
         for script in ("machine.py", "merge-when-green.py", "morning-report.py"):
             self.assertTrue((DEV / "scripts" / script).is_file(), script)
@@ -1283,10 +1290,8 @@ class DevDocsTests(unittest.TestCase):
                       "after the merge commit, before the push and `DONE`; else the merge helper exits 6", ci)
         self.assertIn("**After a merge of `<main>`**", flat("dev-check.md"))
         lead = flat("openbot-lead.md")
-        self.assertIn("**3** (conflict) → `message_task` \"conflict with <main>: bring in origin/<main>, resolve it "
-                      "(ci.md, step 1), then DONE\", `--status repair`", lead)
-        for code in ("**4**", "**5**", "**6**", "**8**", "**9**"):
-            self.assertIn(code, lead)
+        # v4.77.0: each exit code's next step is printed by `lead-register.py merge-end` (test_lead_register.py).
+        self.assertIn("`<reg> merge-end <repo> <N> --exit <code>", lead)
         cmd = flat("commands.md")
         self.assertIn("**Criteria** (4a): one per entry of `quality-register.py list --planned <N>`", cmd)
         self.assertIn("not the `Decisions:` line or a brief", cmd)
@@ -1386,7 +1391,7 @@ class DevDocsTests(unittest.TestCase):
                       " ".join(text("execution-waves.md").split()))
         lead = " ".join(text("openbot-lead.md").split())
         self.assertIn("At its end a Shell runner, given the log and the exit code you got, verifies it (`runner.md`, \"Merge\"); act on its verdict, not on the raw log", lead)
-        self.assertIn("Exit **0** with `on origin/<main>: yes` → `openbot.close_task`", lead)
+        self.assertIn("act on its verdict, not on the raw log: `<reg> merge-end <repo> <N> --exit <code> --on-main <yes|no>`", lead)
         self.assertIn("`runner.md`", " ".join(text("SKILL.md").split()))
         self.assertIn("the Shell runner too, even if it also says security or spec", " ".join(text("runtime.md").split()))
 
@@ -1408,7 +1413,7 @@ class DevDocsTests(unittest.TestCase):
                       "`port check --holder <branch>` last; a port it lists → `fail`, naming it", runner)
         self.assertIn("stop its server and database at the run's end (`runtime.md`)", " ".join(text("e2e-testing.md").split()))
         lead = " ".join(text("openbot-lead.md").split())
-        self.assertIn("stop its link's server (`port free <port> --holder <branch> --stop`)", lead)
+        self.assertIn("machine.py port free <port> --holder {t.get('branch')} --stop", text("scripts/lead-register.py"))
         self.assertNotIn("lsof", lead)
         self.assertIn("`machine.py port take <repo> --holder <branch> --link`", " ".join(text("companion.md").split()))
         setup = " ".join((DEV.parent / "SETUP.md").read_text().split())
@@ -1455,7 +1460,7 @@ class DevDocsTests(unittest.TestCase):
         r = " ".join(text("runtime.md").split())
         self.assertIn("A `codex-hang` (any Codex script) or `sandbox: OFF` line: verbatim as a `Warning:` line in your report.", r)
         self.assertIn("`codex-hang` → also a report `Warning:` (`runtime.md`).", " ".join(text("gate.md").split()))
-        self.assertIn("Plus: any `Warning:` line anywhere in the report → to the owner verbatim.", " ".join(text("openbot-lead.md").split()))
+        self.assertIn("its QUESTION, DONE or WAIT, `Warning:` and link lines", " ".join(text("openbot-lead.md").split()))
 
     def test_lead_own_questions_go_to_the_companion(self):
         # 2026-12-10: after a /dev run a lead asked the owner where a photo strip goes, via AskUserQuestion with

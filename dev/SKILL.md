@@ -107,12 +107,11 @@ Only the chat the user reads asks the user; child tasks ask their starter (`runt
 
 ## The run
 
-A run over several phases starts with the bundled round (`befragung.md`); `/dev next <N>` and a child
-task skip it. **OpenBot task:** each turn end is a report — wait inside the turn (`runtime.md`).
+A run, also an OpenBot lead's start of phase tasks, begins with the bundled round (`befragung.md`); a child
+task asks its phase's questions in one report. **OpenBot task:** each turn end is a report — wait inside the turn (`runtime.md`).
 **The run halts only for:**
 
-- clarification questions only the user can answer (`befragung.md`);
-- irreversible actions (section above);
+- what only the user decides (product, rule, beyond dev, access: `befragung.md`, "Who decides");
 - the context hint (below);
 - Milestone End (`commands.md`);
 - plus the gate's own stops (`gate.md`, `ci.md`).
@@ -165,8 +164,8 @@ finding → N runs.
    **Core rule:** the repo's `AGENTS.md` has `## Core rules` and the phase changes how one of them behaves → architectural, and before any question write `Domain model:` into the phase file (format: `state.md`). The interview's first question confirms or corrects it (`befragung.md`); no spec or plan before it is confirmed.
 2. **Small → write the draft straight into the phase file** as `Acceptance criteria:`
    (format in `state.md`), closed by the line `Criteria complete.` — no approval round. Ask only
-   questions whose answer changes what gets built, via `AskUserQuestion`, recommendation first with
-   "(Recommended)"; look up facts yourself instead of asking.
+   what `befragung.md`, "Who decides", leaves to the user, all at once via `AskUserQuestion`, recommendation first with
+   "(Recommended)"; look up facts yourself.
 3. **Architectural → interview in rounds per `befragung.md`** (incl. ADRs), then
    `superpowers:brainstorming` with the handoff note from `befragung.md` **and this override**: no
    approvals, write and commit the spec (`sources.md` O14). Its hand-off to `writing-plans` carries the 4b instruction. After the spec commit: add `@spec:` to ROADMAP.md.

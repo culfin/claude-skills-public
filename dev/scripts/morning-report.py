@@ -6,7 +6,8 @@
 Sections: Merged (PRs merged since --since), Open, Red (open PRs whose CI has a failure), Main (the latest
 run of each workflow on --branch, default the repo's default branch, when it ended red) and Codex (fallbacks of
 the Codex scripts in this repository's worktrees in the 24 hours before --now, by reason: codex-hang, quota, timeout,
-model, sandbox, other; from codex-failures.py). --since is HH:MM
+model, sandbox, other; from codex-failures.py), Own calls (what the project's tasks decided themselves in those 24
+hours; lead-register.py `report` collects it in $DEV_LEAD_HOME/<repo>.json). --since is HH:MM
 (the latest such time in the past, so 18:00 at 07:30 means yesterday evening) or an ISO date-time; --now
 replaces the wall clock. If gh fails, the report is one failure line and exit 7.
 Exit codes: 0 ok, 2 bad input, 7 gh failed.
@@ -68,6 +69,20 @@ def codex_failures(repo, now):
     return mod.summary_lines(repo, 24, now.timestamp())
 
 
+def own_calls(name, now):
+    path = os.path.join(os.environ.get("DEV_LEAD_HOME") or os.path.expanduser("~/.claude/dev-lead"), f"{name}.json")
+    if not os.path.exists(path):
+        return []
+    try:
+        with open(path) as f:
+            tasks = json.load(f)["tasks"]
+        day = now - datetime.timedelta(hours=24)
+        return [f"- {t.get('title') or t.get('phase')}: {c['text']}" for t in tasks for c in t.get("ownCalls") or []
+                if (at := parse_time(c.get("at"))) and at >= day]
+    except (OSError, ValueError, KeyError, TypeError, AttributeError) as exc:
+        return [f"- register unreadable: {type(exc).__name__}"]
+
+
 def red(pr):
     return any((c.get("conclusion") or c.get("state")) in FAILED for c in pr.get("statusCheckRollup") or [])
 
@@ -118,7 +133,8 @@ def main(argv=None):
     for title, items in (("Merged", [fmt(p) for p in merged]), ("Open", [fmt(p) for p in rest]),
                          ("Red", [fmt(p) for p in reds]),
                          ("Main", [f"- {r.get('workflowName')} red: {r.get('url')}" for r in main_red]),
-                         ("Codex failures (24 h)", codex_failures(a.repo, now))):
+                         ("Codex failures (24 h)", codex_failures(a.repo, now)),
+                         ("Own calls (24 h)", own_calls(name, now))):
         print(f"\n## {title}")
         print("\n".join(items) if items else "- none")
     return 0

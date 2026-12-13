@@ -3,6 +3,8 @@
 
   python3 lead-register.py set <repo> <phase> [--kind phase] [--title T] [--task ID] [--branch B]
       [--worktree PATH] [--pr URL] [--status S] [--question TEXT | --no-question] [--note TEXT]
+  python3 lead-register.py report <repo> <phase> < report      what a task's report asks of the lead (below)
+  python3 lead-register.py merge-end <repo> <phase> --exit <code> [--on-main yes|no] [--main main]   after merge-when-green.py
   python3 lead-register.py list <repo> [--open]
   python3 lead-register.py slots <repo> [--max 3]       the per-project cap and the machine-wide cap
   python3 lead-register.py worktrees <repo> --path <main checkout> [--main main]
@@ -15,6 +17,15 @@ It lets a new lead chat find its tasks again and a dashboard read them without a
    "tasks": [{"phase": "14", "kind": "phase", "title": "phase-14-…", "taskId": "<openbot task id>",
               "branch": "…", "worktree": "<absolute path>", "pr": "<url>", "status": "running",
               "question": "<open QUESTION line or null>", "note": "<text or null>", "updated": "<ISO>"}]}
+
+`report` reads a task's report on stdin (its QUESTION, DONE or WAIT lines and every `Warning:` or link line are
+enough), writes status, question, PR, link and own calls to the register and prints what to do next. A QUESTION has
+  QUESTION <id>: <phase name — area>: <background>. <question>; options <a (recommended): effect | b: effect>;
+  owner: <product | rule | beyond dev | access>, <why only the owner can decide>
+One that lacks a part goes back to its task once (`send back`, with the message to send); without `owner:` the task is
+told to take its recommended option itself and to name it as its own call. A second incomplete one is asked as it is.
+The owner's answer clears it: `set … --status running --no-question`. `ownCalls` collects [{"at", "text"}] for the
+morning report.
 
 kind: phase | roadmap (add, skip, reorder, init, archive) | milestone-end | debug | check | other.
 status: queued | running | question | wait | done (DONE, merge pending) | merging | repair | merged |
@@ -152,6 +163,129 @@ def worktree_lines(tasks, top, main):
     return out
 
 
+OWNER = ("product", "rule", "beyond dev", "access")
+
+
+def question_gaps(line):
+    """What a QUESTION line lacks to be asked; an empty list: complete."""
+    body = re.sub(r"^QUESTION\s+[^\s:]+\s*:", "", line).strip()
+    body, owner = (*re.split(r";\s*owner:", body, maxsplit=1, flags=re.I), "")[:2]
+    head, opts = (*re.split(r";\s*options\b:?", body, maxsplit=1, flags=re.I), "")[:2]
+    opts = re.split(r";\s*(?:URL|Screen|Prototype):", opts)[0]
+    gaps = []
+    area = re.match(r"(?:(?!\. ).)*?\s[—–-]\s[^:]*:\s+", head)  # the phase's own name may hold a colon
+    if not area:
+        gaps.append("the phase name — area in words")
+    if not re.search(r"[.!?]\s+\S", head[area.end() if area else 0:]):
+        gaps.append("the background (2-3 plain sentences) before the question")
+    options = [o.strip() for o in opts.split("|") if o.strip()]
+    if len(options) < 2:
+        gaps.append("two options or more")
+    if any(not re.search(r":\s*\S", o) for o in options):
+        gaps.append("the effect of each option (`<option>: <effect>`)")
+    if options and "recommended" not in options[0].lower():
+        gaps.append("the recommended option first, marked (recommended)")
+    if not owner.strip().lower().startswith(OWNER):
+        gaps.append(f"`owner: <{' | '.join(OWNER)}>, <why>`")
+    return gaps
+
+
+def judge(t, text):
+    """Write a task's report into its register entry; return the lines that say what the lead does next."""
+    lines, out = [], []
+    for raw in filter(None, map(str.strip, text.splitlines())):
+        # a line of its own, or the last part of a result line; "warning:" inside a sentence is none
+        warning = re.search(r"(?:^\W*|;\s*)(warning\W{0,3}:.*)", raw, re.I)
+        if warning:
+            out.append(f"tell the owner, verbatim: {raw if not raw[:warning.start(1)].strip('`*-> ') else warning.group(1)}")
+            raw = raw[:warning.start()]
+        if raw.strip("`* "):
+            lines.append(raw.strip("`* "))
+    for x in lines:
+        link = re.search(r"\b(?:Prototype|URL):\s*(https?://\S+)", x)
+        if link:
+            t["note"] = link.group(0)
+            out.append(f"link {link.group(1)}: name it at each mention of the phase once curl gives 200; dead: the task restarts it (companion.md)")
+    send = f"openbot.message_task to {t.get('taskId') or '<task id>'}"
+    questions = [x for x in lines if x.startswith("QUESTION")]
+    if questions:
+        ids = [(re.match(r"QUESTION\s+([^\s:]+)", q) or [None, "?"])[1] for q in questions]
+        gaps = [(i, g) for i, g in zip(ids, map(question_gaps, questions)) if g]
+        if any(i not in t.get("sentBack", []) for i, _ in gaps):
+            t["sentBack"] = [*t.get("sentBack", []), *(i for i, _ in gaps)]
+            out.append(f"send back, the owner is not asked: {send}:")
+            out += [f"  {i} lacks {'; '.join(g)}." for i, g in gaps]
+            out.append("  If none of product | rule | beyond dev | access applies, take your recommended option now, record it "
+                       "as your own call and go on; else end with all QUESTION lines again, complete.")
+            return out
+        t.update(status="question", question=" || ".join(questions))
+        out.append(f"ask the owner: {', '.join(ids)}" + (
+            f" (still incomplete, say so: {'; '.join(f'{i} lacks ' + ', '.join(g) for i, g in gaps)})" if gaps else ""))
+        out.append("not if its options touch none of product, rule, beyond dev, access, if it asks whether to fix on, or if a look "
+                   f"is asked without a URL (`openbot-lead.md`): send it back, then `set <repo> {t['phase']} --status running --no-question`")
+        return out
+    first = next((x for x in lines if re.match(r"(DONE|WAIT)\b", x)), "")
+    if first.startswith("WAIT"):
+        t["status"] = "wait"
+        return out + ["waits by itself: no message"]
+    if not first.startswith("DONE"):
+        return out + [f"{send}: finish with `DONE` or `QUESTION`"]
+    t["question"] = None
+    own = re.search(r"\bown calls:?\s+(.+?)\s*$", first, re.I)
+    if own and not re.match(r"none\b", own.group(1), re.I):
+        if own.group(1) not in [c.get("text") for c in t.get("ownCalls", []) if isinstance(c, dict)]:
+            t.setdefault("ownCalls", []).append({"at": now(), "text": own.group(1)})
+        out.append(f"tell the owner in one line, no question; own calls: {own.group(1)}")
+    pr = re.search(r"https?://\S+/pull/(\d+)", first)
+    if "context full" in first:
+        out.append(f"new task, same worktree {t.get('worktree')}: /dev next {t['phase']} on {t.get('branch')}")
+    elif pr:
+        t.update(status="merging", pr=pr.group(0))
+        out.append("merge: python3 \"$DEV_DIR/scripts/merge-when-green.py\" --repo <main checkout path> "
+                   f"--pr {pr.group(1)} --follow-deploy")
+    else:
+        t["status"] = "done"
+        out.append("no PR: nothing to merge")
+    return out
+
+
+def merge_end(t, code, on_main, main):
+    """Write the merge helper's exit code into the entry; return the lines that say what the lead does next."""
+    task = t.get("taskId") or "<task id>"
+    send = f"openbot.message_task to {task}"
+    if code != 5:
+        t.pop("notReady", None)
+    if code == 0 and on_main == "yes":
+        t["status"] = "closed"
+        return [f"openbot.close_task {task}",
+                f"its link's server, if any: machine.py port free <port> --holder {t.get('branch')} --stop",
+                "clean-up: `lead-register.py worktrees`, then start a queued phase (`list --open`, `slots`)",
+                f"every phase of the milestone [x] or [—] on origin/{main}: a `milestone-end` task, \"append `Milestone End "
+                "pending: <milestone>` to STATE.md, then `/dev`\""]
+    if code == 3:
+        t["status"] = "repair"
+        return [f"{send}: \"conflict with {main}: bring in origin/{main}, resolve it (ci.md, step 1), then DONE\""]
+    if code == 4:
+        t["status"] = "repair"
+        return [f"{send}: \"CI red on <sha>: repair per ci.md, then DONE\""]
+    if code == 5:
+        if t.pop("notReady", None):
+            return ["not ready a second time: tell the owner what blocks (the log's last lines)"]
+        t["notReady"] = True
+        return ["not ready in time: start the same helper again"]
+    if code == 6:
+        t["status"] = "repair"
+        return [f"{send}: the helper's output with its lines on the evidence"]
+    if code == 8:
+        t["status"] = "deploy-red"
+        return [f"openbot.close_task {task}", "a new task: /dev debug <run url>"]
+    if code == 9:
+        return [f"in the background: DEV_CI_BRANCH={main} ci-watch.sh <merge sha>; red: do as exit 8, green: as exit 0"]
+    if code >= 128:
+        return ["stopped: check the PR; not merged: start the same helper again, never `gh pr merge`"]
+    return ["the log's last lines to the owner; the task stays open"]
+
+
 def main():
     ap = argparse.ArgumentParser()
     sub = ap.add_subparsers(dest="cmd", required=True)
@@ -169,6 +303,15 @@ def main():
     q.add_argument("--question")
     q.add_argument("--no-question", action="store_true")
     s.add_argument("--note")
+    rp = sub.add_parser("report")
+    rp.add_argument("repo")
+    rp.add_argument("phase")
+    me = sub.add_parser("merge-end")
+    me.add_argument("repo")
+    me.add_argument("phase")
+    me.add_argument("--exit", type=int, required=True, dest="code")
+    me.add_argument("--on-main", choices=("yes", "no"))
+    me.add_argument("--main", default="main")
     ls = sub.add_parser("list")
     ls.add_argument("repo")
     ls.add_argument("--open", action="store_true")
@@ -183,9 +326,26 @@ def main():
     if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]*", a.repo):
         print("repo: a plain directory name", file=sys.stderr)
         return 2
+    text = sys.stdin.read() if a.cmd == "report" else ""
+    if a.cmd == "report" and not text.strip("`* \n\t"):
+        print("report: give the task's report on stdin", file=sys.stderr)
+        return 2
+    if a.cmd == "merge-end" and a.code == 0 and not a.on_main:
+        print("merge-end: exit 0 needs the runner's --on-main yes|no (`runner.md`, \"Merge\")", file=sys.stderr)
+        return 2
     try:
         with locked(a.repo) as path:
             d = load(path, a.repo)
+            if a.cmd in ("report", "merge-end"):
+                t = next((x for x in d["tasks"] if x["phase"] == a.phase), None)
+                if t is None:
+                    print(f"no entry {a.phase} in {a.repo}: `set` it first", file=sys.stderr)
+                    return 2
+                out = judge(t, text) if a.cmd == "report" else merge_end(t, a.code, a.on_main, a.main)
+                t["updated"] = now()
+                save(path, d)
+                print("\n".join(out))
+                return 0
             if a.cmd == "set":
                 t = next((x for x in d["tasks"] if x["phase"] == a.phase), None)
                 if t is None:
@@ -200,6 +360,7 @@ def main():
                     t["question"] = a.question
                 if a.no_question:
                     t["question"] = None
+                    t.pop("sentBack", None)
                 t["updated"] = now()
                 save(path, d)
                 return 0

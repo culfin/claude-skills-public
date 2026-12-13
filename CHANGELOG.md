@@ -2,6 +2,32 @@
 
 Why things changed, not just what. Rules in the skills stay free of history; it lives here.
 
+## v4.77.0 — 2026-12-13
+
+**dev** — Runs kept stopping for the owner. Of 617 questions in ten days of real runs, 465 (75 %) did not need them: technique, documents, merges, wording, "go on?". 71 % of the answers took the recommended option, and most waiting fell into the night. The cause was in the text: the bundled round at the start was skipped by `/dev next <N>` and by child tasks, and an OpenBot lead had none. Owner decision 2026-12-13: ask everything before the start, then work alone.
+
+**Now**
+- **"Who decides"** (`befragung.md`): the owner decides product, rule, beyond dev and access. Everything else is the agent's own call: it takes the option it would recommend, records `own call: <what> — <why>` and names it in the finish.
+- **One round before the start** for every run, the OpenBot lead's too (it includes the next two free phases). A phase without a question starts at once. Questions that hang on another answer go along with their condition.
+- **A child task asks once**, all questions in one report; the answers end its interview. In the user's own chat the user still ends it.
+- **An expired card** stops only its own phase; it is asked again at the owner's next message.
+- **Code instead of text:** `lead-register.py report` reads a task's report, sends an incomplete question back once, finds warnings, links and own calls, and prints the next steps. `lead-register.py merge-end` does the same for each exit code of the merge helper. `morning-report.py` lists the own calls of the last 24 hours.
+
+Word budget: unchanged (hot path 7300, total 40700).
+
+**Tests** — 21 new script tests, document tests adapted, an independent review of the diff. Same tasks with the old and the new skill, 5 runs each:
+
+| Task | v4.76.0 | v4.77.0 |
+|---|---|---|
+| Child task asks all questions in one report | 0/5 | 5/5 |
+| Child task goes on after the answers | 0/5 | 5/5 |
+| Lead gets a purely technical question | 0/5 | 5/5 |
+| Lead bundles the questions before a parallel start | 4/5 | 5/5 |
+| Child task decides a technical choice itself | 5/5 | 5/5 |
+| Expired card: other work goes on | 5/5 | 5/5 |
+| Real product question still reaches the owner | 5/5 | 5/5 |
+| Irreversible step still asks | 5/5 | 5/5 |
+
 ## v4.76.0 — 2026-12-13
 
 **dev** — The gate stopped after a fixed number of fix rounds and asked the owner whether to go on. In ten days of real runs those were 42 questions with about 34 hours of waiting; the answer was never "stop". Owner decision 2026-12-13: fixing goes on until nothing is open, without asking.

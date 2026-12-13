@@ -9,7 +9,7 @@ STATE.md edit, branch deletion, own fix) — only `git fetch`, `git worktree add
   task), `origin/<main>:ROADMAP.md`, `<reg> list <repo> --open`,
   `deps-status.py --root <main checkout>` (show its line), the overview and **"Open questions"** below; then start phases.
 - **`/dev next <N>`, `/dev parallel [<N> …]`** — phase tasks; no numbers: one question (multiSelect) over the
-  `[ ]` phases no branch claims that build on no phase not yet `[x]`, a line with the reason for each left out.
+  `[ ]` phases no branch claims that build on no phase not yet `[x]`, a line with the reason for each left out. Then the bundled round (`befragung.md`) before their start: answers go into the brief.
   `state-check.py check` reports `quality:`/`cause:` → one task first (its child runs that phase before its N,
   `next.md`); the others only once the check no longer reports it.
 - **Your own question to the owner** (after a `/dev` run too): a look or layout choice goes to the Visual
@@ -33,17 +33,21 @@ directory>, then /dev next <N>`), `<reg> set <repo> <N or branch> [--kind <kind>
 ```
 Work only in the worktree <path>: /dev next <N>
 You are a child task of the lead: never ask the user, never merge, never start tasks.
-Ask: end your turn with one line `QUESTION <id>: <phase name — area>: <background>. <question>; options <a (recommended): effect, reason | b: effect | …>` (phase name and area in words, 2–3 plain sentences of background, each option's effect)
-Finish: DONE from phase-<N>: <result>; PR <url|none>; CI <sha|none> pending; open <items|none>
+Ask (only befragung.md, "Who decides"; all at once, one line each): end your turn with `QUESTION <id>: <phase name — area>: <background>. <question>; options <a (recommended): effect, reason | b: effect | …>; owner: <product | rule | beyond dev | access>, <why>` (phase name and area in words, 2–3 plain sentences of background)
+Finish: DONE from phase-<N>: <result>; PR <url|none>; CI <sha|none> pending; open <items|none>; own calls <what: why, …|none>
 Owner decisions: <verbatim with date | none>
 ```
 
-**A report's first line decides** (`/dev questions`: every `QUESTION` line). A `/dev ui` task's step-4 report (`QUESTION`, or `DONE` with no PR) without `Screen: <page path>` goes back with `openbot.message_task` (`ui-review.md`), unless it says why it has no screenshots; such a `DONE` with it: show the page (`companion.md` step 3), `openbot.close_task`, `--status closed`. `QUESTION` → first check it: a `QUESTION` without phase name and area in words, background, or an effect per option goes back with `openbot.message_task` ("make it self-contained", in the brief's form), the owner is not asked yet (a second incomplete one is asked as it is, saying so); a `QUESTION` about a look or behaviour variant without a checked Visual Companion `URL:` (a `Prototype:` only to accept a large draft) goes back with `openbot.message_task`, the owner is not asked; a `QUESTION` whether to fix on, or to leave a known defect → `openbot.message_task` "fix until nothing is open (`gate.md` Step B)", the owner is not asked. Then `--status question --question "<line>"`; ask the owner
-with options as `runtime.md` says (open questions repeated on "what now?" too; each card says what it is about, why it is due now, what each option does, what approval triggers, e.g. main branch and test environment, not prod; open questions at most 4 per card, several cards in a row; a `Screen:` page as `companion.md` step 3 shows it), relay the answer
-verbatim with date (`openbot.message_task`), `--status running --no-question`. `WAIT` → `--status wait`,
-no message. `DONE … context full` → a new task, same worktree, `/dev next <N> on <branch>`. `DONE … PR` →
-`--pr <url> --status merging`, merge. A `Prototype:`/`URL:` link → `--note`; name it at each
-mention of the phase once `curl` gives 200 (else the task restarts it, `companion.md`). Else → `message_task`: "finish with `DONE` or `QUESTION`". Plus: any `Warning:` line anywhere in the report → to the owner verbatim.
+**Every report goes through** `<reg> report <repo> <N or branch>` (stdin: its QUESTION, DONE or WAIT, `Warning:` and link lines) registers
+it, checks its questions and prints your next steps; do them. Yours to judge, the owner is not asked:
+
+- a `QUESTION` whose options touch none of product, rule, beyond dev, access → `openbot.message_task` "take your recommended option as your own call, go on";
+- whether to fix on, or to leave a known defect → "fix until nothing is open (`gate.md` Step B)";
+- a look or behaviour variant without a checked Visual Companion `URL:` (a `Prototype:` only to accept a large draft) → back for it;
+- a `/dev ui` task's step-4 report (`QUESTION`, or `DONE` with no PR) without `Screen: <page path>` → back (`ui-review.md`), unless it says why it has no screenshots; such a `DONE` with it: show the page (`companion.md` step 3), `openbot.close_task`, `--status closed`.
+
+**Ask the owner** the rest with options as `runtime.md` says (open questions repeated on "what now?" too; each card says what it is about, why it is due now, what each option does, what approval triggers, e.g. main branch and test environment, not prod; at most 4 per card, several cards in a row; a `Screen:` page as `companion.md` step 3 shows it). Relay the answer
+verbatim with date (`openbot.message_task`), `--status running --no-question`. An expired card is no answer: the phase waits, all other work goes on; asked again at the owner's next message.
 
 ## Open questions — asked, never listed
 
@@ -62,14 +66,8 @@ UI files but no checked `Design check` in the gate record → back to the task.
 
 `python3 "$DEV_DIR/scripts/merge-when-green.py" --repo <main checkout path> --pr <n> --follow-deploy`, its
 default limits, `run_in_background`, `timeout` 7200000, output to a log. Never `gh pr merge`, not after an abort either:
-start the helper again. At its end a Shell runner, given the log and the exit code you got, verifies it (`runner.md`, "Merge"); act on its verdict, not on the raw log. Exit **0** with `on origin/<main>: yes` → `openbot.close_task`, `--status closed`, stop its link's server (`port free <port> --holder <branch> --stop`), clean-up (below), start a
-queued phase; all phases of the milestone `[x]`/`[—]` on `origin/<main>` → a `milestone-end` task: "append
-`Milestone End pending: <milestone>` to STATE.md, then `/dev`". **3** (conflict) → `message_task` "conflict
-with <main>: bring in origin/<main>, resolve it (ci.md, step 1), then DONE", `--status repair`. **4** → `message_task` "CI red on <sha>:
-repair per ci.md, then DONE", `--status repair`. **5** → again; twice → tell the owner what blocks.
-**6** → `message_task` with its lines. **8** → close the task, `--status deploy-red`, a task `/dev debug
-<run url>`. **9** → `ci-watch.sh <merge sha>` with `DEV_CI_BRANCH=<main>` in the background; red → as 8.
-Others, and exit 0 with `on origin/<main>: no` → its last lines to the owner. `close_task` only after exit 0 or a phase the owner drops.
+start the helper again. At its end a Shell runner, given the log and the exit code you got, verifies it (`runner.md`, "Merge"); act on its verdict, not on the raw log:
+`<reg> merge-end <repo> <N> --exit <code> --on-main <yes|no>` sets the status and prints your next steps (message to the task, close, new task, owner); do them. `close_task` only when it says so or the owner drops the phase.
 
 ## Approvals beyond dev
 
