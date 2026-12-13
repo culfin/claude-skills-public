@@ -2,7 +2,7 @@
 """codex-quota.py — the Sol (Codex) weekly quota: may /dev build or review with Codex now? A run log, and a plan
 for the rest of the week.
 
-  codex-quota.py quota [--json] [--no-log] [--for build|review]
+  codex-quota.py quota [--json] [--no-log] [--for build|review|primary]
   codex-quota.py record --repo <git common dir> --kind <build|task|review> --minutes M --exit N --result <text>
   codex-quota.py usage [--days 30] [--json]
   codex-quota.py burn-plan [--json] [--root <projects dir>]
@@ -25,7 +25,9 @@ window lasts: no Codex in /dev at all. unknown: no readable reading, never free 
 each writes a fresh reading. `cap` = the stage's ceiling (normal max_review, burn burn_max, final 100; never above
 100), `left` = cap minus the weekly percent used (0 when exhausted): what Codex may still use before the reserve.
 quota exits 0 for free and burn (building allowed), else 1. `--for build`: the same. `--for review`: 0 unless
-exhausted.
+exhausted. `--for primary` (Codex reviews first, owner 2026-12-13: Codex gives a gate review instead of Claude,
+`gate.md`): 0 only when the reading's plan is in primary_plans (default `pro`) and a review may run; unknown → 1
+(Claude reviews). `primary` in `--json`: the same answer as true/false.
 
 burn-plan: what an OpenBot routine (twice a day) should do with the rest of the week. It never logs a reading,
 messages anyone or starts anything; it only decides and lists. First word of the first line (`decision` in
@@ -59,7 +61,8 @@ Settings in $DEV_CODEX_CONFIG (default ${XDG_CONFIG_HOME:-~/.config}/dev/codex.j
 DEV_CODEX_<NAME in upper case>: max_build (DEV_CODEX_MAX_BUILD), max_review (DEV_CODEX_MAX_REVIEW), burn_hours
 (DEV_CODEX_BURN_HOURS), burn_max (DEV_CODEX_BURN_MAX), final_hours (DEV_CODEX_FINAL_HOURS), nudge_min_left
 (DEV_CODEX_NUDGE_MIN_LEFT), review_hours (DEV_CODEX_REVIEW_HOURS), review_min_left (DEV_CODEX_REVIEW_MIN_LEFT),
-projects_root (DEV_CODEX_PROJECTS_ROOT), burn_skip (DEV_CODEX_BURN_SKIP, above); an unreadable number keeps the
+projects_root (DEV_CODEX_PROJECTS_ROOT), primary_plans (DEV_CODEX_PRIMARY_PLANS: a JSON list in the file, comma-separated in the
+variable; default `pro`), burn_skip (DEV_CODEX_BURN_SKIP, above); an unreadable number keeps the
 default.
 
 Source: Codex writes `rate_limits` events into its session logs, `$CODEX_HOME/sessions/YYYY/MM/DD/rollout-*.jsonl`
@@ -92,6 +95,7 @@ import time
 DEFAULTS = {"max_build": 70.0, "max_review": 85.0, "burn_hours": 48.0, "burn_max": 95.0, "final_hours": 12.0,
             "nudge_min_left": 10.0, "review_hours": 4.0, "review_min_left": 5.0}
 TEXT_DEFAULTS = {"projects_root": "~/Projekte"}
+PRIMARY_PLANS = ("pro",)
 NEWEST_FILES = 60
 BUILD_OK = ("free", "burn")
 
@@ -129,6 +133,14 @@ def config():
             if isinstance(raw, str) and raw.strip():
                 val = raw.strip()
         out[name] = val
+    plans = PRIMARY_PLANS
+    raw = data.get("primary_plans")
+    if isinstance(raw, list) and all(isinstance(x, str) for x in raw):
+        plans = tuple(x.strip() for x in raw if x.strip())
+    env = os.environ.get("DEV_CODEX_PRIMARY_PLANS")
+    if env is not None:  # set but empty: an empty list, primary off
+        plans = tuple(x.strip() for x in env.split(",") if x.strip())
+    out["primary_plans"] = plans
     return out
 
 
@@ -254,7 +266,8 @@ def stamp(t):
 def describe(s, cfg, where):
     if s["status"] == "unknown":
         return f"unknown (no Codex rate_limits reading in {where} or archived_sessions)"
-    note = {"free": "", "tight": f"; at or above {cfg['max_build']:g}%: no Codex builds, second opinion only",
+    reviews = "reviews only" if s.get("primary") else "second opinion only"
+    note = {"free": "", "tight": f"; at or above {cfg['max_build']:g}%: no Codex builds, {reviews}",
             "exhausted": "; at the ceiling or the limit: no Codex"
                          + ("" if s["stage"] == "final" else ", the rest is the image reserve"),
             "burn": "; reserve released" if s["stage"] == "final" else "; Codex builds and reviews"}[s["status"]]
@@ -268,8 +281,15 @@ def describe(s, cfg, where):
             f"(read {stamp(s['read_at'])}, resets {stamp(s['resets_at'])}{left}; plan {s['plan']})")
 
 
-def allowed(status, use):
+def allowed(status, use, primary=False):
+    if use == "primary":
+        return primary
     return status != "exhausted" if use == "review" else status in BUILD_OK
+
+
+def primary_ok(s, cfg):
+    """Codex may give a gate review instead of Claude: a primary plan and a review allowed (never unknown)."""
+    return s["status"] not in ("unknown", "exhausted") and s.get("plan") in cfg["primary_plans"]
 
 
 def append_line(name, rec):
@@ -293,13 +313,14 @@ def current(now):
 def cmd_quota(a):
     now = a.now if a.now is not None else time.time()
     s, cfg, where = current(now)
+    s["primary"] = primary_ok(s, cfg)
     if not a.no_log and s["status"] != "unknown":
         append_line("quota.jsonl", {"t": round(now, 3), **s})
     if a.json:
         print(json.dumps(s))
     else:
-        say(describe(s, cfg, where))
-    return 0 if allowed(s["status"], a.use or "build") else 1
+        say(describe(s, cfg, where) + ("; Codex reviews first" if s["primary"] else ""))
+    return 0 if allowed(s["status"], a.use or "build", s["primary"]) else 1
 
 
 def cmd_record(a):
@@ -551,7 +572,7 @@ def main(argv=None):
     q = sub.add_parser("quota")
     q.add_argument("--json", action="store_true")
     q.add_argument("--no-log", action="store_true")
-    q.add_argument("--for", dest="use", choices=("build", "review"))
+    q.add_argument("--for", dest="use", choices=("build", "review", "primary"))
     q.add_argument("--now", type=float, help=argparse.SUPPRESS)
     r = sub.add_parser("record")
     for name in ("--repo", "--kind", "--minutes", "--exit", "--result"):

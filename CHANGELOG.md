@@ -2,6 +2,19 @@
 
 Why things changed, not just what. Rules in the skills stay free of history; it lives here.
 
+## v4.73.0 — 2026-12-13
+
+**dev** — Codex built almost every non-sensitive task, yet Claude still ran nearly every review: the Similar-bugs scan alone was about an eighth of the Claude subagent work, and Codex only added a second opinion on top. With a larger Codex plan, the Claude plans kept running out while Codex had room.
+
+**Now**
+- **Codex reviews first** (`runtime.md`): when `codex-quota.py quota --for primary` exits 0 (the reading's plan is in `primary_plans`, default `pro`, and a review may run), Codex runs the Similar-bugs scan whoever built, and the Diff review and a Fix review's Diff review rerun where Codex wrote none of the reviewed code and the work is not sensitive (also a critical-tier subject without a Security review). Its findings count in full; any failed or incomplete Codex run hands the item back to Claude, never `skipped`. The Task review stays with Claude: its verdict needs a spec part the Codex findings format does not carry. Spec checker, Security, Tech-Stack, Performance and design reviews stay with Claude too.
+- **Why the builder matters:** a model reviewing its own code shares its blind spots. The Similar-bugs scan searches a pattern that is already known, so it is exempt.
+- **Builder recorded:** the ledger gets `Task <N>: built (route codex|kimi|claude)` (resume knows the `built` state), a small phase `Route: <route>` in its phase file (`lean.md`'s `Builder:` keeps its own meaning). Kept partial Codex edits, `codex-task.sh` edits and a missing record count as Codex, so Claude reviews when in doubt; a Diff review and a Fix review rerun look at every fix dispatch their diff contains.
+- **Codex never reviews its own code, also as a Second opinion:** the gate used to skip the Codex second opinion only for a phase-level `Builder: codex`; a Codex-built task in a planned phase still got one. Now the same authorship check decides both.
+- **Codex sees the whole state:** the scope's uncommitted changes go in as input, since Codex reads only the given commit; a task's changes are committed before every review package, including the re-review after a fix round.
+- **`codex-quota.py`:** a set but empty `DEV_CODEX_PRIMARY_PLANS` turns the rule off; a tight reading on a primary plan says "reviews only", not "second opinion only".
+- **Word budget** total 40500 → 40700 (owner); the hot path stays at 7300.
+
 ## v4.72.0 — 2026-12-12
 
 **deps** — `/deps` always merged with squash and pushed its own commits straight to the dev branch. In a repo that allows only merge commits, GitHub refused the merge; where a branch takes changes only by pull request, an admin's push went through all the same and bypassed the rule unnoticed.

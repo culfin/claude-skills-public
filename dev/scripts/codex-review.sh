@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# codex-review.sh — runs one gate review through Codex, in addition to the Claude review.
+# codex-review.sh — runs one gate review through Codex: a Second opinion, or Codex first (runtime.md).
 #
 #   codex-review.sh --role <diff|security|fix|similar> --prompt <file> --input <file>... --head <sha>
 #                   --out <file> [--timeout-min 15]
@@ -13,8 +13,9 @@
 # ignored ones never), a file under /tmp, $TMPDIR or the skill to a copy (no credential names or
 # folders, ≤ 2 MB, directories ≤ 200 files); what cannot go is listed as "not available here".
 # Exit 0 = usable review: --out holds the findings, `reviewer: codex` and the `Result:` line.
-# Exit 3 = Codex result unusable; one line `fallback: <reason>` on stdout, --out not written. The
-#          caller closes the gate item as `skipped: <reason>`, never as "no findings".
+# Exit 3 = Codex result unusable; one line `fallback: <reason>` on stdout, --out not written. A Second
+#          opinion closes as `skipped: <reason>`, never as "no findings"; a Codex-first review falls back
+#          to the Claude item (runtime.md, "Codex reviews first").
 # Exit 2 = usage error (bad arguments, not a git repository, unknown --head, missing --out
 #          directory, an --input named .env or .env.*).
 #
@@ -54,7 +55,7 @@
 #   tripping sentence) and is logged (codex-failures.py; the leads' morning report counts them).
 # - After a quota error the marker $TMPDIR/dev-codex-<repo hash>.off makes every further call of
 #   the next hour fall back at once instead of waiting for the timeout each time; the reason keeps
-#   Codex's "try again at …". No retry, no waiting: the gate records it as skipped.
+#   Codex's "try again at …". No retry, no waiting: a Second opinion is skipped, Codex first goes to Claude.
 # - Preflight (codex-preflight.py): a `codex --version` with no answer in 15 s = exit 3 `codex-hang - <cause>`
 #   (macOS quarantine named, with the fix); the caller reports it to the owner.
 # - Sol quota: `codex-quota.py quota --for review` must not say exhausted (85% of the week or more;
