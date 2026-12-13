@@ -15,17 +15,17 @@ Why things changed, not just what. Rules in the skills stay free of history; it 
 
 Word budget: unchanged (hot path 7300, total 40700).
 
-**Tests** — 22 new script tests, document tests adapted, an independent review of the diff. Same tasks with the old and the new skill, 5 runs each:
+**Tests** — 21 new script tests, document tests adapted, an independent review of the diff. Same tasks with the old and the new skill, 5 runs each:
 
 | Task | v4.76.0 | v4.77.0 |
 |---|---|---|
 | Child task asks all questions in one report | 0/5 | 5/5 |
-| Child task goes on after the answers | 0/5 | CIE |
-| Lead gets a purely technical question | 0/5 | LTQ |
+| Child task goes on after the answers | 0/5 | 5/5 |
+| Lead gets a purely technical question | 0/5 | 5/5 |
 | Lead bundles the questions before a parallel start | 4/5 | 5/5 |
 | Child task decides a technical choice itself | 5/5 | 5/5 |
 | Expired card: other work goes on | 5/5 | 5/5 |
-| Real product question still reaches the owner | 5/5 | LPQ |
+| Real product question still reaches the owner | 5/5 | 5/5 |
 | Irreversible step still asks | 5/5 | 5/5 |
 
 ## v4.76.0 — 2026-12-13
