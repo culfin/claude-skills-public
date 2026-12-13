@@ -54,7 +54,7 @@ small wording. Take the option you would recommend, record `own call: <what> —
    **Core-rule phase** (`SKILL.md` 4a): the first question shows the `Domain model:` — Current and
    Intended side by side — and asks whether Intended is what the user means: "matches" or "differs"
    with the difference in their words, neither marked "(Recommended)". It asks about the rule, never a solution. Record the answer as `Confirmed: <who>, <date>`.
-5. **Task:** the answers end the interview; what rests on an assumption is written down as one. **In the user's own chat the user ends the interview, never you.** When the frontier looks empty, ask via `AskUserQuestion`
+5. **Task:** the answers end the interview; what rests on an assumption is written down as one and named in the finish as a fact, never to be confirmed. **In the user's own chat the user ends the interview, never you.** When the frontier looks empty, ask via `AskUserQuestion`
    with the decisions as a short list in the question, one line per checklist area, each area that
    rests only on an assumption marked: "Done, write the spec" or "Keep asking" (an area may be named).
    Recommend "Keep asking" while any area rests only on an assumption, else "Done". "Keep asking" →

@@ -208,7 +208,7 @@ class DevDocsTests(unittest.TestCase):
         # Owner 30.11.2026: the interview runs to an empty frontier and the user decides when it ends.
         self.assertIn("**In the user's own chat the user ends the interview, never you.**", b)
         # Owner 13.12.2026: a task asks once, then works alone; nobody sits in its chat to end anything.
-        self.assertIn("**Task:** the answers end the interview; what rests on an assumption is written down as one.", b)
+        self.assertIn("**Task:** the answers end the interview; what rests on an assumption is written down as one and named in the finish as a fact, never to be confirmed.", b)
         self.assertIn("**Task:** one round, one report — a decision that hangs on another's answer goes along with its condition", b)
         self.assertIn('"Done, write the spec" or "Keep asking"', b)
         self.assertIn("each area that rests only on an assumption marked", b)
