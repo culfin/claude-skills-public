@@ -2,11 +2,9 @@
 
 Workflow and gate are the same on every host; this file maps the skill's words to host tools.
 
-- **Tool names are capabilities.** `AskUserQuestion` = the host's structured question tool; if there
-  is none, ask the same question in chat with the same options (recommended first) and **wait** for
-  the answer — silence is not approval. `Agent` = a subagent; if the host cannot run them in
-  parallel, run the analyzers one after another — the implementing agent's own analysis is
-  no substitute for an independent one.
+- **Tool names are capabilities.** `AskUserQuestion` = the host's structured question tool; none →
+  the same question in chat, same options (recommended first); **wait** — silence is not approval. `Agent` = a subagent; not in parallel →
+  analyzers one after another; the implementer's own analysis never replaces one.
 - **Codex names**: `Agent` = `spawn_agent` (`fork_turns:
   "none"`) and `wait_agent` in 5–10-minute stretches, fix rounds with `followup_task`;
   `AskUserQuestion` = `request_user_input` where offered, else the chat question above; `Skill` = read
@@ -23,6 +21,8 @@ Workflow and gate are the same on every host; this file maps the skill's words t
   missing; the steps that need it are blocked, not skipped. Its output names what it did not check — never "up to date". A newer install counts from the next phase boundary (O3); updates only on request.
 - **Stop hook** (`hooks/gate-check.py`): a reminder, not enforcement, only in Claude Code with the user's
   settings — not on Codex or in OpenBot (not registered there); `check-evidence.py` and the merge helper guard the gate.
+- **Images** (illustration, icon, photo): only with Codex's image tool (`codex exec`), never `openbot.generate_image`, `generate_video` or another paid image API — also in a subagent
+  or child task; a brief that may need one says so. No Codex → stop that step, report.
 - **No slash commands** on the host: the user asks by name ("use dev: check").
 
 ## Build chain: Codex, Kimi, Claude

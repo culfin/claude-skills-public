@@ -1550,6 +1550,15 @@ class DevDocsTests(unittest.TestCase):
         # The one-line session start stays fast: no network call there.
         self.assertNotIn("deps-status", text("SKILL.md"))
 
+    def test_images_only_through_codex(self):
+        # v4.74.0 (owner 2026-12-13): an image never costs OpenBot credits or a paid image API; only Codex's
+        # image tool makes one, also in a subagent's or child task's work. No Codex → stop and report.
+        r = " ".join(text("runtime.md").split())
+        for s in ("**Images**", "only with Codex's image tool (`codex exec`", "never `openbot.generate_image`, `generate_video`",
+                  "or another paid image API", "a brief that may need one says so", "No Codex → stop that step, report"):
+            self.assertIn(s, r)
+        self.assertIn("child tasks, images | `runtime.md`", text("SKILL.md"))
+
     def test_codex_reviews_first(self):
         # v4.73.0 (owner 2026-12-13): on a `pro` Codex plan Codex reviews instead of Claude where it wrote none
         # of the code; the Similar-bugs scan goes to Codex whoever built. A failed Codex run falls back to Claude.

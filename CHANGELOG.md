@@ -2,6 +2,15 @@
 
 Why things changed, not just what. Rules in the skills stay free of history; it lives here.
 
+## v4.74.0 — 2026-12-13
+
+**dev** — An agent made images with the host's built-in image tool, which bills OpenBot credits. The owner's rule: images never cost credits.
+
+**Now**
+- **Images only through Codex** (`runtime.md`): an illustration, icon or photo comes only from Codex's image tool (`codex exec`), which runs on the Codex plan, never from `openbot.generate_image`, `generate_video` or another paid image API. This holds for subagents and child tasks too; a brief that may need an image says so. Without Codex the step stops and is reported.
+- The router sends image work to `runtime.md`.
+- Words for it come from shorter wording in `runtime.md` and `commands.md`; the budget stays.
+
 ## v4.73.0 — 2026-12-13
 
 **dev** — Codex built almost every non-sensitive task, yet Claude still ran nearly every review: the Similar-bugs scan alone was about an eighth of the Claude subagent work, and Codex only added a second opinion on top. With a larger Codex plan, the Claude plans kept running out while Codex had room.
