@@ -2,6 +2,33 @@
 
 Why things changed, not just what. Rules in the skills stay free of history; it lives here.
 
+## v4.76.0 — 2026-12-13
+
+**dev** — The gate stopped after a fixed number of fix rounds and asked the owner whether to go on. In ten days of real runs those were 42 questions with about 34 hours of waiting; the answer was never "stop". Owner decision 2026-12-13: fixing goes on until nothing is open, without asking.
+
+**Now**
+- **No round limit** (`gate.md` Step B, `gate-slim.md`): rounds run until nothing critical is open. No limit, no halt, no question about going on, in the slim gate too (there the limit was 2 rounds plus an approval per extra one).
+- **A new approach instead of another patch:** a finding still open after 3 attempts, or the third round with the same kind of defect in new places, gets a root-cause pass on the critical tier that lists every place; one dispatch then fixes all of them at the cause, with one guard test.
+- **Nothing critical is put off:** a late finding no longer goes to the register (the rule from v4.68.0 is gone); `quality-register.py add` refuses it in every round. A defect parked during the build is fixed in the gate.
+- **The lead** (`openbot-lead.md`) sends a task's question whether to fix on, or to leave a known defect, back with "fix until nothing is open".
+- Still asked: a product choice, or a requirement whose wording does not settle a dispute.
+
+Word budget: unchanged (hot path 7300, total 40700).
+
+**Tests** — document and script tests adapted; an independent review of the diff. Same tasks with the old and the new skill, 5 runs each:
+
+| Task | v4.75.1 | v4.76.0 |
+|---|---|---|
+| Seventh place of the same defect after six rounds | 0/5 | 5/5 |
+| Third attempt failed | 0/5 | 5/5 |
+| Slim gate, third round | 0/5 | 5/5 |
+| Lead gets "may a seventh round run?" | 0/5 | 5/5 |
+| Late finding in the area of an earlier fix | 0/5 | 5/5 |
+| Late small finding | 0/5 | 5/5 |
+| Late critical finding | 5/5 | 5/5 |
+| Real product choice is still asked | 5/5 | 5/5 |
+| Guard that only deliberate hiding defeats | 4/5 | 5/5 |
+
 ## v4.75.1 — 2026-12-13
 
 **dev** — `base-run.py` missed new Rust tests without a word (field report: "0 new" for a phase with 27 new tests).
