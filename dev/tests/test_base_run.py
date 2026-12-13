@@ -1,11 +1,13 @@
 """base-run.py runs the phase's new tests on the phase base's code; a test green there cannot fail."""
 import json
 import os
+import shutil
 import stat
 import subprocess
 import sys
 import tempfile
 import textwrap
+import time
 import unittest
 from pathlib import Path
 
@@ -500,7 +502,9 @@ class BaseRunTests(unittest.TestCase):
 
     def test_sigterm_cleans_up(self):
         base = self.vitest_project()
-        e = dict(os.environ, PATH=f"{self.bin}{os.pathsep}{os.environ['PATH']}", FAKE_SLEEP="60")
+        tmp = self.root.parent / "tmp"  # its own: other tests' runs (pytest -n) leave theirs in the shared one
+        tmp.mkdir()
+        e = dict(os.environ, PATH=f"{self.bin}{os.pathsep}{os.environ['PATH']}", FAKE_SLEEP="60", TMPDIR=str(tmp))
         p = subprocess.Popen([sys.executable, str(SCRIPT), "--base", base, "--root", str(self.root)], env=e,
                              stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
         for _ in range(100):
@@ -513,8 +517,7 @@ class BaseRunTests(unittest.TestCase):
         p.terminate()
         p.wait(timeout=30)
         self.assertEqual(len(git(self.root, "worktree", "list").splitlines()), 1)
-        self.assertFalse([d for d in Path(tempfile.gettempdir()).resolve().glob("base-run-*")
-                          if (d / "wt" / "src" / "feature.test.ts").exists()])
+        self.assertEqual(list(tmp.glob("base-run-*")), [])
 
     def test_rereview_cases(self):
         # Re-review 2026-12-08: vitest helpers under __tests__, Rust unit-test modules in src/tests/, an
@@ -562,6 +565,101 @@ class BaseRunTests(unittest.TestCase):
         code, out, _ = self.run_script(base, env={"BASE_RUN_PYTHON": pytest_python()})
         self.assertEqual(out[0], "base-run: 2 new, 2 red (1 assertion, 1 missing, 0 error), 0 green-on-base", out)
         self.assertEqual(git(self.root, "status", "--porcelain"), status)  # the real index is untouched
+
+    def rust_project(self, tests):
+        """A real crate with `add`; TESTS is tests/m.rs on the base."""
+        self.put("Cargo.toml", "[package]\nname = \"c\"\nversion = \"0.1.0\"\nedition = \"2021\"\n")
+        self.put(".gitignore", "target\nCargo.lock\n")
+        self.put("src/lib.rs", "pub fn add(a: i32, b: i32) -> i32 { a + b }\n")
+        self.put("tests/m.rs", tests)
+        return self.commit()
+
+    def age(self, rel, seconds=3600):
+        """The file was edited SECONDS before the run, as in every real phase."""
+        t = time.time() - seconds
+        os.utime(self.root / rel, (t, t))
+
+    OLD_RS = "#[test]\nfn adds() { assert_eq!(c::add(1, 2), 3); }\n"
+
+    @unittest.skipUnless(shutil.which("cargo"), "needs cargo")
+    def test_cargo_rebuilds_a_changed_test_file_edited_before_the_run(self):
+        # Field report: the copy kept its old date, cargo took the base pass's binary for fresh: 0 new, no error.
+        base = self.rust_project(self.OLD_RS)
+        self.put("tests/m.rs", self.OLD_RS + "#[test]\nfn weak() { assert_eq!(c::add(2, 2), 4); }\n"
+                                             "#[test]\nfn rounds() { assert_eq!(c::add(2, 2), 5); }\n")
+        self.age("tests/m.rs")
+        code, out, err = self.run_script(base, env={"CARGO_TARGET_DIR": str(self.root / "target")})
+        self.assertEqual(out[0], "base-run: 2 new, 1 red (1 assertion, 0 missing, 0 error), 1 green-on-base "
+                                 "[tests/m.rs::weak]", (out, err))
+        self.assertIn("note: 1 existing tests in changed files not judged (same name on the base)", out)
+
+    @unittest.skipUnless(shutil.which("cargo"), "needs cargo")
+    def test_cargo_should_panic_tests_count(self):
+        # libtest prints them as `test x - should panic ... ok`.
+        base = self.rust_project(self.OLD_RS)
+        self.put("tests/p.rs", "#[test]\n#[should_panic]\nfn boom() { panic!() }\n")
+        code, out, err = self.run_script(base)
+        self.assertEqual(out[0], "base-run: 1 new, 0 red (0 assertion, 0 missing, 0 error), 1 green-on-base "
+                                 "[tests/p.rs::boom]", (out, err))
+
+    def fake_cargo(self, *lines):
+        p = self.bin / "cargo"
+        p.write_text("#!/bin/sh\n" + "".join(f"echo '{l}'\n" for l in lines))
+        p.chmod(0o755)
+
+    def test_cargo_new_test_that_did_not_run_is_an_error(self):
+        # Whatever the cause (a stale binary): a new test the run does not report is never a silent 0 new.
+        base = self.rust_project(self.OLD_RS)
+        self.fake_cargo("test adds ... ok")
+        self.put("tests/m.rs", self.OLD_RS + "#[tokio::test(flavor = \"multi_thread\")]\n#[ignore = \"x\"]\n"
+                                             "/// doc\npub async fn rounds() {}\n// #[test]\n// fn gone() {}\n")
+        code, out, _ = self.run_script(base)
+        self.assertEqual(code, 1, out)
+        self.assertEqual(out[0], "base-run: 0 new, 0 red (0 assertion, 0 missing, 0 error), 0 green-on-base; error: "
+                                 "cargo test did not report tests/m.rs::rounds (not red, not green)", out)
+        # An existing test edited in place is no new test: still no error.
+        self.put("tests/m.rs", self.OLD_RS.replace("3", "1 + 2"))
+        code, out, _ = self.run_script(base)
+        self.assertEqual((code, out[0]), (0, "base-run: 0 new, 0 red (0 assertion, 0 missing, 0 error), "
+                                             "0 green-on-base"), out)
+        # A test behind #[cfg(…)] may be off on this machine: named, not an error.
+        self.put("tests/m.rs", self.OLD_RS + "#[cfg(target_os = \"plan9\")]\n#[test]\nfn rounds() {}\n")
+        code, out, _ = self.run_script(base)
+        self.assertEqual(code, 0, out)
+        self.assertIn("note: not reported, the file has #[cfg(…)]: tests/m.rs::rounds", out)
+
+    def test_cargo_parametrized_tests_are_matched_by_their_function(self):
+        base = self.rust_project(self.OLD_RS)
+        self.fake_cargo("test sums::case_1 ... ok", "test t::inner ... ok")
+        self.put("tests/r.rs", "#[rstest]\n#[case(1)]\nfn sums(#[case] a: i32) {}\nmod t { #[test] fn inner() {} }\n")
+        code, out, _ = self.run_script(base)
+        self.assertEqual(out[0], "base-run: 2 new, 0 red (0 assertion, 0 missing, 0 error), 2 green-on-base "
+                                 "[tests/r.rs::sums::case_1, tests/r.rs::t::inner]", out)
+
+    def test_rust_test_attributes(self):
+        # Field report: a file with only #[tokio::test] was skipped without a word.
+        spec = __import__("importlib.util").util.spec_from_file_location("br", SCRIPT)
+        br = __import__("importlib.util").util.module_from_spec(spec)
+        spec.loader.exec_module(br)
+        for attr in ("#[test]", "#[tokio::test]", "#[tokio::test(flavor = \"multi_thread\")]", "#[sqlx::test]",
+                     "#[test_log::test(tokio::test)]", "#[actix_web::test]", "#[rstest]", "#[test_case(1; \"one\")]",
+                     "#[cfg(test)]", "#[ test ]"):
+            self.put("tests/a.rs", f"{attr}\nasync fn x() {{}}\n")
+            self.assertTrue(br.is_test_file(self.root, "tests/a.rs"), attr)
+        for text in ("pub fn helper() {}\n", "#[derive(Debug)]\nstruct Test;\n", "#[cfg(feature = \"test\")]\nfn x() {}\n"):
+            self.put("tests/a.rs", text)
+            self.assertFalse(br.is_test_file(self.root, "tests/a.rs"), text)
+        code = br.rust_code('let a = "src/*"; let q = \'"\'; let j = r#"{"u": "http://x"}"#; // c "\n'
+                            '#[test]\nfn one() {}\n/* #[test]\nfn two() {} */\nconst G: &str = "*/";\n#[test]\nfn three() {}\n')
+        self.assertEqual(br.RUST_FN.findall(code), ["one", "three"], code)
+
+    def test_a_rust_test_target_without_a_known_attribute_is_named(self):
+        base = self.rust_project(self.OLD_RS)
+        self.put("tests/odd.rs", "my_tests! { a, b }\n")
+        self.put("tests/common/mod.rs", "pub fn h() {}\n")  # a helper module, no target of its own
+        code, out, _ = self.run_script(base)
+        self.assertIn("note: no test attribute found, copied as a helper, not run: tests/odd.rs", out)
+        self.assertFalse([l for l in out if "common" in l], out)
 
     def test_bad_base_is_usage_error(self):
         self.put("a.py", "x\n")

@@ -134,10 +134,6 @@ class DevDocsTests(unittest.TestCase):
         self.assertIn("**every open in-spec critical**", s)
         self.assertIn("- Criticals: <finder — file:line — fixed (round <k>) | open: <reason>", s)
         self.assertIn("also the ones fixed in an earlier round; `none` only if no item found one", s)
-        # 2026-12-06 (real run): an owner-approved third round could not be recorded; each extra round
-        # carries its own dated approval, which check-evidence.py accepts (tests/test_check_evidence.py).
-        self.assertIn("Only the owner lifts it, per round: its and each later round's evidence add `; approved round <k>: "
-                      "\"<owner's words>\" <YYYY-MM-DD>` (card: `card \"<title>\"`)", s)
         # Replay 28.11.2026: a background fix agent ended a headless run before the gate (eval old 0/3, new 3/3).
         self.assertIn("**Every gate dispatch runs in the foreground** (`run_in_background: false`", s)
         g = " ".join(text("gate.md").split())
@@ -187,7 +183,7 @@ class DevDocsTests(unittest.TestCase):
     def test_execution_uses_scripts_and_limits(self):
         e = (text("execution.md") + text("execution-waves.md"))
         for s in ("waves.py", "load-ok.sh", "isolation", "at most 5", "task-reviewer-prompt.md",
-                  "Ruling: <decision> — <why> — <cost if\nwrong>", "every way forward would be a guess"):
+                  "Ruling: <decision> — <why> — <cost if\nwrong>", "a choice `befragung.md` leaves to the user"):
             self.assertIn(s, e)
 
     def test_run_blocks_in_state_and_befragung(self):
@@ -1073,13 +1069,13 @@ class DevDocsTests(unittest.TestCase):
         # Owner-approved 23.11.2026. RED (3-day sample, ~150 gates): 5–20 review subagents per gate, up to 7 fix
         # rounds (rounds that "do not count" outran the backstop of 6), and deferred notes became roadmap
         # milestones (15 of 46 in one roadmap). gate-slim.md: one spec reviewer, path-triggered specialists,
-        # at most 2 fix rounds, out-of-spec findings as `followup` issues (register since v4.32.0).
+        # fix rounds until nothing is open (v4.76.0, was at most 2), out-of-spec findings as `followup` issues (register since v4.32.0).
         slim = " ".join(text("gate-slim.md").split())
         # Owner 23.11.2026: the one reviewer is Claude Code's built-in /code-review at level high.
         for s in ("`defaults.gate: slim`", "<!-- gate: slim", "--slim", "exactly one",
                   "`/code-review`", "args `high <phase base>...HEAD", "acceptance criteria", "correctness gaps only",
-                  "`+ <trigger>: <why> → <item>`", "Similar-bugs scan", "**At most 2 fix rounds.**",
-                  "no third round", "round <k>:", "Every round counts",
+                  "`+ <trigger>: <why> → <item>`", "Similar-bugs scan", "**Fix rounds until nothing is open**",
+                  "round <k>:", "Every round counts",
                   "never a ROADMAP.md milestone or phase", "Open:",
                   # v4.32.0: out-of-spec findings go to the register (Step B triage), no longer `followup` issues.
                   "except Step B's triage", "`quality-register.py add`", "`cause rule:` → the cause phase"):
@@ -1090,7 +1086,6 @@ class DevDocsTests(unittest.TestCase):
                 if "gate-slim.md" in line:
                     self.assertIn("`defaults.gate: slim`", line, str(f.relative_to(DEV)))
         self.assertEqual([f for f in hot if "gate-slim.md" in text(f)], ["SKILL.md"])
-        self.assertIn("SLIM_MAX_ROUNDS = 2", text("scripts/check-evidence.py"))
         self.assertIn("--slim", text("scripts/gate-tier.py"))
         # The PR URL is named right where the PR is created.
         pr = next(l for l in text("ci.md").splitlines() if "(`gh pr create`)" in l)
@@ -1143,7 +1138,7 @@ class DevDocsTests(unittest.TestCase):
             self.assertIn(needle, step_b)
         self.assertNotIn("Minor (deferred)", gate)
         self.assertIn("complex ones: one register entry per pattern", gate.split("## Step C", 1)[1])
-        for needle in ("- Register: <n new, m repeats — ids; late: ids | none>; Not findings:", "- Questions:",
+        for needle in ("- Register: <n new, m repeats — ids | none>; Not findings:", "- Questions:",
                        "`docs/quality/` included", "the settled decisions (the phase's `Decisions:`",
                        "a finding against one is FP", "Exit 3 → `skipped: codex failed — <fallback line>`, never a substitute."):
             self.assertIn(needle, gate)
@@ -1253,12 +1248,9 @@ class DevDocsTests(unittest.TestCase):
 
     def test_first_quality_phase_run(self):
         # First real quality phase (2026-12-06): axe ran only in Step D, so a barrier a fix round made surfaced
-        # after all rounds; an entry the owner split off lost its `Quality:` form; "6 rounds in total" read as
-        # counting rounds that only implement an owner decision.
+        # after all rounds; an entry the owner split off lost its `Quality:` form.
         flat = lambda f: " ".join(text(f).split())
         g = flat("gate.md")
-        self.assertIn("rounds that only implement a user decision, only change test code, or only take along "
-                      "notes do not count. Backstop: halt after 6 counted rounds.", g)
         self.assertIn("**The project's axe (or similar) specs** run on the changed views with the screenshots and "
                       "after each fix round that changes UI files, not only in Step D", g)
         self.assertIn("a part the owner cuts off (several parts, or one entry on its own) stays "
@@ -1360,7 +1352,7 @@ class DevDocsTests(unittest.TestCase):
         self.assertIn("`W-test` a test gap outside the phase's own tests", gate)
         self.assertIn("**So is a weak test in a file the phase diff changes** (cannot fail, green on the phase base, "
                       "too loose, a mock or copy instead of the real path, a guard that misses cases — a guard test globs its "
-                      "files and reports a planted `self-test` violation): it joins this gate's fix dispatch; `add` refuses it before round 3.", gate)
+                      "files and reports a planted `self-test` violation): it joins this gate's fix dispatch; `add` refuses it.", gate)
         self.assertIn("on unchanged lines, and so is a weak test there (`gate.md` Step B): it goes into the next fix round", slim)
         # A guard test without its planted violation is fixed, never undone or allowed away.
         self.assertIn("undo it (`guard-…`: add the self-test or glob instead)", gate)
@@ -1522,20 +1514,34 @@ class DevDocsTests(unittest.TestCase):
                 self.assertEqual(sum(name in json.dumps(e) for e in entries), 1)
                 self.assertLessEqual(len([f for f in os.listdir(os.path.dirname(p)) if ".bak-" in f]), 1)
 
-    def test_late_fix_rounds_do_not_cascade(self):
-        # v4.68.0 (owner 10.12.2026): fix rounds cascaded; from round 3 new triage-only criticals go to the
-        # register, a new finding in a fixed finding's area is its next attempt (capable tier); real criticals block.
+    def test_late_fix_rounds_stay_in_the_gate(self):
+        # v4.68.0 sent late small findings to the register to stop cascades; v4.76.0 (owner 2026-12-13: fix until
+        # everything is fixed) fixes them too, a cascade gets a root-cause pass instead.
         g = " ".join(text("gate.md").split())
-        self.assertIn("starts the next round k (fix dispatches run + 1). **From k = 3 on (full gate only)** it goes to "
-                      "the register (`add … --round <k>`) and `Register: … late: <ids>` instead, only if all hold", g)
-        self.assertIn("no analyzer rated it critical; no broken criterion, regression of an earlier fix, security, "
-                      "data-loss or `R-reachable` risk; it touches neither the fix diff's lines nor a fixed finding's "
-                      "file or `--key`", g)
-        self.assertIn("Else, or in doubt, it blocks; in a fixed finding's area it is that finding's next "
-                      "attempt (`models.md` tier), in every round. A red run always blocks.", g)
-        self.assertIn("Other new findings neither reset nor use up a count", g)
-        self.assertIn("- Register: <n new, m repeats — ids; late: ids | none>", g)
-        self.assertIn("`add` refuses it before round 3", g)
+        self.assertIn("starts the next round k (fix dispatches run + 1). In a fixed finding's area it is that "
+                      "finding's next attempt (`models.md` tier). A red run always blocks.", g)
+        self.assertIn("None of it goes to the register, however late or small.", g)
+        self.assertIn("a `parked` defect is critical", g)
+        self.assertIn("`add` refuses it.", g)
+        for old in ("From k = 3 on", "late:", "before round 3", "closing round"):
+            self.assertNotIn(old, g)
+
+    def test_fixing_goes_on_without_asking(self):
+        # v4.76.0 (owner 2026-12-13): "nicht immer nach jeder Runde gefragt werden, sondern solange weitergefixt
+        # werden, bis alles behoben ist, ohne mich zu fragen".
+        flat = lambda f: " ".join(text(f).split())
+        g, sk, slim, lead = flat("gate.md"), flat("SKILL.md"), flat("gate-slim.md"), flat("openbot-lead.md")
+        self.assertIn("**Rounds run until nothing critical is open: no limit, halt or question about going on.**", g)
+        self.assertIn("**New approach, not another patch:**", g)
+        self.assertIn("still open after 3 attempts, or the third round with the same kind of defect in new places", g)
+        self.assertIn("A cause that needs a product choice → `QUESTION` about that choice, never about the rounds.", g)
+        self.assertIn("a guard's gap that takes deliberate hiding by the project's own developers", g)
+        self.assertIn("Never for another fix round", sk)
+        self.assertIn("`gate.md` Step B", slim)
+        self.assertIn("whether to fix on", lead)
+        for f in ("gate.md", "gate-slim.md", "SKILL.md"):
+            for old in ("Backstop: halt", "At most 2 fix rounds", "approved round", "or 6 rounds", "no third round"):
+                self.assertNotIn(old, flat(f), f)
 
     def test_status_and_milestone_end_point_to_deps(self):
         # v4.72.0: /dev never mentioned open security alerts or overdue updates; it only reports, /deps acts.

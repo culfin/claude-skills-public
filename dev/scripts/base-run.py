@@ -11,8 +11,9 @@ stays at the base. The worktree is removed afterwards (also on Ctrl-C, SIGTERM, 
 tree is never touched.
 
 Test files: `test_*.py`/`*_test.py`, `*.test.*`/`*.spec.*`, any JS/TS file under `__tests__/`, and a
-`tests/*.rs` with `#[test]`. Other files under test directories are helpers: copied, never run; so are vitest
-configs (`vitest*.config.*`, `vitest.workspace.*`) the phase added or changed — a note names them.
+`tests/*.rs` with a test attribute (`#[test]`, `#[tokio::test(…)]`, `#[rstest]` …). Other files under test
+directories are helpers: copied, never run; so are vitest configs (`vitest*.config.*`, `vitest.workspace.*`)
+the phase added or changed — a note names them.
 Adapters, chosen per test file:
     vitest / jest   nearest package.json naming the runner. node_modules: a real directory in the
                     worktree whose entries link to the project's (its caches stay in the worktree);
@@ -25,7 +26,9 @@ Adapters, chosen per test file:
                     PYTHONPATH puts the base's src/ and root first. An editable install of the working tree
                     elsewhere (a .pth naming it) is reported as a note: the base may not be what runs
     cargo test      `--test <name>` in the crate of tests/; CARGO_TARGET_DIR <target>/base-run (its own
-                    lock and cache, the project's build stays untouched)
+                    lock and cache, the project's build stays untouched). A new test function the run does not
+                    report is an error (a note if the file has #[cfg(…)]: it may be off on this machine); a
+                    tests/*.rs without a known test attribute is named in a note
     ci-only         Playwright, Cypress and other E2E specs: never run locally, listed for the CI
     not run         inline Rust tests in src/ (not separable from the code), other stacks
 
@@ -88,7 +91,11 @@ ASSERTION = re.compile(r"AssertionError|^assert\b|assert(ion)?\b.*failed|\bexpec
 VITEST_FILE = re.compile(r"^vitest[\w.-]*\.(?:config|workspace)(?:\.[\w-]+)*\.(?:[cm]?[jt]s|json)$")
 VITEST_EXTRA = re.compile(r"^vitest[\w.-]*\.config(?:\.[\w-]+)*\.[cm]?[jt]s$")
 VITEST_DEFAULT = re.compile(r"^vitest\.config\.[cm]?[jt]s$")
-RUST_TEST = re.compile(r"#\[(?:cfg\()?test\)?\]")
+RUST_ATTR = r"#\[\s*(?:\w+::)*(?:test|rstest|test_case|wasm_bindgen_test)\s*(?:\]|\()"  # #[test], #[tokio::test(…)] …
+RUST_TEST = re.compile(RUST_ATTR + r"|#\[cfg\(test\)\]")
+RUST_CFG = re.compile(r"#!?\[\s*cfg(?:_attr)?\s*\((?!\s*test\s*\))")
+RUST_FN = re.compile(r"(?=" + RUST_ATTR + r")(?:#\[(?:[^\[\]]|\[[^\[\]]*\])*\]\s*)+"
+                     r"(?:pub(?:\([^)]*\))?\s+)?(?:(?:async|const|unsafe)\s+)*fn\s+(\w+)")
 SKIPPED = {"skipped", "pending", "todo", "disabled"}
 NODE_CACHES = (".vite", ".vitest", ".cache")
 
@@ -115,6 +122,21 @@ def read(root, path):
         return ""
 
 
+RUST_NOISE = re.compile(r"""r(#+)".*?"\1|"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])'|/\*.*?\*/|//[^\n]*""", re.S)
+
+
+def rust_code(text):
+    """Rust source without comments and with empty strings (a glob "src/*" opens no comment)."""
+    return RUST_NOISE.sub(lambda m: "" if m.group().startswith("/") else '""', text)
+
+
+def cargo_target(root, path):
+    """A .rs file directly in a crate's tests/: an integration test target of its own."""
+    parts = path.split("/")
+    return (path.endswith(".rs") and len(parts) >= 2 and parts[-2] == "tests"
+            and (Path(root) / path).parent.parent.joinpath("Cargo.toml").is_file())
+
+
 def is_test_file(root, path):
     """A file a runner runs as tests (not a helper or fixture under a test directory)."""
     name, parts = path.rsplit("/", 1)[-1], path.split("/")
@@ -123,7 +145,7 @@ def is_test_file(root, path):
     if JS.search(name) and "__tests__" in parts[:-1]:
         return js_runner(root, path) == "jest"  # jest runs every file there, vitest only *.test.*/*.spec.*
     if path.endswith(".rs"):
-        return bool(RUST_TEST.search(read(root, path)))
+        return bool(RUST_TEST.search(rust_code(read(root, path))))
     return False
 
 
@@ -165,8 +187,7 @@ def kind_of(root, path):
     if path.endswith(".py"):
         return "pytest"
     if path.endswith(".rs"):
-        parts = path.split("/")
-        if len(parts) >= 2 and parts[-2] == "tests" and (Path(root) / path).parent.parent.joinpath("Cargo.toml").is_file():
+        if cargo_target(root, path):
             return "cargo"
         return "not run: inline Rust tests are not separable from the code"
     return "not run: no adapter for this stack"
@@ -397,7 +418,18 @@ def pytest_results(tree, root, files, env, timeout):
     return rows
 
 
-CARGO_LINE = re.compile(r"^test (\S+) \.\.\. (ok|FAILED|ignored)", re.M)
+CARGO_LINE = re.compile(r"^test (\S+)(?: - should panic)? \.\.\. (ok|FAILED|ignored)", re.M)
+
+
+def cargo_unreported(root, base, path, old, rows):
+    """The test functions PATH adds to its base version OLD that no row reports (a parametrized test is reported as
+    <function>::<case>). None are missing when the file did not compile."""
+    if any(name == "(file)" for f, name, _, _ in rows if f == path):
+        return []
+    was = git(root, "show", f"{base}:./{old}", check=False)
+    seen = {part for f, name, _, _ in rows if f == path for part in name.split("::")}
+    new = set(RUST_FN.findall(rust_code(read(root, path)))) - set(RUST_FN.findall(rust_code(was)))
+    return sorted(new - seen)
 
 
 def cargo_results(tree, root, files, env, timeout):
@@ -561,6 +593,9 @@ def main(argv=None):
         notes += native_hints(root, {package_dir(root, f) or root for f in js})
     if a.prepare and not runnable:
         notes.append("note: --prepare not run: no new test to run")
+    odd = [h for h in helpers if cargo_target(root, h)]
+    if odd:
+        notes.append(f"note: no test attribute found, copied as a helper, not run: {', '.join(odd)}")
     if runnable:
         top = Path(git(root, "rev-parse", "--show-toplevel").strip()).resolve()
         prefix = root.relative_to(top) if root != top else Path(".")
@@ -625,8 +660,16 @@ def main(argv=None):
                 for f in list(runnable) + helpers + hand:  # the phase's tests, helpers and fixtures, from the working tree
                     if (root / f).is_file():
                         (tree / f).parent.mkdir(parents=True, exist_ok=True)
-                        shutil.copy2(root / f, tree / f)
+                        # A fresh date, not copy2: the base pass built this file, and cargo takes a copy dated
+                        # before that build for unchanged and runs the old binary.
+                        shutil.copy(root / f, tree / f)
                 rows = run_all(list(runnable))
+                for f in [f for f, k in runnable.items() if k == "cargo" and not errors]:
+                    lost = ", ".join(f"{f}::{n}" for n in cargo_unreported(root, a.base, f, renamed.get(f, f), rows))
+                    if lost and RUST_CFG.search(rust_code(read(root, f))):
+                        notes.append(f"note: not reported, the file has #[cfg(…)]: {lost}")
+                    elif lost:
+                        errors.append(f"error: cargo test did not report {lost} (not red, not green)")
                 for c in hand:
                     if track["pkgs"] and tree / c not in track["used"]:
                         notes.append(f"note: --config {c} lies outside the package of the tests it was for "

@@ -113,10 +113,11 @@ task skip it. **OpenBot task:** each turn end is a report — wait inside the tu
 
 - clarification questions only the user can answer (`befragung.md`);
 - irreversible actions (section above);
-- a gate finding still critical after 3 attempts (or 6 rounds, `gate.md` Step B), or a task finding after 5 fix rounds that every ruling would only guess (`execution-waves.md`);
 - the context hint (below);
 - Milestone End (`commands.md`);
 - plus the gate's own stops (`gate.md`, `ci.md`).
+
+Never for another fix round (`gate.md` Step B).
 
 CI `red` or `timeout` halts its repairer (`ci.md`), then the run continues; `none` does not halt.
 
