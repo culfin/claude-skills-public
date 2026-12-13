@@ -58,7 +58,7 @@ All phases `[x]` or `[—]` (`SKILL.md`, step 7). Several `Milestone End pending
    `defaults.archive` applies, `roadmap-creation.md` Align step 2); run the
    `guards:` it names, green → commit `roadmap: archive <milestone>`.
    `check` still reports `size:` → offer to move the STATE.md sections it names there too.
-6. **Show summary** — in the chat: milestone name + goal at the top, completed phases with highlights of their `docs/gates/` summaries (critical findings/fixes), then the **retrospective**: goal reached? — each `Done when:` item (else the `Goal:`) met or not, with evidence, open questions (`list --questions`) included; finding patterns — the largest keys of `list --group key` and what this milestone added; next goal — one sentence for the next milestone. The milestone changed the user interface → also **Show screen** with real screenshots of the changed views (building block "Real screen" or "Before/After"). Then the line of `deps-status.py`. Before proposing a deploy, add its rollback plan.
+6. **Show summary** — in the chat: milestone name + goal at the top, completed phases with highlights of their `docs/gates/` summaries (critical findings/fixes), then the **retrospective**: goal reached? — each `Done when:` item (else the `Goal:`) met or not, with evidence, open questions (`list --questions`) included; finding patterns — the largest keys of `list --group key` and what this milestone added; next goal — one sentence for the next milestone. UI changed → also **Show screen** with real screenshots of the changed views (building block "Real screen" or "Before/After"). Then the line of `deps-status.py`. Before proposing a deploy, add its rollback plan.
 7. Remove this milestone's `Milestone End pending:` line from STATE.md, then "Open questions" (above), then AskUserQuestion: Next milestone (Recommended), Pre-release review (if configured), Pause.
 
 ## Pause Session (`/dev pause`)
@@ -71,13 +71,13 @@ All phases `[x]` or `[—]` (`SKILL.md`, step 7). Several `Milestone End pending
 
 ## Phase Interruption
 
-On "drop it", "do something else", "stop", "cancel" or similar during an active `[~]` or `[!]` phase.
+On "stop", "cancel" or similar during an active `[~]` or `[!]` phase.
 
 1. **Stop current work,** including background implementers (TaskStop or the host's stop); record each as `interrupted` in the ledger (`execution.md`).
 2. **AskUserQuestion** (single-select):
-   - **Pause phase** (Recommended) — Pause Session (above), keep phase `[~]`/`[!]`, resume later with `/dev next`
-   - **Skip phase** — mark `[—]` with reason, move to next phase
-   - **Do something else** — Pause Session, then handle the user's new request outside `/dev`
+   - **Pause phase** (Recommended) — Pause Session (above), keep phase `[~]`/`[!]`, resume with `/dev next`
+   - **Skip phase** — `[—]` with reason, next phase
+   - **Do something else** — Pause Session, then the new request outside `/dev`
 3. Both keep the phase status and checked gate items.
 4. "Something else": do NOT resume on your own — only an explicit `/dev` or `/dev next` does.
 
@@ -145,7 +145,7 @@ After the commit: show the roadmap in the chat, the moved phase marked "moved".
 2. **Mandatory: Dead-code scan** (`analyzers/dead-code.md`, full mode, entire codebase). Fix findings, then re-run typecheck + lint (`gate.md`, "Project Commands per Stack").
 3. **Design polish**, by platform (`$TECH_STACKS`):
    - **Web:** run `vibepolish` in launch-audit mode (findings only, no fixes) over the whole app (motion and fonts on marketing pages: `tech-stack-triggers.md`, "Motion — which source wins", and `analyzers/design-detector.md` step 3); then the design pass (`design/INDEX.md`) over the whole app — uncertain findings (triage: `design/INDEX.md`) only after the user approves them.
-   - **Native (Apple/Android):** read the `## Checklist` section of the matching platform file (`design/platform-apple.md` or `design/platform-android.md`) and review the app against it.
+   - **Native (Apple/Android):** review the app against the `## Checklist` of `design/platform-apple.md` or `design/platform-android.md`.
    - Missing source (vibepolish not installed, a design source missing under `$DEV_DESIGN_DIR`) → report `skipped: <reason>`, never a silent pass.
 4. **Read Gate summaries** from `docs/gates/` and `docs/roadmap-archive/` (old projects: also STATE.md) and show findings and fixes across all phases, recurring patterns. None → note "No gate history available — this is the first release".
 5. Read `defaults.skills.pre-release`. Run each configured skill **sequentially** (each may change code):
