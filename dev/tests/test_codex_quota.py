@@ -21,12 +21,12 @@ def iso(t):
     return datetime.fromtimestamp(t, timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.000Z")
 
 
-def event(t, used, resets, reached=None, limit_id="codex", window=WEEK):
+def event(t, used, resets, reached=None, limit_id="codex", window=WEEK, plan="prolite"):
     return {"timestamp": iso(t), "type": "event_msg", "payload": {
         "type": "token_count", "info": None,
         "rate_limits": {"limit_id": limit_id, "primary": {"used_percent": used, "window_minutes": window,
                                                           "resets_at": resets},
-                        "secondary": None, "plan_type": "prolite", "rate_limit_reached_type": reached}}}
+                        "secondary": None, "plan_type": plan, "rate_limit_reached_type": reached}}}
 
 
 def two(t, short_used, short_resets, week_used, week_resets, reached=None):
@@ -190,6 +190,58 @@ class CodexQuotaTests(unittest.TestCase):
                   "DEV_CODEX_BURN_MAX", "DEV_CODEX_FINAL_HOURS", "rate_limits", "usage --days", "burn-plan",
                   "nudge", "review", "none", "DEV_CODEX_NUDGE_MIN_LEFT", "DEV_CODEX_REVIEW_HOURS",
                   "DEV_CODEX_REVIEW_MIN_LEFT", "DEV_CODEX_PROJECTS_ROOT", "~/Projekte", "builder: claude"):
+            self.assertIn(s, h)
+
+    # ---- Codex reviews first (owner 2026-12-13): only on a plan in primary_plans (default pro) ----------------------
+
+    def test_primary_needs_a_primary_plan(self):
+        self.session(event(NOW - 60, 12.0, NOW + 4 * 86400, plan="pro"))
+        self.assertEqual(self.status("--for", "primary")[0], 0)
+        self.tearDown(); self.setUp()
+        self.session(event(NOW - 60, 12.0, NOW + 4 * 86400, plan="prolite"))
+        self.assertEqual(self.status("--for", "primary")[0], 1)
+        self.assertEqual(self.status("--for", "review")[0], 0)
+
+    def test_primary_follows_the_review_ceiling(self):
+        self.session(event(NOW - 60, 78.0, NOW + 3 * 86400, plan="pro"))
+        self.assertEqual(self.status("--for", "primary")[0], 0)          # tight: reviews still run
+        self.tearDown(); self.setUp()
+        self.session(event(NOW - 60, 90.0, NOW + 3 * 86400, plan="pro"))
+        self.assertEqual(self.status("--for", "primary")[0], 1)          # exhausted
+
+    def test_primary_is_never_allowed_without_a_reading(self):
+        self.assertEqual(self.status("--for", "review")[0], 0)
+        self.assertEqual(self.status("--for", "primary")[0], 1)
+
+    def test_primary_plans_from_config_and_env(self):
+        self.session(event(NOW - 60, 12.0, NOW + 4 * 86400, plan="prolite"))
+        self.cfg.write_text(json.dumps({"primary_plans": ["prolite", "pro"]}))
+        self.assertEqual(self.status("--for", "primary")[0], 0)
+        self.assertEqual(self.status("--for", "primary", env={"DEV_CODEX_PRIMARY_PLANS": "pro"})[0], 1)
+        self.assertEqual(self.status("--for", "primary", env={"DEV_CODEX_PRIMARY_PLANS": " prolite , pro "})[0], 0)
+        self.assertTrue(self.status()[1]["primary"])
+
+    def test_empty_primary_plans_env_turns_primary_off(self):
+        # A set but empty variable is an empty list, not "unset" (review finding 2026-12-13).
+        self.session(event(NOW - 60, 12.0, NOW + 4 * 86400, plan="pro"))
+        for env in ("", " ", ","):
+            with self.subTest(env=repr(env)):
+                self.assertEqual(self.status("--for", "primary", env={"DEV_CODEX_PRIMARY_PLANS": env})[0], 1)
+
+    def test_tight_primary_line_says_reviews_not_second_opinion_only(self):
+        self.session(event(NOW - 60, 78.0, NOW + 72 * 3600, plan="pro"))
+        self.assertEqual(self.status("--for", "primary")[0], 0)
+        line = self.run_q("quota", "--no-log").stdout
+        self.assertIn("no Codex builds", line)
+        self.assertIn("Codex reviews first", line)
+        self.assertNotIn("second opinion only", line)
+
+    def test_json_and_line_name_primary(self):
+        self.session(event(NOW - 60, 12.0, NOW + 4 * 86400, plan="pro"))
+        self.assertTrue(self.status()[1]["primary"])
+        self.assertIn("Codex reviews first", self.run_q("quota", "--no-log").stdout)
+        h = subprocess.run([sys.executable, str(SCRIPT), "--help"], capture_output=True, text=True).stdout
+        for s in ("--for build|review|primary", "primary_plans", "DEV_CODEX_PRIMARY_PLANS"):
             self.assertIn(s, h)
 
     # ---- the sliding reserve (owner 2026-12-09): last 48 h up to 95%, last 12 h up to 100% ---------------------------

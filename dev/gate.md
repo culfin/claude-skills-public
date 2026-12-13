@@ -33,7 +33,7 @@ python3 "$DEV_DIR/scripts/gate-tier.py" --base <phase base> --type <@type> --tas
 
 `<phase base>` is the phase file's `Phase base:` line, unchanged by a CI repair (none recorded →
 the parent of its `roadmap: claim` commit; a `Phase head:` line: `state-old-format.md`). `*.md` files count only towards sensitive paths,
-not size. Copy line 1 (`small`/`large`) and its `- …` reason lines into the checklist header. Exit 2: git failed — fix the base ref, never guess a tier. `@gate: full` forces large (`--gate full`).
+not size. Copy line 1 and its `- …` reason lines into the checklist header. Exit 2: git failed — fix the base ref, never guess a tier. `@gate: full` forces large (`--gate full`).
 A sensitive path the script missed → rerun the tier with `--gate full`, name the path in the gate summary; never argue the tier.
 
 ## Phase Types
@@ -116,7 +116,7 @@ The rollback check and smoke test also apply whenever `gate-tier.py` names `DB c
 ## Step A — Review wave
 
 Dispatch every Step A item **in one message** as parallel foreground Agent subagents ("Analyzer
-dispatch"). Record the wave's `@state` — Step B diffs against it. Rows tagged `5c` (`--triggers --step gate`)
+dispatch"); Diff review: Codex first (`runtime.md`). Record the wave's `@state` — Step B diffs against it. Rows tagged `5c` (`--triggers --step gate`)
 belong to this wave, `5g` to E2E.
 
 | Item | Analyzer / source | When |
@@ -153,7 +153,7 @@ none), run in the background:
 `--prompt`: the Claude item's prompt; `--input`: its diff file plus
 untracked files the prompt names. Exit 0 → its findings count like any analyzer's, but a critical one
 only Codex raised is critical only if it breaks a criterion's or a hard project rule's wording, crashes
-or loses data, or is a weak test (Step B); else a note: no question, no round. Evidence: its `Result:` line, `codex`, `@…`. On a Codex host: `runtime.md`. Exit 3 → `skipped: codex failed — <fallback line>`, never a substitute. `codex-hang` → also a report `Warning:` (`runtime.md`). The Claude item runs regardless. Phase file `Builder: codex` → no `codex diff` item.
+or loses data, or is a weak test (Step B); else a note: no question, no round. Evidence: its `Result:` line, `codex`, `@…`. On a Codex host: `runtime.md`. Exit 3 → `skipped: codex failed — <fallback line>`, never a substitute. `codex-hang` → also a report `Warning:` (`runtime.md`). Codex first replaces both; else Claude runs regardless. Codex wrote it (`runtime.md`) → no Second opinion.
 
 **Spec checker** — gets the diff and the requirement (`@spec:`, untagged `D-NN` count as criteria; else the phase file's acceptance
 criteria, else the ROADMAP.md phase description; none → item closed as "no spec"). It numbers
@@ -174,7 +174,7 @@ existing test, security- or contract-critical ones first: name that test, break 
 restore. Still green → critical, the test cannot fail; no named red
 test → invalid, not passed.
 
-**Timeouts.** A subagent running over 15 minutes: cancel, restart once (scope split if useful).
+**Timeouts.** A subagent running over 15 minutes: cancel, restart once.
 Still no report → item open with "timeout", phase `[!]`, Step D may go on. Only an independent
 substitute counts (same analyzer in another subagent, or an equivalent tool), never the implementer.
 
@@ -216,7 +216,7 @@ substitute counts (same analyzer in another subagent, or an equivalent tool), ne
 ## Step C — Similar-bugs
 
 Only if Step B fixed a defect, or `@type: refactor` moved code: `analyzers/similar-bugs.md`, whole codebase, with the fixes (file, defect, fix) or moves as
-input. A confirmed twin goes back through Step B; complex ones: one register entry per pattern.
+input. Codex first: `runtime.md`. A confirmed twin goes back through Step B; complex ones: one register entry per pattern.
 
 ## Step D — Verify
 

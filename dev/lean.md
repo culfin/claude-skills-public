@@ -76,7 +76,7 @@ When Codex builds (table above), it, else Kimi (`runtime.md`), replaces the Clau
 4. **Exit 3** (`route: claude (<reasons>)`) → the usual 4c with the Claude implementer on the same worktree.
    The scripts have reset it to `--head` and undone any Codex commit. With `--keep-partial` Codex's
    partial changes stay uncommitted: then hand the implementer the `--out` file, which lists them.
-   No `Builder:` line. `partial: not touched` (changed `.git` or git config, `codex left processes
+   No `Builder:` line; Codex edits kept → `Route: codex`. `partial: not touched` (changed `.git` or git config, `codex left processes
    running`, or a failed analysis): nobody builds in that worktree until you have inspected it and those processes are
    gone (`ps`, `lsof +D <worktree>`).
 5. **Exit 2**, or a reason naming a dirty worktree, wrong `--head` or `--roadmap`: fix the call.

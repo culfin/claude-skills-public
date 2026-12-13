@@ -12,11 +12,12 @@ Task 2: reviewed (2 findings)          or: reviewed clean
 Task 2: fix round 1/5 (1 addressed, 1 open)
 Task 2: complete (merged 8e01b7d)
 Task 4: interrupted (worktree /abs/path, branch task-4)
+Task 2: built (route codex)          or kimi, claude; Codex edits kept: codex
 Task 5: built inline — <reason>   (main session; limits: `gate.md` Path; docs-only, generated: name the files)
 ```
 
 **Resume** reads the ledger, then `git worktree list` and the task branches: `complete` → skip.
-`dispatched`, `reviewed`, `fix round` or `interrupted` with its worktree or branch still there →
+`dispatched`, `built`, `reviewed`, `fix round` or `interrupted` with its worktree or branch still there →
 continue from that state — review its commits, or redispatch into that same worktree (fix rounds
 4–5 below) — never a second fresh dispatch. Worktree and branch gone → dispatch fresh.
 
@@ -49,7 +50,7 @@ continue from that state — review its commits, or redispatch into that same wo
 - **Irreversible steps** (`SKILL.md`, "Halt on Irreversible Actions") are never run by an implementer:
   it reports `BLOCKED` with the step, and the run halts for the user.
 
-**Task review as soon as a task finishes:**
+**Task review as soon as a task finishes** (commit before every `review-package`):
 `bash "$SDD/scripts/review-package" <plan> <BASE> <task branch or HEAD>`, then a reviewer with
 `$SDD/task-reviewer-prompt.md`, given the brief, the report, the package and the binding constraints
 copied verbatim from the spec. Report statuses (`DONE_WITH_CONCERNS`, `NEEDS_CONTEXT`, `BLOCKED`):

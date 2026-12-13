@@ -33,6 +33,22 @@ In the clean task worktree, in the background: `python3 "$DEV_DIR/scripts/build-
 
 The workers add "no extras beyond the request" and "state your assumptions", and send slow test runs through the load brake. A chain task counts against the task caps like any task. Exit 0 (`route: codex` or `kimi`): changes uncommitted; Codex runs the tests in its sandbox and lists `tests:` and `red-proof:` (re-run them once, after an install if the worktree has no `node_modules`: green with a red proof per new test needs no finisher, else finish only the gaps); `open:`, `Assumptions:`, `review-attention:` go to review and gate, never merged unreviewed. Exit 3 or any other exit: Claude does the task at its tier (at its limit: wait). A `codex-hang` (any Codex script) or `sandbox: OFF` line: verbatim as a `Warning:` line in your report. Details: `--help`. The model hook does not apply (no `Agent` call).
 
+## Codex reviews first
+
+When `codex-quota.py quota --for primary` exits 0 (default a `pro` plan; never on a Codex host), Codex reviews
+instead of Claude: `codex-review.sh`, the Claude item's prompt and input plus its scope's uncommitted
+and untracked changes.
+- **Similar-bugs scan** (role `similar`), whoever built.
+- **Diff review** (role `diff`) and a Fix review's Diff review rerun (role `fix`; other reruns stay with their
+  analyzer), if not sensitive (above, or a critical Security subject in `models.md`, even unreviewed) and Codex wrote
+  none of it: no `codex` in a record its diff covers — the small phase's `Route:`, `Builder:`, every task's ledger
+  `built` line (Diff review), every fix dispatch in it (both). Kept Codex edits (`--keep-partial`), `codex-task.sh` edits and no record count as `codex`.
+  Then no `codex diff` or `codex fix` item.
+- Findings count in full, evidence `codex primary`, its `Result:` line, `@…`. Any exit but 0, or no `Result:` line →
+  the Claude item, evidence `codex fallback: <line>`; never `skipped`.
+- Task review, Spec checker, Security, Tech-Stack, Performance, design reviews,
+  Milestone End, full scans stay with Claude.
+
 ## OpenBot
 
 OpenBot mode: the host offers `openbot.start_task` (deferred tools count). A task is a parallel

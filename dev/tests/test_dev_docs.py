@@ -878,7 +878,7 @@ class DevDocsTests(unittest.TestCase):
                        "a critical one only Codex raised is critical only if it breaks a criterion's or a hard project rule's wording, "
                        "crashes or loses data, or is a weak test (Step B); else a note: no question, no round.",
                        "`Result:` line, `codex`, `@…`",
-                       "The Claude item runs regardless."):
+                       "Codex first replaces both; else Claude runs regardless."):
             self.assertIn(needle, codex)
         self.assertIn("and Second opinion items without substitute", gate)
         self.assertIn("Similar-bugs scan, Fix review and their Second opinion items are always rerun", gate)
@@ -1019,7 +1019,7 @@ class DevDocsTests(unittest.TestCase):
             self.assertIn(s, sec)
         self.assertIn("(missing → `codex`, any other value → `claude`)", lean)
         gate = " ".join(text("gate.md").split())
-        self.assertIn("Phase file `Builder: codex` → no `codex diff` item.", gate)
+        self.assertIn("Codex wrote it (`runtime.md`) → no Second opinion.", gate)
         self.assertTrue(os.access(DEV / "scripts" / "codex-build.sh", os.X_OK))
 
     def test_gate_review_audit_v4_18_0(self):
@@ -1550,6 +1550,41 @@ class DevDocsTests(unittest.TestCase):
         # The one-line session start stays fast: no network call there.
         self.assertNotIn("deps-status", text("SKILL.md"))
 
+    def test_codex_reviews_first(self):
+        # v4.73.0 (owner 2026-12-13): on a `pro` Codex plan Codex reviews instead of Claude where it wrote none
+        # of the code; the Similar-bugs scan goes to Codex whoever built. A failed Codex run falls back to Claude.
+        r = " ".join(text("runtime.md").split())
+        sec = r.split("## Codex reviews first")[1].split("## ")[0]
+        for s in ("`codex-quota.py quota --for primary` exits 0", "**Similar-bugs scan** (role `similar`), whoever built",
+                  "Codex wrote none of it", "Kept Codex edits (`--keep-partial`), `codex-task.sh` edits and no record count as `codex`",
+                  "no `codex` in a record its diff covers", "every fix dispatch in it (both)", "plus its scope's uncommitted and untracked changes",
+                  "Then no `codex diff` or `codex fix` item", "evidence `codex primary`",
+                  # review findings 2026-12-13: the reviews-first rule must not loosen the gate.
+                  "a critical Security subject in `models.md`, even unreviewed",
+                  "a Fix review's Diff review rerun (role `fix`; other reruns stay with their analyzer)",
+                  "Any exit but 0, or no `Result:` line → the Claude item", "never `skipped`",
+                  "Task review, Spec checker, Security, Tech-Stack"):
+            self.assertIn(s, sec)
+        self.assertNotIn("Task review and its re-reviews", sec)
+        g = " ".join(text("gate.md").split())
+        self.assertIn("Codex first: `runtime.md`", g.split("## Step C")[1].split("## Step D")[0])
+        self.assertIn("Codex first replaces both; else Claude runs regardless.", g)
+        self.assertIn("Similar-bugs scan only after a fixed critical (Codex first: `runtime.md`)",
+                      " ".join(text("gate-slim.md").split()))
+        # A small phase records its builder, else its Claude-built diff would count as Codex's.
+        self.assertIn("Build route (no chain: `claude`) → `Route:` under `Phase base:`", " ".join(text("execution.md").split()))
+        w = text("execution-waves.md")
+        self.assertIn("Task 2: built (route codex)", w)
+        self.assertNotIn("Codex first", " ".join(w.split()))
+        self.assertIn("`dispatched`, `built`, `reviewed`", " ".join(w.split()))
+        self.assertIn("**Task review as soon as a task finishes** (commit before every `review-package`)", " ".join(w.split()))
+        self.assertIn("Codex edits kept: codex", w)
+        self.assertIn("No `Builder:` line; Codex edits kept → `Route: codex`", " ".join(text("lean.md").split()))
+        a = g.split("## Step A")[1].split("| Item |")[0]
+        self.assertIn("Diff review: Codex first (`runtime.md`)", a)
+        # lean.md keeps its own `Builder:` meaning (no line for a mixed build); the small phase records `Route:`.
+        self.assertNotIn("`Builder: <route>`", " ".join(text("execution.md").split()))
+
     def test_word_budget(self):
         # Keep /dev lean: hot path read on every phase (models.md included since v4), whole skill not above v2.
         def words(f):
@@ -1568,9 +1603,10 @@ class DevDocsTests(unittest.TestCase):
         # details load only when needed (hot path 7609 → <=7300, total 39404 → 39330); then back to the owner's
         # 39404 for the per-phase builder in lean.md (owner decision 2026-12-04); 40500 for the
         # findings-register rebuild, packages 1 and 2 (owner decision 2026-12-05).
-        msg = f"hot path {hot}/7300, total {total}/40500; largest: {sizes[:5]}"
+        # v4.73.0 (owner 2026-12-13): Codex reviews first lives in runtime.md (total 40500 → 40700); the hot path stays.
+        msg = f"hot path {hot}/7300, total {total}/40700; largest: {sizes[:5]}"
         self.assertLessEqual(hot, 7300, msg)
-        self.assertLessEqual(total, 40500, msg)
+        self.assertLessEqual(total, 40700, msg)
 
 
 if __name__ == "__main__":

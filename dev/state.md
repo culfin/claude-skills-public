@@ -30,7 +30,6 @@ Next: Step B fix dispatch
 - Phase 7 reuses `parseRange()`; no second date parser
 ```
 
-- **Branch:** line 1.
 - **Position:** one line — step, next action, date; written only at a halt, pause or hand-off (between
   them commits, ledger and Gate Checklist carry it). Progress is counted from ROADMAP.md, never stored.
 - **Phase base:** `git rev-parse HEAD` at the claim; the gate diffs against it. A `[!]` claimed after its merge: base and `Phase head:` per `state-old-format.md`, "Migration".
