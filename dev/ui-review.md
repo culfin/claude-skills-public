@@ -99,7 +99,7 @@ not found` and build them with the plain building block. The user picks in the V
 
 **Approval** — safe findings (triage: `design/INDEX.md`) are fixed without asking. Uncertain ones:
 `AskUserQuestion` "All (Recommended)", "Pick by ID", "None". Nothing to fix → stop, no `/dev check`.
-**A child task** ends step 4 (audit only too) with the `QUESTION` line (`runtime.md`; phase name: `UI review — <scope>`) carrying `Screen: <page path>` of the Real screen and this rework question (nothing left to ask: `DONE` with that line; after step 6 the `DONE` carries the Before/After page), never with a report alone: the page is how the owner sees it.
+**A child task** ends step 4 (audit only too) with the `QUESTION` line (`runtime.md`; phase name: `UI review — <scope>`; `owner: product`) carrying `Screen: <page path>` of the Real screen and this rework question (nothing left to ask: `DONE` with that line; after step 6 the `DONE` carries the Before/After page), never with a report alone: the page is how the owner sees it.
 **Triage** — app or dashboard view: the design subagent sets `Look:` (`heavy`, `light` or `none`) per
 `design/app-craft.md`, which says how each level bounds the approval of look findings (`none`: at most
 three refinements); landing or no existing look: `n/a`. Other findings are unaffected.

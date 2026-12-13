@@ -14,7 +14,8 @@ def run(tmp_path, state, *extra):
     log = tmp_path / "gh.log"
     log.write_text("")
     env = {**os.environ, "DEV_GH_BIN": str(HERE / "fake_gh.py"), "FAKE_GH_STATE": str(tmp_path / "state.json"),
-           "FAKE_GH_LOG": str(log), "DEV_CODEX_FAILLOG": str(tmp_path / "failures.jsonl")}
+           "FAKE_GH_LOG": str(log), "DEV_CODEX_FAILLOG": str(tmp_path / "failures.jsonl"),
+           "DEV_LEAD_HOME": str(tmp_path / "lead")}
     return subprocess.run([sys.executable, str(SCRIPT), "--repo", str(tmp_path), "--now", NOW, *extra],
                           capture_output=True, text=True, env=env, timeout=30)
 
@@ -47,7 +48,7 @@ def test_sections(tmp_path):
 
 def test_empty_sections_say_none(tmp_path):
     r = run(tmp_path, {"pr_list": [], "run_list": []})
-    assert r.returncode == 0 and r.stdout.count("- none") == 5
+    assert r.returncode == 0 and r.stdout.count("- none") == 6
 
 
 def test_gh_failure_is_one_line_exit_7(tmp_path):
@@ -104,3 +105,17 @@ def test_codex_failures_none(tmp_path):
     git_repo(tmp_path)
     r = run(tmp_path, {"pr_list": [], "run_list": []})
     assert section(r.stdout, "Codex failures (24 h)").strip() == "- none"
+
+
+def test_own_calls_of_the_period_from_the_lead_register(tmp_path):
+    (tmp_path / "lead").mkdir()
+    reg = {"tasks": [{"phase": "22", "title": "phase-22-cancel", "ownCalls": [
+        {"at": "2026-01-09T20:00:00Z", "text": "count query: page buttons"},
+        {"at": "2026-01-08T20:00:00Z", "text": "older"}, {"at": "broken", "text": "x"}]}, {"phase": "23"}]}
+    (tmp_path / "lead" / f"{tmp_path.name}.json").write_text(json.dumps(reg))
+    r = run(tmp_path, {"pr_list": [], "run_list": []})
+    assert r.returncode == 0, r.stderr
+    assert section(r.stdout, "Own calls (24 h)").strip() == "- phase-22-cancel: count query: page buttons"
+    (tmp_path / "lead" / f"{tmp_path.name}.json").write_text("{broken")
+    r = run(tmp_path, {"pr_list": [], "run_list": []})
+    assert r.returncode == 0 and "register unreadable" in section(r.stdout, "Own calls (24 h)")

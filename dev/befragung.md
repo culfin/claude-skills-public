@@ -2,6 +2,19 @@
 
 The interview replaces only the conversation of `superpowers:brainstorming`; sizing, design and builder check stay there.
 
+## Who decides
+
+**The user decides** only what no spec, `Decisions:` line, ADR, criterion or existing behaviour settles, and only:
+
+- **product** — what users notice: what they see, can do or pay
+- **rule** — a domain, legal or privacy rule; a change to a decision or criterion
+- **beyond dev** — `SKILL.md`, "Halt on Irreversible Actions"
+- **access** — accounts, costs, credentials
+
+**Everything else is your own call:** technique, tests, structure, order of work, documents,
+small wording. Take the option you would recommend, record `own call: <what> — <why>` on the
+`Decisions:` line, go on, name it in the finish.
+
 ## Procedure
 
 1. **Read what exists:** ADRs under `docs/adr/`, existing specs from the Roadmap, the milestone goal, a `Cause:` phase's entries
@@ -10,7 +23,8 @@ The interview replaces only the conversation of `superpowers:brainstorming`; siz
    interview resumes at its frontier.
 2. **Gather facts yourself.** Anything code, configuration or documentation can answer is looked up, never asked. A running search is an open prerequisite: only questions that depend on it wait.
 3. **Decision tree.** List the phase's decisions as a tree. The **frontier** is every open decision whose prerequisites are
-   settled. Each round asks the whole frontier, then recomputes it.
+   settled. Each round asks the whole frontier, then recomputes it. **Task:** one round, one report — a decision that
+   hangs on another's answer goes along with its condition ("if a rest stays: …").
    The tree visits each **checklist area** that applies — a decision from the user, a looked-up fact
    with its source, or "n/a: <why>":
    - roles and permissions; another account, organization or tenant; ids a caller supplies
@@ -40,7 +54,7 @@ The interview replaces only the conversation of `superpowers:brainstorming`; siz
    **Core-rule phase** (`SKILL.md` 4a): the first question shows the `Domain model:` — Current and
    Intended side by side — and asks whether Intended is what the user means: "matches" or "differs"
    with the difference in their words, neither marked "(Recommended)". It asks about the rule, never a solution. Record the answer as `Confirmed: <who>, <date>`.
-5. **The user ends the interview, never you.** When the frontier looks empty, ask via `AskUserQuestion`
+5. **Task:** the answers end the interview; what rests on an assumption is written down as one. **In the user's own chat the user ends the interview, never you.** When the frontier looks empty, ask via `AskUserQuestion`
    with the decisions as a short list in the question, one line per checklist area, each area that
    rests only on an assumption marked: "Done, write the spec" or "Keep asking" (an area may be named).
    Recommend "Keep asking" while any area rests only on an assumption, else "Done". "Keep asking" →
@@ -60,15 +74,14 @@ The interview replaces only the conversation of `superpowers:brainstorming`; siz
 
 ## Bundled round at run start
 
-1. Read only the remaining phases' lines in ROADMAP.md, their `Decisions:` lines included —
-   never their specs or plans. Collect the clearly needed decisions only
-   the user can make; look up facts (step 2).
-2. Ask them in one round as in procedure step 4, each labelled with its phase,
-   all calls before the first phase starts.
-3. Record each answer on the phase's `Decisions:` line (`state.md`); a phase another session claimed
+1. For each phase about to run (OpenBot lead: the next two free ones too) read its ROADMAP.md lines, `Decisions:`
+   and spec, if any. Walk the checklist areas; collect what "Who decides" leaves to the user, look up facts.
+2. Ask it in one round as in procedure step 4, each question labelled with its phase, dependent ones with their
+   condition. A phase without a question starts at once, the others with their answers.
+3. Record each answer on the phase's `Decisions:` line (`state.md`; lead: the brief); a phase another session claimed
    gets no question.
-4. Nothing foreseeable → no round. Later questions are asked when they
-   appear; an architectural phase still gets its interview, minus what is decided.
+4. **Then the run works alone.** A later question needs a reason from "Who decides"; finish everything that does not
+   hang on it first, then ask all open ones together.
 5. **A `Quality:` phase** (also via `/dev next <N>`) starts 4a with one such round of every open owner question
    (`commands.md`, "Open questions"); an answer no other phase covers → its own `Decisions:` line.
 

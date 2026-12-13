@@ -23,7 +23,7 @@ commit; inline only per `execution-waves.md` (`Task <n>: built inline — <reaso
 - **Tests while building:** every implementer dispatch says: run only the tests your change reaches (`gate.md`,
   "Local or CI") — never the full suite; the gate runs it.
 - **Before the first dispatch,** scan the plan for tasks that contradict each other or the spec. Write
-  `Ruling: <what> — <why>` (the spec binds) to the ledger; ask the user only if the answer changes what gets built and no reading of the spec decides.
+  `Ruling: <what> — <why>` (the spec binds) to the ledger; ask only what no reading of the spec decides and `befragung.md` leaves to the user.
 
 ## Small phase (no plan)
 

@@ -321,3 +321,206 @@ def test_a_task_without_a_valid_update_time_is_not_counted_on_the_machine(tmp_pa
 def test_the_own_register_is_counted_once(tmp_path):
     running(tmp_path, "Shop.app", 2)
     assert "2 of 6" in reg(tmp_path, "slots", "Shop.app").stdout
+
+
+GOOD = ("QUESTION q22-1: Termine — Absagefrist: Kunden sollen online absagen. Nichts legt fest, bis wann. Wie soll es sein?; "
+        "options bis 24 Stunden (recommended): schützt vor Leerlauf | jederzeit: bequem, Lücken bleiben leer; "
+        "owner: product, Kunden merken die Frist")
+
+
+def report(tmp_path, text, phase="22", repo="shop"):
+    e = {**os.environ, "DEV_LEAD_HOME": str(tmp_path), "DEV_MACHINE_HOME": str(tmp_path / "machine-home")}
+    return subprocess.run([sys.executable, str(SCRIPT), "report", repo, phase], input=text, capture_output=True,
+                          text=True, env=e, timeout=30)
+
+
+def started(tmp_path, phase="22"):
+    reg(tmp_path, "set", "shop", phase, "--task", "t-9", "--branch", f"phase-{phase}-x", "--worktree", "/w/x",
+        "--status", "running")
+
+
+def test_report_complete_question_goes_to_the_owner(tmp_path):
+    started(tmp_path)
+    r = report(tmp_path, GOOD + "\n")
+    assert r.returncode == 0, r.stderr
+    assert "ask the owner: q22-1" in r.stdout and "send back" not in r.stdout
+    t = data(tmp_path)["tasks"][0]
+    assert t["status"] == "question" and t["question"] == GOOD
+
+
+def test_report_question_without_owner_reason_is_sent_back_not_asked(tmp_path):
+    started(tmp_path)
+    r = report(tmp_path, GOOD.split("; owner:")[0])
+    assert "ask the owner" not in r.stdout
+    assert 'openbot.message_task' in r.stdout and "t-9" in r.stdout
+    assert "take your recommended option" in r.stdout and "own call" in r.stdout
+    t = data(tmp_path)["tasks"][0]
+    assert t["status"] == "running" and t["question"] is None
+
+
+def test_report_unknown_owner_reason_is_no_reason(tmp_path):
+    started(tmp_path)
+    r = report(tmp_path, GOOD.replace("owner: product,", "owner: technical,"))
+    assert "send back" in r.stdout and "product | rule | beyond dev | access" in r.stdout
+
+
+def test_report_names_every_missing_part(tmp_path):
+    started(tmp_path)
+    for text, part in (
+            (GOOD.replace("Termine — Absagefrist: ", ""), "phase name — area"),
+            (GOOD.replace("Kunden sollen online absagen. Nichts legt fest, bis wann. ", ""), "background"),
+            (GOOD.replace("jederzeit: bequem, Lücken bleiben leer", "jederzeit"), "effect"),
+            (GOOD.replace(" | jederzeit: bequem, Lücken bleiben leer", ""), "two options"),
+            (GOOD.replace(" (recommended)", ""), "recommended")):
+        started(tmp_path, "30")
+        r = report(tmp_path, text, "30")
+        assert "send back" in r.stdout and part in r.stdout, (text, r.stdout)
+        reg(tmp_path, "set", "shop", "30", "--status", "running", "--no-question")
+
+
+def test_report_second_incomplete_question_is_asked_as_it_is(tmp_path):
+    started(tmp_path)
+    bad = GOOD.replace(" (recommended)", "")
+    assert "send back" in report(tmp_path, bad).stdout
+    r = report(tmp_path, bad)
+    assert "ask the owner" in r.stdout and "incomplete" in r.stdout and "send back" not in r.stdout
+    assert data(tmp_path)["tasks"][0]["status"] == "question"
+    assert "send back" in report(tmp_path, bad.replace("q22-1", "q22-2")).stdout  # another question: once for itself
+    reg(tmp_path, "set", "shop", "22", "--status", "running", "--no-question")  # answered: the count starts again
+    assert "send back" in report(tmp_path, bad).stdout
+
+
+def test_report_several_questions_are_kept_together(tmp_path):
+    started(tmp_path)
+    two = GOOD + "\n" + GOOD.replace("q22-1", "q22-2")
+    r = report(tmp_path, two)
+    assert "q22-1" in r.stdout and "q22-2" in r.stdout
+    assert data(tmp_path)["tasks"][0]["question"] == two.replace("\n", " || ")
+
+
+def test_report_markdown_and_hyphen_are_read(tmp_path):
+    started(tmp_path)
+    assert "ask the owner: q22-1" in report(tmp_path, "`" + GOOD.replace(" — ", " - ") + "`").stdout
+    assert "ask the owner: q22-1" in report(tmp_path, "\n**" + GOOD + "**\n").stdout
+
+
+def test_report_wait(tmp_path):
+    started(tmp_path)
+    r = report(tmp_path, "WAIT heavy run")
+    assert "no message" in r.stdout and data(tmp_path)["tasks"][0]["status"] == "wait"
+
+
+def test_report_done_with_pr_names_the_merge(tmp_path):
+    started(tmp_path)
+    r = report(tmp_path, "DONE from phase-22: built; PR https://github.com/o/shop/pull/91; CI abc pending; open none; "
+                         "own calls count query: the criterion needs page buttons\nWarning: disk almost full")
+    assert "merge-when-green.py" in r.stdout and "--pr 91" in r.stdout and "--follow-deploy" in r.stdout
+    assert "Warning: disk almost full" in r.stdout
+    assert "own calls: count query: the criterion needs page buttons" in r.stdout
+    t = data(tmp_path)["tasks"][0]
+    assert t["status"] == "merging" and t["pr"].endswith("/pull/91")
+    assert [c["text"] for c in t["ownCalls"]] == ["count query: the criterion needs page buttons"]
+
+
+def test_report_done_context_full_continues_in_a_new_task(tmp_path):
+    started(tmp_path)
+    r = report(tmp_path, "DONE from phase-22: context full; PR none; CI none pending; open task 4; own calls none")
+    assert "new task" in r.stdout and "/dev next 22 on phase-22-x" in r.stdout and "/w/x" in r.stdout
+    assert "merge-when-green" not in r.stdout and "ownCalls" not in data(tmp_path)["tasks"][0]
+
+
+def test_report_done_without_pr(tmp_path):
+    started(tmp_path)
+    r = report(tmp_path, "DONE from phase-22: nothing to change; PR none; CI none pending; open none")
+    assert "no PR" in r.stdout and data(tmp_path)["tasks"][0]["status"] == "done"
+
+
+def test_report_anything_else_is_sent_back(tmp_path):
+    started(tmp_path)
+    r = report(tmp_path, "I am nearly finished with the tests.")
+    assert "finish with `DONE` or `QUESTION`" in r.stdout and data(tmp_path)["tasks"][0]["status"] == "running"
+    assert report(tmp_path, "  \n").returncode == 2
+
+
+def test_report_warning_or_link_above_the_result_does_not_hide_it(tmp_path):
+    started(tmp_path)
+    r = report(tmp_path, "Warning: disk almost full\nURL: http://host:3001/x\n"
+                         "DONE from phase-22: built; PR https://github.com/o/shop/pull/91; CI abc pending; open none; own calls none")
+    assert "--pr 91" in r.stdout and "tell the owner, verbatim: Warning: disk almost full" in r.stdout
+    assert "link http://host:3001/x: name it at each mention" in r.stdout
+    t = data(tmp_path)["tasks"][0]
+    assert t["status"] == "merging" and t["note"] == "URL: http://host:3001/x"
+
+
+def test_report_warning_is_never_lost(tmp_path):
+    started(tmp_path)
+    done = "DONE from phase-22: ok; PR none; CI none pending; open none; Own calls sqlite: simpler"
+    for line in ("**Warning:** disk full", "**Warning**: disk full", "- Warning: disk full", "warning: disk full"):
+        assert f"tell the owner, verbatim: {line}" in report(tmp_path, done + "\n" + line).stdout, line
+    assert "tell the owner, verbatim: Warning: disk full" in report(tmp_path, done + "; Warning: disk full").stdout
+    assert "tell the owner, verbatim: Warning: disk full" in report(tmp_path, GOOD + "; Warning: disk full").stdout
+    assert data(tmp_path)["tasks"][0]["question"] == GOOD
+    report(tmp_path, done)  # the same report again: its own call counts once, its question is over
+    t = data(tmp_path)["tasks"][0]
+    assert [c["text"] for c in t["ownCalls"]] == ["sqlite: simpler"] and t["question"] is None
+    inside = GOOD.replace("Kunden sollen online absagen.", "Die Seite zeigt Warning: zu spät.")
+    assert "verbatim" not in report(tmp_path, inside).stdout and data(tmp_path)["tasks"][0]["question"] == inside
+
+
+def test_report_complete_questions_in_other_spellings(tmp_path):
+    started(tmp_path)
+    for q in (GOOD.replace("; owner: product", "; Owner: Product"), GOOD.replace("Termine —", "Phase 4: Termine —"),
+              GOOD.replace("?", "")):
+        r = report(tmp_path, q)
+        assert "send back, the" not in r.stdout and "still incomplete" not in r.stdout, (q, r.stdout)
+        assert "set <repo> 22 --status running --no-question" in r.stdout  # the lead's way to judge it away
+
+
+def test_report_unknown_phase_is_an_error(tmp_path):
+    r = report(tmp_path, GOOD, "99")
+    assert r.returncode == 2 and "99" in r.stderr
+
+
+def merged(tmp_path, code, *extra):
+    return reg(tmp_path, "merge-end", "shop", "22", "--exit", str(code), *extra)
+
+
+def test_merge_end_names_the_next_steps_and_sets_the_status(tmp_path):
+    started(tmp_path)
+    reg(tmp_path, "set", "shop", "22", "--pr", "https://github.com/o/shop/pull/91")
+    for code, extra, status, parts in (
+            (3, (), "repair", ("openbot.message_task to t-9", "conflict with main", "ci.md, step 1")),
+            (4, (), "repair", ("openbot.message_task to t-9", "repair per ci.md")),
+            (6, (), "repair", ("openbot.message_task to t-9", "its lines")),
+            (8, (), "deploy-red", ("openbot.close_task t-9", "/dev debug <run url>")),
+            (9, (), "merging", ("ci-watch.sh", "DEV_CI_BRANCH=main", "as exit 8")),
+            (1, (), "merging", ("to the owner",)), (10, (), "merging", ("to the owner",)),
+            (143, (), "merging", ("check the PR", "start the same helper again")),
+            (0, ("--on-main", "no"), "merging", ("to the owner",)),
+            (0, ("--on-main", "yes"), "closed", ("openbot.close_task t-9", "port free <port> --holder phase-22-x --stop",
+                                                 "worktrees", "queued", "Milestone End pending"))):
+        reg(tmp_path, "set", "shop", "22", "--status", "merging")
+        r = merged(tmp_path, code, *extra)
+        assert r.returncode == 0, r.stderr
+        assert data(tmp_path)["tasks"][0]["status"] == status, code
+        for part in parts:
+            assert part in r.stdout, (code, part, r.stdout)
+
+
+def test_merge_end_exit_5_twice_goes_to_the_owner(tmp_path):
+    started(tmp_path)
+    assert "again" in merged(tmp_path, 5).stdout
+    assert "tell the owner what blocks" in merged(tmp_path, 5).stdout
+    merged(tmp_path, 4)  # something else in between: the count starts again
+    assert "tell the owner" not in merged(tmp_path, 5).stdout
+
+
+def test_merge_end_without_a_verdict_does_not_close(tmp_path):
+    started(tmp_path)
+    r = merged(tmp_path, 0)
+    assert r.returncode == 2 and "--on-main" in r.stderr and data(tmp_path)["tasks"][0]["status"] == "running"
+
+
+def test_merge_end_names_another_main_branch(tmp_path):
+    started(tmp_path)
+    assert "conflict with trunk" in merged(tmp_path, 3, "--main", "trunk").stdout
