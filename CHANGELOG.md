@@ -2,6 +2,15 @@
 
 Why things changed, not just what. Rules in the skills stay free of history; it lives here.
 
+## v4.90.0 — 2026-12-14
+
+**deps** — The promote's rollback plan and live check repeated what dev v4.89.0 now defines once in `ci.md`, "Live deploy". Two copies of one rule drift apart.
+
+**Now**
+- `promote.md` step 4 c and e point to `dev/ci.md`, "Live deploy" (step 1 for the rollback plan, steps 3 and 4 for the check and the rollback on red). They keep only what is the promote's own: today's live version is `origin/$PROD_BRANCH`, the way back is a PR reverting the promote merge commit, the live version must be the merge commit, `/sentry check` where the project has it, and the two reports.
+
+**Tests** — a document test, red first. Same tasks with the old and the new text (sonnet, judge opus, 3 runs each): promote without owner decision 3/3 and 3/3, promote with a live-database migration 3/3 and 3/3. Behaviour unchanged, one copy less.
+
 ## v4.89.0 — 2026-12-14
 
 **dev** — The owner was asked again about things already decided. Over the last seven days the leads and their tasks asked 342 times (306 cards, 36 task `QUESTION`s). True repeats of an answered question were rare, about ten certain cases, but three patterns cost many questions: an approval card per commit or version, although the owner had already said yes to the work (one release was asked twice for two shas of the same change); a card per merge, CI run or fix round ("May I start round N?" about ten times in one phase, always answered "as before"); and a task that asked the same question again while the lead had it, or several leads that each asked after one global answer. The register stored no decision, so nothing could tell a lead "this is decided". The owner decided: what was discussed is finished automatically, and merge, CI and deploys ask nothing; a live deploy asks only for live-database changes, payments, secrets, messages to real recipients and store releases.

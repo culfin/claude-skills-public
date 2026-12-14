@@ -82,6 +82,20 @@ class CurrentRulesDocTests(unittest.TestCase):
         for needle in ("**c) Rollback first.**", "**e) Check live**", "approval card", "a live-database change"):
             self.assertIn(needle, promote)
 
+    def test_promote_live_steps_follow_the_dev_live_deploy(self):
+        # The rollback plan and the live check are defined once, in dev's ci.md "Live deploy"; promote names only
+        # what is its own (prod's live version, the revert PR, its reports).
+        promote = " ".join(self.docs["references/promote.md"].split())
+        self.assertIn('`$DEPS_DIR/../dev/ci.md`, "Live deploy"', promote)
+        for needle in ("git rev-parse origin/$PROD_BRANCH", "git revert -m 1 <merge sha>",
+                       "promote rolled back: <why>", "promote <sha> live, checked"):
+            self.assertIn(needle, promote)
+        self.assertNotIn("work (clicked through, not just a 200), tracking arrives", promote)
+        ci = " ".join((DEPS.parent / "dev" / "ci.md").read_text().split())
+        for needle in ("## Live deploy", "**Rollback** first, in your answer: trigger, steps to today's live version, time to restore.",
+                       "**Check** live: core functions clicked through, tracking arrives, no new log errors."):
+            self.assertIn(needle, ci)
+
     def test_nothing_settled_by_the_repo_is_asked(self):
         for name, body in self.docs.items():
             self.assertNotIn("Ask once per run", body, name)
