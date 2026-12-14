@@ -28,14 +28,16 @@ hero, moments, photographs or effects (I1).
 
 **Full design check** (each finished view or tab; gate item "Design check"): the design pass plus one
 subagent each, same message, ≤ 20 lines: `ux-ui-design` Review mode, break-ui, fix-layout-shift (web);
-choreograph, gestures, pick-ui-library where they apply. **Triage:** uncertain = taste, against
+choreograph, gestures, pick-ui-library where they apply. The main session runs
+`scripts/design-detect.sh` on the running page (web). **Triage:** uncertain = taste, against
 `Decisions:`, an ADR or the design system, changes domain content, terms or logic (a state's hint or
 button is UI), or large; those go to the owner now in one question, recommendation first (a task:
 `QUESTION`). The run fixes every other finding itself, with evidence (screenshot, test, measured value).
 
 | Trigger | Load | How |
 |---|---|---|
-| 4a/4c/ui: design pass | `$DEV_DESIGN_DIR/impeccable/.claude/skills/impeccable/reference/audit.md` | subagent |
+| 4a/4c/ui: design pass, web view | `$DEV_DESIGN_DIR/impeccable/.claude/skills/impeccable/reference/audit.md` | subagent |
+| 4a/4c/ui: design pass, native view (instead of `audit.md`) | `$DEV_DESIGN_DIR/impeccable/.claude/skills/impeccable/reference/audit.native.md` | subagent |
 | 4a/4c/ui: design pass | `$DEV_DESIGN_DIR/impeccable/.claude/skills/impeccable/reference/polish.md` | subagent |
 | 4a/4c/ui: design pass | `$DEV_DESIGN_DIR/emil/skills/emil-design-eng/SKILL.md` | subagent |
 | 4a/4c/ui: design pass; 4a landing (note) | `$DEV_DESIGN_DIR/taste/skills/taste-skill/SKILL.md` | subagent |

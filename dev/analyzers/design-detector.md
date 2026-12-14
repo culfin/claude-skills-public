@@ -1,33 +1,34 @@
 # Design detector (web UI phases)
 
-**Question:** Does this change ship web UI with known anti-patterns — generic AI-generated tells
-(side-tab borders, purple gradients, bounce easing, overused fonts) or plain design quality problems
-(line length, cramped padding, tiny text, low contrast)?
+**Question:** Does this change ship web UI with known anti-patterns — AI-generated tells
+(side-tab borders, purple gradients, bounce easing) or design quality problems
+(cramped padding, tiny text, low contrast)?
 
 Scope: the changed web UI files (`*.tsx`, `*.jsx`, `*.svelte`, `*.vue`, `*.astro`, `*.html`,
-`*.css`, plus `*.scss`/`*.less` if present) and the stylesheets they import.
+`*.css`, `*.scss`, `*.less`) and the stylesheets they import.
 
-The rules are impeccable's deterministic detector ([pbakaus/impeccable](https://github.com/pbakaus/impeccable),
-Apache-2.0), built locally from the checkout under `$DEV_DESIGN_DIR` — no network, no API key.
+The rules are impeccable's detector ([pbakaus/impeccable](https://github.com/pbakaus/impeccable),
+Apache-2.0), built locally from the checkout under `$DEV_DESIGN_DIR`.
 
 ## Sweep
 
-The sweep is one script run over the scope, not a grep:
+One script run, not a grep:
 
 ```bash
-bash <dev-skill>/scripts/design-detect.sh <changed web UI files>
+bash <dev-skill>/scripts/design-detect.sh <changed web UI files> <running page>
 ```
 
-- **Exit 0:** the scan completed. Every listed finding, advisory ones included, is a candidate
-  (rule id, file, line or selector, snippet).
-- **Exit 3:** the first line starts with `skipped:` (engine not built, no files, scan failed).
-  Stop here and return `Result: skipped: <reason>` (never "no findings", `CONTRACT.md`).
-- A first line `note: engine built from <old>, checkout at <new>`: the engine is behind the
-  checkout. Use the findings and quote the note in `Checked:`.
+`<running page>`: the address of each view in scope, whenever the app runs (the script takes only local
+addresses, and scans at desktop and phone width). Files get only the pattern rules; small text,
+contrast and layout rules need the page. No page, or `note: … led to` a login → add to `Checked:`
+"source only, rendered page not checked".
 
-Do not run the detector against URLs, do not pass `--no-config` (the project's
-`.impeccable/config*.json` ignores and in-file `impeccable-disable` comments are deliberate), and
-do not run any other impeccable command.
+- **Exit 0:** the scan completed. Every listed finding, advisory ones included, is a candidate.
+- **Exit 3:** the first line starts with `skipped:`. Stop and return `Result: skipped: <reason>`
+  (never "no findings", `CONTRACT.md`).
+- Quote `note:` lines in `Checked:`.
+
+Never pass `--no-config` (the project's ignores are deliberate) or run any other impeccable command.
 
 ## Judge each candidate
 
@@ -36,14 +37,13 @@ Open the file at the reported place and decide:
 1. **Real and in scope?** It points at code this phase changed or now renders; one in an untouched
    file the scan pulled in through an import goes under "Outside scope".
 2. **Intentional?** The project's `DESIGN.md`, brand or design tokens may require exactly this
-   (a brand font, a gradient in the logo). Then dismiss it with that reason and suggest an
-   inline `impeccable-disable-line <rule>: <reason>` instead of a silent pass.
+   (a brand font). Then dismiss it with that reason and suggest an inline
+   `impeccable-disable-line <rule>: <reason>`.
 3. **Fonts by page kind.** `overused-font` (Inter, Roboto, …) is a note only on a `landing` page
-   kind (`CONTRACT.md`, input 4). In app UI the system font, Inter, Roboto and the like are right:
+   kind (`CONTRACT.md`, input 4). In app UI these are right:
    dismiss it as "app UI" — no note, no other font suggested, no disable comment.
-4. **Visible?** Static scans see source, not the rendered page. A rule that depends on layout
-   (contrast against an image, overflow) is a candidate to verify, not a confirmed finding — say
-   what would confirm it (viewport, state).
+4. **Visible?** From source alone, a rule that depends on layout (contrast against an image, overflow)
+   is a candidate: say what would confirm it. `hover-layout-shift` on a skip link is intended: dismiss.
 
 ## Critical when
 

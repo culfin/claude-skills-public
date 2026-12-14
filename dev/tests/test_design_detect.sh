@@ -102,4 +102,41 @@ out=$(env -u DEV_DESIGN_DIR HOME="$h" bash dev/scripts/design-detect.sh "$w/a.ts
 out=$(HOME="$h" DEV_DESIGN_DIR= PATH="$tmp/fakebin:/usr/bin:/bin" bash dev/scripts/design-build-detector.sh); rc=$?
 [ "$rc" = 0 ] && ! echo "$out" | grep -q cargo-called && check ok 13c || check no "13c rc=$rc out=$out"
 
+# 14. Running pages: local addresses only, desktop and phone width; a page that does not answer is a skip
+mkdir -p "$tmp/site"; echo '<p>hi</p>' > "$tmp/site/index.html"
+python3 - "$tmp/site" "$tmp/port" <<'PY' &
+import functools, http.server, sys
+class H(http.server.SimpleHTTPRequestHandler):
+    def log_message(self, *a): pass
+    def do_GET(self):
+        to = {"/in": "/index.html", "/out": "https://example.com/login"}.get(self.path)
+        if not to: return super().do_GET()
+        self.send_response(302); self.send_header("Location", to); self.end_headers()
+s = http.server.HTTPServer(("127.0.0.1", 0), functools.partial(H, directory=sys.argv[1]))
+open(sys.argv[2], "w").write(str(s.server_port)); s.serve_forever()
+PY
+web=$!; trap 'kill "$web"; wait "$web" 2>/dev/null; rm -rf "$tmp"' EXIT
+for _ in $(seq 50); do [ -s "$tmp/port" ] && break; sleep 0.1; done
+u="http://127.0.0.1:$(cat "$tmp/port")"
+run() { out=$(DEV_DESIGN_DIR="$d" bash dev/scripts/design-detect.sh "$@"); rc=$?; }
+run "$u/"
+[ "$rc" = 0 ] && echo "$out" | grep -q "^args:detect --viewport 1280x800 $u/ tele:1 dnt:1 off:1" \
+  && echo "$out" | grep -q "^args:detect --viewport 390x844 $u/ " && check ok 14 || check no "14 rc=$rc out=$out"
+run --viewport 800x600 "$u/"
+[ "$rc" = 0 ] && [ "$(echo "$out" | grep -c '^args:')" = 1 ] && echo "$out" | grep -q 'viewport 800x600' && check ok 14b || check no "14b rc=$rc out=$out"
+run "$w/a.tsx" "$u/"
+[ "$rc" = 0 ] && [ "$(echo "$out" | grep -c '^args:')" = 3 ] && echo "$out" | grep -q '^args:detect .*a.tsx tele' && check ok 14c || check no "14c files and page: rc=$rc out=$out"
+run "$u/in"
+[ "$rc" = 0 ] && echo "$out" | grep -q "^note: $u/in led to $u/index.html" && check ok 14d || check no "14d rc=$rc out=$out"
+# never a foreign address: directly, by redirect, or disguised
+for bad in https://example.com/ http://localhost.evil.invalid/ "http://localhost@example.com/" ftp://localhost/x file:///etc/hosts "$u/out"; do
+  run "$bad"
+  [ "$rc" = 3 ] && echo "$out" | head -1 | grep -q '^skipped:' && ! echo "$out" | grep -q '^args:' && check ok "14e $bad" || check no "14e $bad rc=$rc out=$out"
+done
+run "$u/missing"
+[ "$rc" = 3 ] && echo "$out" | head -1 | grep -q '^skipped:.*404' && check ok 14f || check no "14f rc=$rc out=$out"
+# the files are still scanned when the page is not; the missing page is named, not silent
+run "$w/a.tsx" "$u/missing"
+[ "$rc" = 0 ] && echo "$out" | head -1 | grep -q '^note: page not scanned:' && echo "$out" | grep -q '^args:detect .*a.tsx' && check ok 14g || check no "14g rc=$rc out=$out"
+
 [ "$fail" = 0 ] && echo PASS || exit 1
