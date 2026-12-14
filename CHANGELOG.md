@@ -2,6 +2,31 @@
 
 Why things changed, not just what. Rules in the skills stay free of history; it lives here.
 
+## v4.78.0 — 2026-12-14
+
+**dev** — Fix agents were 23 % of four days' Claude use. The largest part was the third attempt on fable: 44 dispatches cost more than the 217 first and second attempts together, and almost all were chosen by the attempt number, not because the finding was sensitive. Owner decision 2026-12-14: second attempt by Codex while it has room, third by opus; sensitive findings stay as before.
+
+**Now**
+- **Attempt 2** at a non-sensitive finding goes to the build chain first: `build-chain.py run … --attempt 2` runs Codex at high effort (the same effort would repeat the failed fix), then hands back to Claude (opus). Kimi is skipped unless Claude is at its limit.
+- **Attempt 3** is opus. Fable only for a sensitive finding (`(attempt 3, sensitive: payments: F3)`) and for the root-cause pass after 3 attempts, unchanged.
+- **The hook enforces both** (`agent-model-check.py`): a Claude Fix agent at attempt 2 needs its reason to skip the chain, and an attempt number alone no longer allows fable.
+- **Review stays independent:** what Codex fixed, Claude reviews (unchanged).
+- The quota limits moved from `runtime.md` to `codex-quota.py --help`, which already had them.
+
+Word budget: unchanged (hot path 7300, total 40700).
+
+**Tests** — script, hook and document tests adapted and extended. Same tasks with the old and the new skill, 5 runs each (sonnet):
+
+| Task | v4.77.0 | v4.78.0 |
+|---|---|---|
+| New defect in a fixed finding's area: second attempt by the chain | 0/5 | 4/5 |
+| Second attempt goes to the chain with `--attempt 2` | 0/5 | 4/5 |
+| Chain hands back: opus, with the reason named | 2/5 | 3/5 |
+| Third attempt, not sensitive: opus, not fable | 0/5 | 5/5 |
+| Third attempt, sensitive: still fable, never Codex | 5/5 | 5/5 |
+
+All ten answers of the first two tasks gave the right command. The first wording, with the flag in a sentence after the command, lost it in half of them; it now stands in the command itself.
+
 ## v4.77.0 — 2026-12-13
 
 **dev** — Runs kept stopping for the owner. Of 617 questions in ten days of real runs, 465 (75 %) did not need them: technique, documents, merges, wording, "go on?". 71 % of the answers took the recommended option, and most waiting fell into the night. The cause was in the text: the bundled round at the start was skipped by `/dev next <N>` and by child tasks, and an OpenBot lead had none. Owner decision 2026-12-13: ask everything before the start, then work alone.

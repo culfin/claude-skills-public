@@ -18,7 +18,7 @@ Only with ROADMAP.md frontmatter `defaults.gate: slim`. Replaces `gate.md`'s che
    and effect probe, evidence `substitute: <reason>`. Fill `Criteria:` from Step D's tests; an uncovered criterion is a gap. Similar-bugs scan only after a fixed critical (Codex first: `runtime.md`).
    **Every gate dispatch runs in the foreground** (`run_in_background: false`; parallel ones in one
    message): the gate waits for each; a headless run ends with the turn, unresumed.
-4. **Fix rounds until nothing is open** (`gate.md` Step B, new approach included). A round is one fix dispatch — an Agent, never the main session's own
+4. **Fix rounds until nothing is open** (`gate.md` Step B, new approach included). A round is one fix dispatch — build chain/Agent, never the main session's own
    edits — whose prompt lists **every open in-spec critical** (finder — file:line — what) and the other
    in-spec gaps, plus `Fix review` (`/code-review high <reviewed sha>...HEAD`, and the items that found
    something), or a code change forced by red Step D (CI repair after the gate: `ci.md`). Every round

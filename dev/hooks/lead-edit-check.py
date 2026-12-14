@@ -80,7 +80,7 @@ CD = re.compile(r"(?:^|[;&|(\n]|&&)[ \t]*cd[ \t]+" + PATH_TOKEN)
 EDIT_REASON = ("DEV-LEAD-EDIT: `{file}` is product code of the active /dev phase (`{phase}` on `{branch}`). "
                "The main session does not write it itself, not even a one-line fix (`gate.md` Step B, "
                "`execution.md`). Dispatch it: a fix or build brief, then `python3 \"$DEV_DIR/scripts/build-chain.py\" "
-               "run --brief <file> --head <sha> --out <file>` (not sensitive, attempt 1), or the Fix agent / "
+               "run --brief <file> --head <sha> --out <file> --attempt <1|2>` (not sensitive, attempts 1 and 2), or the Fix agent / "
                "implementer via the Agent tool at its tier (`models.md`). Allowed inline only: docs-only, "
                "generated, revert, no-agent: no subagent tool; then write `Task <n>: built inline — <reason>` in "
                "the ledger first (the phase file or `<workspace>/progress.md`; docs-only and generated: name the "
