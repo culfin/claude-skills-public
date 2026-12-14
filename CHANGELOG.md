@@ -2,6 +2,28 @@
 
 Why things changed, not just what. Rules in the skills stay free of history; it lives here.
 
+## v4.79.0 — 2026-12-14
+
+**dev** — A check of which parts of impeccable `/dev` uses, and why the rest stays unused. Most of it is rightly left out (its own program control, a second style direction for app UI, duplicates of our sheets). Two parts were missing by mistake:
+
+**Now**
+- **The design detector also scans the running page.** On source files only its pattern rules run; small text, contrast and layout rules need the rendered page, and the detector said so in every run. `design-detect.sh` now takes addresses next to files, scans each page at 1280x800 and 390x844 in the installed headless browser (about 4 s each, no tokens) and follows redirects by hand: only addresses of this machine, never a foreign host. A page behind a login is named as not checked instead of passing. Used in `/dev ui`, before a release and in the full design check; it stays out of the quality gate (v4.18.0).
+- **Native apps get the native checklist.** impeccable's `audit.md` is web only and sends native apps to `audit.native.md` (screen readers, text scaling, system gestures, insets, tablets); only the web file was listed, and unlisted files are not read.
+- `hover-layout-shift` on a skip link is dismissed: it is meant to appear on focus.
+
+Word budget: unchanged (hot path 7300, total 40700).
+
+**Tests** — `test_design_detect.sh` case 14 (local pages, widths, redirects, foreign and disguised addresses, missing pages), two index tests. On four running local previews the page scan found labels of 10 px that no source scan had reported for that page. Same tasks with the old and the new skill (sonnet):
+
+| Task | v4.78.0 | v4.79.0 |
+|---|---|---|
+| Native app: the native checklist is read | 0/3 | 5/5 |
+| Native app: detector skipped, not "no findings" | 3/3 | 5/5 |
+| Web: the running page is scanned | 0/3 | 5/5 |
+| Web: findings judged right (small text, app font, skip link) | 0/3 | 5/5 |
+| Page behind a login: named as not checked | 1/3 | 5/5 |
+| Page behind a login: production never scanned | 3/3 | 5/5 |
+
 ## v4.78.0 — 2026-12-14
 
 **dev** — Fix agents were 23 % of four days' Claude use. The largest part was the third attempt on fable: 44 dispatches cost more than the 217 first and second attempts together, and almost all were chosen by the attempt number, not because the finding was sensitive. Owner decision 2026-12-14: second attempt by Codex while it has room, third by opus; sensitive findings stay as before.

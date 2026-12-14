@@ -179,6 +179,7 @@ def test_design_pass_on_every_ui_step():
     flat = " ".join(index.split())
     loads = {load for trig, load, how in rows() if "design pass" in trig}
     assert loads == {"$DEV_DESIGN_DIR/impeccable/.claude/skills/impeccable/reference/audit.md",
+                     "$DEV_DESIGN_DIR/impeccable/.claude/skills/impeccable/reference/audit.native.md",
                      "$DEV_DESIGN_DIR/impeccable/.claude/skills/impeccable/reference/polish.md",
                      "$DEV_DESIGN_DIR/emil/skills/emil-design-eng/SKILL.md",
                      "$DEV_DESIGN_DIR/taste/skills/taste-skill/SKILL.md",
@@ -261,3 +262,24 @@ def test_generic_design_skills_yield_in_dev():
     assert "generic design skills yield (`tech-stack-triggers.md`)" in execution
     review = " ".join((DEV / "ui-review.md").read_text().split())
     assert "generic design skills yield (`tech-stack-triggers.md`)" in review
+
+
+def test_audit_checklist_follows_the_platform():
+    # RED: `audit.md` is web only and sends native apps to `audit.native.md`, but only `audit.md` was listed and
+    # unlisted files are not read: SwiftUI and Compose views were checked against the web list or against none.
+    trigger = {load.rsplit("/", 1)[1]: trig for trig, load, how in rows() if "/impeccable/" in load}
+    assert "web" in trigger["audit.md"] and "native" in trigger["audit.native.md"]
+    assert "native" not in trigger["polish.md"]
+
+
+def test_detector_scans_the_running_page():
+    # RED: source scans run only the pattern rules; small text, contrast and layout rules need the rendered page.
+    detector = " ".join((DEV / "analyzers/design-detector.md").read_text().split())
+    for needle in ("<changed web UI files> <running page>", "only local addresses", "source only",
+                   "skip link"):
+        assert needle in detector, needle
+    assert "Do not run the detector against URLs" not in detector
+    index = " ".join((DESIGN / "INDEX.md").read_text().split())
+    assert "The main session runs `scripts/design-detect.sh` on the running page (web)" in index
+    o6 = " ".join((DEV / "sources.md").read_text().split())
+    assert "on files and local pages" in o6

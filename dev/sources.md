@@ -55,7 +55,7 @@ An update that strengthens the overridden behaviour is fine; one that makes the 
   `landing` the "4a landing" files, else its checklist and "never" sections as fit app UI (I1); the
   project's design system wins, conflicts become questions; `full-output-enforcement` is not used; taste's scripts (dealers, `gate.mjs`, linters), its Stop hook and install
   steps never run (I4) — what taste deals by script is proposed from its `library/` and marked as such.
-- **O6** impeccable: only the locally built deterministic detector is run; its `audit`/`polish`
+- **O6** impeccable: only the locally built deterministic detector is run, on files and local pages; its `audit`/`polish`
   references are checklists only (design pass). Never run `scripts/impeccable`, `npx impeccable`, the
   `context` step its `SKILL.md` and `polish.md` order, `install`, `hooks on`, `loop`, `shot`, `audit-storage`, or a downloaded binary
   (`design/INDEX.md`).
