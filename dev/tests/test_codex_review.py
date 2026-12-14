@@ -470,6 +470,14 @@ class CodexReviewTests(unittest.TestCase):
                 lines = self.out.read_text().splitlines()
                 self.assertIn("Sandbox note: " + note, [l.rstrip(".") for l in lines])
                 self.assertIn("Result: 1 critical, 1 notes", lines)
+        # Missing side material, or a diff replaced by the repository's own, is a normal remark.
+        for said in ("The fix brief and report were unavailable",
+                     "I used the local Git parent because the external phase diff was unavailable",
+                     "The briefs and cumulative diff were unavailable. I used the supplied round 3 diff",
+                     "The ignored briefs and earlier fix diffs were unavailable"):
+            with self.subTest(said):
+                rc, out, err = self.run_review(answer=json.dumps(dict(VALID, checked=said)))
+                self.assertEqual(rc, 0, out + err)
         rc, out, err = self.run_review()
         self.assertEqual(rc, 0, out + err)
         self.assertNotIn("Sandbox note", self.out.read_text())
@@ -489,6 +497,8 @@ class CodexReviewTests(unittest.TestCase):
                      "could not read the dependencies of calc.py",
                      "The sandbox denied access to the Docker daemon, and the phase diff was inaccessible",
                      "The phase diff was inaccessible and the sandbox denied access to the dev skill",
+                     "The sandbox denied access to the Docker daemon. The phase diff was inaccessible",
+                     "The sandbox denied access to /review/checkout/fixtures/docker.sock",
                      "calc.py was unreadable and the sandbox denied access to the dev skill",
                      "The sandbox denied access to src/docker.sock.ts"):
             with self.subTest(note):

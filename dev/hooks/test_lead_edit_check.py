@@ -4,6 +4,7 @@ import os
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 
 HOOK = os.path.join(os.path.dirname(os.path.abspath(__file__)), "lead-edit-check.py")
@@ -294,6 +295,7 @@ class LongRunCheck(HookCase):
                          ("pnpm exec playwright test tests/e2e/b.spec.ts", {}),
                          ("pnpm exec playwright test --list", {"timeout": 600000}),
                          ("npx playwright install chromium", {"timeout": 600000}),
+                         ("TEST_LABEL='run playwright test' pnpm test smoke", {"timeout": 600000}),
                          ("pnpm exec vitest run src/a.test.ts", {"timeout": 600000})):
             with self.subTest(cmd=cmd, inp=inp):
                 self.assertIsNone(self.bash(cmd, inp))
@@ -314,7 +316,9 @@ class LongRunCheck(HookCase):
     def test_backgrounded_with_an_ampersand_passes(self):
         self.ran("pnpm test", 200)
         for cmd in ("pnpm test > /tmp/a.log 2>&1 &", "cd . && pnpm test | tee /tmp/a.log & echo started",
-                    "(pnpm test; echo $? > /tmp/rc) > /tmp/a.log 2>&1 &"):
+                    "(pnpm test; echo $? > /tmp/rc) > /tmp/a.log 2>&1 &", "( (pnpm test); : ) &",
+                    "{ pnpm test; } &", "for i in 1 2; do pnpm test; done &", "cd . &&\n  pnpm test &",
+                    "if true; then pnpm test; fi > /tmp/a.log &"):
             with self.subTest(cmd=cmd):
                 self.assertIsNone(self.bash(cmd))
         self.assertIsNone(self.bash("npx playwright test &", {"timeout": 600000}))
@@ -323,19 +327,21 @@ class LongRunCheck(HookCase):
     def test_comment_is_no_run(self):
         self.ran("pnpm test", 200)
         self.assertIsNone(self.bash("# don't start it yet; pnpm test\ngit status  # then: pnpm test; done"))
+        self.assertIsNone(self.bash("(:)# comment; pnpm test"))
         self.assertIsNotNone(self.bash("# it's the full run\npnpm test"))
 
     def test_time_of_other_work_in_the_call_is_no_evidence(self):
         for other in ("sleep 65; pnpm test", "docker compose up -d --wait && pnpm test", "pnpm test; pnpm test",
-                      "for i in 1 2 3; do pnpm test; done"):
+                      "for i in 1 2 3; do pnpm test; done", "echo \"$(sleep 65)\"; pnpm test",
+                      "python3 - <<'PY'\nimport time; time.sleep(65)\nPY\npnpm test", ". ./wait.sh; pnpm test"):
             self.ran(other, 100)
             with self.subTest(other):
                 self.assertIsNone(self.bash("pnpm test"))
         self.ran("cd . && export A=1; git status --short; pnpm test 2>&1 | tail -5; echo \"exit ${PIPESTATUS[0]}\" ${PIPESTATUS[0]}", 100)
         self.assertIsNotNone(self.bash("A=1 pnpm test"))
 
-    def test_inline_edit_before_the_run_keeps_the_evidence(self):
-        self.ran("python3 - <<'EOF'\nopen('a', 'w').write('x')\nEOF\ngit add a && pnpm test", 100)
+    def test_file_written_before_the_run_keeps_the_evidence(self):
+        self.ran("cat > /tmp/a <<'EOF'\nx\nEOF\nF=1 G=2\ngit add a && pnpm test", 100)
         self.assertIsNotNone(self.bash("pnpm test"))
 
     def test_port_and_path_do_not_make_another_run(self):
@@ -346,7 +352,10 @@ class LongRunCheck(HookCase):
         self.ran("TEST_SUITE=full pnpm test", 200)
         self.assertIsNone(self.bash("TEST_SUITE=small pnpm test"))
         self.assertIsNone(self.bash("pnpm test"))
+        self.assertIsNone(self.bash("export TEST_SUITE=full; unset TEST_SUITE; pnpm test"))
         self.assertIsNotNone(self.bash("export TEST_SUITE=full; CI=1 pnpm test"))
+        self.ran("TEST_SUPPORT=full pnpm e2e", 200)
+        self.assertIsNone(self.bash("TEST_SUPPORT=small pnpm e2e"))
 
     def test_run_over_several_lines_is_one_run(self):
         self.ran("pnpm vitest run \\\n  src/a.test.ts", 200)
@@ -377,6 +386,14 @@ class LongRunCheck(HookCase):
         with open(os.path.join(self.repo, ".dev", "phase-3.md"), "a") as fh:
             fh.write("Task 1: built inline — no-agent: no subagent tool\n")
         self.assertIsNone(self.bash("pnpm test"))
+
+    def test_unusual_commands_are_parsed_in_linear_time(self):
+        for cmd in ("A=" + "xB=" * 3000 + "x :; pnpm test", "(" * 3000 + "pnpm test", "a=" * 3000 + "&" * 3000,
+                    "npx playwright " + "a " * 20000, "'\"" * 3000, "# " * 5000 + "\n" * 5000):
+            with self.subTest(cmd[:20]):
+                start = time.monotonic()
+                self.bash(cmd, {"timeout": 600000})
+                self.assertLess(time.monotonic() - start, 5)
 
     def test_broken_transcript_lines_pass(self):
         with open(self.transcript, "a") as fh:

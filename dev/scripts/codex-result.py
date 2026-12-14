@@ -87,11 +87,14 @@ FILE_NAME = re.compile(r"(?<![\w./~-])(?!\.env\b)(?![~/]\S*/skills/)[\w.~/-]*(?:
 CONSEQUENCE = re.compile(r"(?i),? (?:so|because|which|but)\b|, (?:and|while) ")
 NEGATED = re.compile(r"(?i)\b(?:not|no|never|without|skipped|unread|unreviewed|unchecked|nothing|partly|only"
                      r"|inaccessible|unreadable|unavailable|denied|blocked|refused)\b|n't\b")
-# The same said before the refusal: "the phase diff was inaccessible and the sandbox denied …".
+# The same in other words, anywhere in the summary: "The phase diff was inaccessible".
 UNREACHED = re.compile(r"(?i)(?<!\S)(\S+) (?:was|were|is|are|remained|stayed) (?:\w+ )?"
                        r"(?:inaccessible|unreadable|unavailable|denied|blocked|refused|not (?:readable|accessible|available))\b")
+CORE = re.compile(r"(?i)diffs?|patch(?:es)?|sources?|code|checkout|clone|repo(?:sitory)?")
+REPLACED = re.compile(r"(?i)\b(?:used?|using|reconstructed|instead|from|replaced)\b")
+EARLIER = re.compile(r"(?i)\b(?:earlier|previous|prior|older)\b[^,;]*$")
 # Tooling by its path: the Docker socket and a package store outside the repository.
-TOOL_PATH = re.compile(r"(?<![\w./-])(?:unix://)?[~/][\w./~-]*?(?:docker[\w-]*\.sock(?!\.?\w)|/\.?pnpm(?:-store|/store)[\w./-]*)")
+TOOL_PATH = re.compile(r"(?<![\w./-])(?!\S*/checkout/)(?:unix://)?[~/][\w./~-]*?(?:docker[\w-]*\.sock(?!\.?\w)|/\.?pnpm(?:-store|/store)[\w./-]*)")
 
 
 def errors(value, schema, path="$"):
@@ -364,6 +367,24 @@ def sentence(text, hit):
     return cell(text[start:end])[:200]
 
 
+def unreached(name):
+    """True if "`name` was inaccessible" means part of the review; tests that could not run are normal."""
+    return bool(MATERIAL.fullmatch(name) or FILE_NAME.search(name)
+                or CODE_PARTS.fullmatch(name) and not name.lower().startswith("test"))
+
+
+def core_unreached(text):
+    """The match that says the diff or the code itself was out of reach and names no replacement, else None.
+    Missing side material (an earlier report, a brief) is a normal remark in real reviews."""
+    for hit in UNREACHED.finditer(text):
+        start, end = bounds(text, hit)
+        following = (text.find(". ", end + 2) + 1 or len(text) + 1) - 1     # "… was unavailable. I used …"
+        if (CORE.fullmatch(hit.group(1)) and not EARLIER.search(text[start:hit.start(1)])
+                and not REPLACED.search(text[start:following])):
+            return hit
+    return None
+
+
 def only_tooling(text, hit):
     """True if the match is a refusal of tooling and its sentence names nothing that was to be reviewed."""
     if not REFUSAL.match(hit.group(0)):
@@ -379,10 +400,8 @@ def only_tooling(text, hit):
         return False
     if MATERIAL.search(refused) or CODE_PARTS.search(refused) or FILE_NAME.search(refused):
         return False
-    for name in (m.group(1) for m in UNREACHED.finditer(text[start:hit.start()])):
-        # Tests that could not run are normal; any other part of the review is not.
-        if MATERIAL.fullmatch(name) or FILE_NAME.search(name) or CODE_PARTS.fullmatch(name) and not name.lower().startswith("test"):
-            return False
+    if any(unreached(m.group(1)) for m in UNREACHED.finditer(text[start:hit.start()])):
+        return False
     return not (NEGATED.search(after) and (MATERIAL.search(after) or FILE_NAME.search(after)))
 
 
@@ -411,6 +430,9 @@ def check(args):
             if not only_tooling(said, hit):
                 return f'codex could not check ("{hit.group(0)}"): ' + sentence(said, hit)
             notes.append(sentence(said, hit))
+        hit = core_unreached(said)
+        if hit:
+            return f'codex could not check ("{hit.group(0)}"): ' + sentence(said, hit)
         if answer.get("files_read") == 0:
             return "codex read no files"
     problems = errors(answer, schema)

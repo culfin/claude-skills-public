@@ -21,18 +21,19 @@ TEN_MINUTES = 600000
 HELPER = re.compile(r"\b(?:machine|base-run|merge-when-green|gate-check|build-chain|floor-guard|check-evidence|load-ok|"
                     r"codex-[\w-]+|opencode-[\w-]+)\.(?:py|sh)\b")
 # Quoted text and comments in one pass: an apostrophe in a comment opens no string.
-QUOTED = re.compile(r"\"(?:\\.|[^\"\\])*\"|'[^']*'|(?<![^\s;&|(])#[^\n]*", re.S)
-SEPARATOR = re.compile(r"&&|\|\|?|\n|;|&|[(){}]|\b(?:do|then|else)\b")
-BACKGROUND_GROUP = re.compile(r"\([^()]*\)\s*&(?!&)|\{[^{}]*\}\s*&(?!&)")
+QUOTED = re.compile(r"\"(?:\\.|[^\"\\])*\"|'[^']*'|(?<![^\s;&|()])#[^\n]*", re.S)
+SEPARATOR = re.compile(r"&&|\|\|?|\n|;|&|[(){}]|\b(?:do|then|else|done|fi)\b")
+OPEN, CLOSE = {"(", "{", "do", "then"}, {")", "}", "done", "fi"}
 REDIRECT = re.compile(r"(?:\d?|&)>>?\s*(?:&\d|[^\s;&|()]+)|<\s*[^\s;&|()]+")
 WORD = re.compile(r"(?:\"(?:\\.|[^\"\\])*\"|'[^']*'|[^\s\"'])+", re.S)
 ASSIGN = re.compile(r"\w+=")
-SAME_RUN = re.compile(r"(?:CI|FORCE_COLOR|NO_COLOR|TERM|PATH|\w*PORT)=")
-# What takes no time next to a run, with a heredoc's edit (`python3 -`) and its end mark; with anything else the
-# call's duration says nothing about the run.
-QUICK = re.compile(r"\s*(?:cd|echo|printf|set|export|unset|source|\.|true|false|:|exit|date|pwd|ls|cat|head|tail|grep|egrep|rg"
-                   r"|sed|awk|cut|tr|sort|uniq|wc|tee|mkdir|rm|cp|mv|touch|test|\[+|fi|done|esac|ps|lsof|kill|stat|uptime|basename"
-                   r"|python3 -|[A-Z]+$|git (?:add|status|log|diff|rev-parse|branch|show))(?:\s|$)|\s*(?:\w+=\S*\s*)*$")
+SAME_RUN = re.compile(r"(?:CI|FORCE_COLOR|NO_COLOR|TERM|PATH|(?:\w+_)?PORT)=")
+# What takes no time next to a run (also a heredoc's end mark); with anything else, a script or a command
+# substitution in quotes too, the call's duration says nothing about the run.
+QUICK = re.compile(r"\s*(?:cd|echo|printf|set|export|unset|true|false|:|exit|date|pwd|ls|cat|head|tail|grep|egrep|rg"
+                   r"|sed|awk|cut|tr|sort|uniq|wc|tee|mkdir|rm|cp|mv|touch|test|\[+|esac|ps|lsof|kill|stat|uptime|basename"
+                   r"|[A-Z]+$|git (?:add|status|log|diff|rev-parse|branch|show))(?:\s|$)")
+SUBSTITUTION = re.compile(r"\$_|`")
 PACKAGE = {"pnpm", "npm", "yarn", "bun"}
 SCRIPT = re.compile(r"(?:^|[:-])(?:test|tests|e2e|build|typecheck|type-check|lint|check|ci)(?:$|[:-])")
 TOOLS = {"vitest", "jest", "pytest", "tsc", "svelte-check", "eslint", "phpunit", "xcodebuild", "unittest", "gradlew"}
@@ -101,22 +102,37 @@ def _run(segment, exported):
 def _quote(match):
     if match.group(0)[0] == "#":
         return ""
-    return re.sub(r"[\n;&|(){}<>]|\b(?:do|then|else)\b", "_", match.group(0))
+    return re.sub(r"[\n;&|(){}<>]|\b(?:do|then|else|done|fi)\b", "_", match.group(0))
 
 
 def _foreground(cmd):
-    """The simple commands of `cmd` that run in the foreground: `a && b | c &` puts all of its list in the background."""
+    """The simple commands of `cmd` that run in the foreground: `&` puts the whole list or group before it in the
+    background (`a && b | c &`, `(a; b) &`, `for …; do a; done &`)."""
     cmd = re.sub(r"\\\n", " ", cmd)
-    cmd = re.sub(r"\$\{[^{}]*\}", "$V", QUOTED.sub(_quote, cmd))
-    cmd = BACKGROUND_GROUP.sub(";", REDIRECT.sub(" ", cmd))
-    out, pending, at = [], [], 0
+    cmd = re.sub(r"\$\{[^{}()]*\}", "$V", cmd)     # first: in quotes its brace would look like `$(`
+    cmd = REDIRECT.sub(" ", QUOTED.sub(_quote, cmd))
+    levels, at, last = [([], [])], 0, ";"      # per open group: its finished commands, its current list
     for sep in SEPARATOR.finditer(cmd):
-        pending.append(cmd[at:sep.start()])
-        at = sep.end()
-        if sep.group(0) not in ("&&", "||", "|"):
-            out += [] if sep.group(0) == "&" else pending
-            pending = []
-    return [s for s in out + pending + [cmd[at:]] if s.strip()]
+        word, segment = sep.group(0), cmd[at:sep.start()]
+        blank = not segment.strip()
+        if word.isalpha() and not blank or word == "\n" and blank and last in ("&&", "||", "|"):
+            continue                            # `echo done`; a list that goes on in the next line
+        at, last = sep.end(), word
+        finished, current = levels[-1]
+        if not blank:
+            current.append(segment)
+        if word in OPEN:
+            levels.append(([], []))
+        elif word in CLOSE:
+            if len(levels) > 1:
+                levels.pop()
+                levels[-1][1].extend(finished + current)
+        elif word not in ("&&", "||", "|"):
+            if word != "&":
+                finished.extend(current)
+            current.clear()
+    levels[-1][1].append(cmd[at:])
+    return [s for finished, current in levels for s in finished + current if s.strip()]
 
 
 def runs(cmd, cwd, resolve):
@@ -130,12 +146,21 @@ def runs(cmd, cwd, resolve):
             continue
         if words[0] == "export":
             exported += [w for w in WORD.findall(segment)[1:] if ASSIGN.match(w)]
+        if words[0] == "unset":
+            exported = [e for e in exported if e.split("=")[0] not in segment.split()]
         run = _run(segment, exported)
         if run:
             out.append((base, " ".join(run)))
-        elif not QUICK.match(segment):
+        elif SUBSTITUTION.search(segment) or not (
+                QUICK.match(segment) or all(ASSIGN.match(w) for w in WORD.findall(segment))):
             out.append((base, None))
     return out
+
+
+def _playwright(run):
+    words = [w for w in WORD.findall(run) if not ASSIGN.match(w)]
+    tool = _script(words[1:]) if words[0] in PACKAGE else words[0]
+    return tool == "playwright" and "test" in words
 
 
 def _seconds(stamp):
@@ -180,7 +205,7 @@ def long_run(inp, cwd, transcript, parse):
     limit = inp.get("timeout")
     if isinstance(limit, (int, float)) and limit >= TEN_MINUTES:
         for base, run in found:
-            if re.search(r"(?:^|\s)playwright\b.*\stest\b", run):
+            if _playwright(run):
                 return base, run, "you give it a ten-minute limit"
     took = last_durations(transcript, parse)
     for base, run in found:
