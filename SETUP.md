@@ -32,7 +32,7 @@ checks it only when it is there.
 session's (usually most expensive) model. This PreToolUse hook denies an `Agent` call without
 `model` ("Modell nach models.md angeben: haiku|sonnet|opus|fable"); the agent retries with a model.
 `subagent_type: "fork"` passes (a fork ignores `model`).
-In the main session of a `/dev` run it also denies an Implementer or a Fix agent (attempt 1) whose `description`
+In the main session of a `/dev` run it also denies an Implementer or a Fix agent (attempts 1 and 2) whose `description`
 gives no reason to skip the build chain (Codex, then Kimi, then Claude; `runtime.md`): `(sensitive: <subject>)`,
 `(chain: claude, <reasons>)` after the chain handed back, `(finish: <gap>)`, or `(ui)` with `flow: lean`. It
 trusts the reason and does not look for the chain run. An Implementer marked `(sensitive: <subject>)` may run on opus.

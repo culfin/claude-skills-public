@@ -195,8 +195,8 @@ substitute counts (same analyzer in another subagent, or an equivalent tool), ne
   <c> --key <area-mechanism> --at <file:line>… --by "phase <N>" --source <analyzer> --text "<finding>"`
   (S: `--guard <check>` if one could enforce it); it counts repeats; `cause rule:` → the cause phase
   (`commands.md`, "Quality and cause phases"). Hand-overs → `## Traps`.
-- **Critical findings, all of them, go to one foreground fix dispatch** (model per `models.md`; attempt 1 not
-  sensitive: `build-chain.py` first) with the Spec checker's test patches; it follows `receiving-code-review`.
+- **Critical findings, all of them, go to one foreground fix dispatch** (model per `models.md`; attempts 1 and 2 not
+  sensitive: `build-chain.py --attempt <1/2>` first) with the Spec checker's test patches; it follows `receiving-code-review`.
   Never the main session's own edits, not even one line (`hooks/lead-edit-check.py` denies them).
   Lowering the floor (skipping a test, loosening a check) is not a fix. If a finding's or red run's cause is unclear, the fix agent follows `superpowers:systematic-debugging`.
 - **Fix review** — then rerun only the analyses that had a critical finding, with the

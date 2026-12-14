@@ -79,10 +79,10 @@ class DevDocsTests(unittest.TestCase):
         # v4.55.0: the tier follows the attempts on the same finding, not the round number (78 % of the fable
         # tokens of a week went to fix agents in round 4 and later; a new simple finding in round 5 got fable).
         self.assertIn("| Fix agent (gate) | by attempt at the same finding (`gate.md`): 1 **standard**, 2 "
-                      "**capable**, 3 **critical**; a round takes its highest |", m)
+                      "and 3 **capable**, sensitive 3 **critical** (`sensitive: <subject>` in `description`); a round takes its highest |", m)
         self.assertIn("`description` `Fix agent (attempt 4: Task <N>)`, rounds 4–5",
                       " ".join(text("execution-waves.md").split()))
-        self.assertIn("**name a capable or critical tier's reason in `description`** (`Fix agent (attempt 2: F3)`, "
+        self.assertIn("**name a capable or critical tier's reason in `description`** (`Fix agent (attempt 3: F3)`, "
                       "`Security review (critical: sign-in)`)", m)
         self.assertIn("| Spec checker with `Domain model:`; `/dev debug` with the cause unproven after a capable "
                       "pass | **critical** |", m)
@@ -130,7 +130,7 @@ class DevDocsTests(unittest.TestCase):
                       "criterion, is an in-spec gap** — also when pre-existing or on unchanged lines", s)
         self.assertIn("it goes into the next fix round, never a follow-up", s)
         # Owner 28.11.2026: the replay did round 1 itself and left the second critical out without a reason.
-        self.assertIn("an Agent, never the main session's own edits", s)
+        self.assertIn("build chain/Agent, never the main session's own edits", s)
         self.assertIn("**every open in-spec critical**", s)
         self.assertIn("- Criticals: <finder — file:line — fixed (round <k>) | open: <reason>", s)
         self.assertIn("also the ones fixed in an earlier round; `none` only if no item found one", s)
@@ -1428,8 +1428,11 @@ class DevDocsTests(unittest.TestCase):
         # (Sol quota permitting) -> Kimi -> Claude; a task the owner waits for skips only Kimi; `builder: claude` wins.
         m = " ".join(text("models.md").split())
         r = " ".join(text("runtime.md").split())
-        self.assertIn("| Build chain: Codex, Kimi (OpenCode Go) | Implementer, Fix agent attempt 1, not sensitive: "
-                      "first `scripts/build-chain.py`, `runtime.md` |", m)
+        self.assertIn("| Build chain: Codex, Kimi (OpenCode Go) | Implementer, Fix agent attempts 1 and 2, not "
+                      "sensitive: first `scripts/build-chain.py`, `runtime.md` |", m)
+        # Owner 2026-12-14: the second attempt at a finding is Codex's while it has room, then Claude (not Kimi).
+        self.assertIn("**Only the Implementer and the Fix agent** (attempts 1 and 2)", r)
+        self.assertIn("--out <file> --attempt <1|2>`", r)
         self.assertIn("## Build chain: Codex, Kimi, Claude", r)
         self.assertIn("**Only the Implementer and the Fix agent**", r)
         self.assertIn("reviews, gate verdicts, the Security review, Spec checks, debug, decisions and the Shell "
@@ -1438,9 +1441,8 @@ class DevDocsTests(unittest.TestCase):
         self.assertIn("Kimi, then Hy4 (the script's default), only when Kimi reports its Go limit", r)
         self.assertIn("`opencode-task.py quota` prints `free`", r)
         self.assertIn("(`tight`, `exhausted`, `unknown`: no)", r)
-        self.assertIn("last 48 h before the weekly reset builds and reviews under 95%, last 12 h 100%; earlier builds "
-                      "under 70%, reviews 85%", r)
-        self.assertIn("`--owner-waits` for a task the owner waits for: Kimi is ~6× slower, so it is skipped", r)
+        self.assertIn("Codex builds while its Sol quota allows; else, or failed, Kimi", r)
+        self.assertIn("`--owner-waits` for a task the owner waits for: no Kimi (~6× slower)", r)
         self.assertIn("A project's `defaults.builder: claude`: neither, but Kimi at a Claude limit", r)
         self.assertIn("non-sensitive task", r)
         self.assertIn("Exit 3 or any other: Claude does the task", r)
@@ -1483,7 +1485,7 @@ class DevDocsTests(unittest.TestCase):
         # rounds, no Fix agent, no build chain). Owner: dispatch, build chain first; a hook enforces it.
         g = " ".join(text("gate.md").split())
         self.assertIn("Never the main session's own edits, not even one line (`hooks/lead-edit-check.py` denies them).", g)
-        self.assertIn("attempt 1 not sensitive: `build-chain.py` first", g)
+        self.assertIn("attempts 1 and 2 not sensitive: `build-chain.py --attempt <1/2>` first", g)
         self.assertIn("writes no product code until the gate commit", " ".join(text("execution.md").split()))
         # review C1: the debug flow inside a phase dispatches too (the hook would deny its own fix)
         self.assertIn("the debugger flow to one subagent with `debugger.md` as its brief",
@@ -1619,7 +1621,7 @@ class DevDocsTests(unittest.TestCase):
         self.assertIn("Claude implementer, capable tier: `(sensitive: <subject>)` |", lean)
         self.assertIn("Claude, `(ui)` in the `description` |", lean)
         r = " ".join(text("runtime.md").split())
-        self.assertIn("an Implementer or Fix agent (attempt 1) without its reason to skip the build chain (`execution.md`)", r)
+        self.assertIn("an Implementer or Fix agent (attempts 1 and 2) without its reason to skip the build chain (`execution.md`)", r)
         setup_md = " ".join((DEV.parent / "SETUP.md").read_text().split())
         self.assertIn("build chain", setup_md.split("## `/dev` model hook")[1].split("## `/dev` UI question hook")[0])
 

@@ -18,7 +18,7 @@ import json, os, signal, sys, time
 who = os.environ["FAKE_WHO"]
 args = sys.argv[1:]
 with open(os.environ["FAKE_LOG"], "a") as fh:
-    fh.write(json.dumps({"who": who, "args": args}) + "\n")
+    fh.write(json.dumps({"who": who, "args": args, "effort": os.environ.get("DEV_CODEX_EFFORT")}) + "\n")
 mode = os.environ.get("FAKE_" + who + "_" + (args[0] if who == "kimi" else "build"), "ok")
 if mode == "hang":
     time.sleep(60)
@@ -222,6 +222,32 @@ class BuildChainTests(unittest.TestCase):
         self.run_chain("--claude-limit", FAKE_codex_build="crash")
         runs = [c["args"] for c in map(json.loads, self.log.read_text().splitlines()) if c["args"][0] == "run"]
         self.assertEqual([r[r.index("--models") + 1] for r in runs], ["kimi", "kimi,hy4"])
+
+    def efforts(self):
+        return [json.loads(l)["effort"] for l in self.log.read_text().splitlines()]
+
+    def test_second_attempt_runs_codex_at_high_effort(self):
+        rc, out, err = self.run_chain("--attempt", "2", DEV_CODEX_EFFORT="")
+        self.assertEqual(rc, 0, out + err)
+        self.assertEqual(self.efforts(), ["high"])
+        self.log.unlink()
+        self.run_chain("--attempt", "2", DEV_CODEX_EFFORT="xhigh")      # the user's own setting wins
+        self.run_chain("--attempt", "1", DEV_CODEX_EFFORT="")
+        self.assertEqual(self.efforts(), ["xhigh", ""])
+
+    def test_second_attempt_goes_from_codex_to_claude_not_kimi(self):
+        rc, out, err = self.run_chain("--attempt", "2", FAKE_codex_build="codex quota tight")
+        self.assertEqual(rc, 3, out + err)
+        self.assertIn("kimi: skipped (second attempt", out)
+        self.assertIn("route: claude (codex codex quota tight", self.last_line(out))
+        self.assertEqual(self.calls(), [("codex", "build")])
+        self.run_chain("--attempt", "2", "--claude-limit", FAKE_codex_build="codex exit 1")
+        self.assertEqual(self.calls()[-1], ("kimi", "run"))              # Claude cannot: Kimi may
+
+    def test_a_third_attempt_is_refused(self):
+        rc, out, err = self.run_chain("--attempt", "3")
+        self.assertEqual(rc, 2)
+        self.assertEqual(self.calls(), [])
 
     def test_a_usage_error_of_codex_build_names_its_reason(self):
         rc, out, err = self.run_chain(FAKE_codex_build="usage")

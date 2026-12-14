@@ -2,7 +2,7 @@
 # dev/hooks/agent-model-check.py
 """PreToolUse hook on the Agent tool (older name: Task): denies a subagent dispatch without `model`,
 a dispatch on opus/fable for a role whose tier in `models.md` is at most standard, and in a /dev session a Claude
-Implementer or Fix agent (attempt 1) that does not say why the build chain does not build.
+Implementer or Fix agent (attempts 1 and 2) that does not say why the build chain does not build.
 
 Without `model` a subagent inherits the session's model, usually the most expensive one; `models.md`
 says to name a model in every dispatch. The rule was missed often enough (correction rounds, ad-hoc
@@ -38,6 +38,9 @@ triage, research subagents) that it is enforced here instead of only written dow
   SENSITIVE_SUBJECT), `chain: claude <why>` (the chain handed back or failed), `finish: <gap>` (the rest of a started build) or `ui` (lean.md). The hook trusts the reason; it does not look for the chain run.
 - v4.75.0: an Implementer with such a sensitive subject may run on opus (`lean.md`: capable tier); before, the hook
   denied it and sensitive phases were built on sonnet. Fable stays denied, and so does opus for a Fix agent at attempt 1.
+- v4.78.0 (owner 2026-12-14): fix agents were 23 % of four days' Claude use, a fable third attempt the largest part.
+  Attempt 2 at a finding goes to the build chain first too (`--attempt 2`), and the attempt number alone no longer lifts
+  fable: attempt 3 is opus; fable needs `sensitive: <subject>` at attempt 3 or higher, or `critical: <reason>` (the root-cause pass).
 - `effort` is not required: the hook input has no tool schema or host version, and hosts without the
   parameter (Claude Code before 2.1.292, Codex) could never satisfy it. The deny reason names the tier's effort.
 - `subagent_type: "fork"` passes: a fork always runs on the parent's model and ignores `model`.
@@ -62,7 +65,7 @@ CEILING_REASON = ("Rolle laut models.md höchstens standard: Implementer, Fix ag
 FABLE_REASON = ("Fable = critical tier (models.md; " + TIERS + "): a fable dispatch names its reason in `description`: "
                 "`(critical: <reason>)` as in `Security review (critical: sign-in)` (sign-in, permissions, payments, "
                 "crypto, secrets, health or personal data, shared-data migration), a Fix agent at the third attempt on "
-                "the same finding `Fix agent (attempt 3: F3)`, a Spec checker with a Domain model, `/dev debug`, or a "
+                "the same sensitive finding `Fix agent (attempt 3, sensitive: payments: F3)`, a Spec checker with a Domain model, `/dev debug`, or a "
                 "Security review in a pre-release scan (Milestone End and other scans, a bare \"full\" too, are capable). "
                 "No such reason: retry with `model: opus` (capable, effort high).")
 EXPLORE_REASON = ("`subagent_type: Explore` is standard tier at most (read-only search, models.md; "
@@ -73,15 +76,15 @@ RUNNER_REASON = ("Shell runner (runner.md) is cheap tier (models.md; " + TIERS.s
                  "runs the commands it is given and returns a verdict, whatever else `description` says. Retry the same "
                  "call with `model: haiku` (sonnet only for log triage).")
 FIX_REASON = (" Fix agent: the tier follows the attempts on the same finding, not the round: attempt 1 standard "
-              "(sonnet); attempt 2 capable (opus), attempt 3 critical (fable), named in `description`: "
-              "`Fix agent (attempt 2: F3)`; a round takes its highest attempt.")
-CHAIN_REASON = ("DEV-BUILD-CHAIN: Codex builds first (runtime.md \"Build chain\"). This Implementer / Fix agent (attempt 1) names no "
+              "(sonnet); attempts 2 and 3 capable (opus), a sensitive attempt 3 critical (fable), named in `description`: "
+              "`Fix agent (attempt 3: F3)`; a round takes its highest attempt.")
+CHAIN_REASON = ("DEV-BUILD-CHAIN: Codex builds first (runtime.md \"Build chain\"). This Implementer / Fix agent (attempts 1 and 2) names no "
                 "reason why Claude builds. Not sensitive → do not dispatch it; commit what is open, then in the clean "
                 "task worktree, in the background: `python3 \"$DEV_DIR/scripts/build-chain.py\" run --brief <file> "
-                "--head <sha> --out <file>` (`--out` outside the worktree). A Claude agent only with its reason in `description`: "
+                "--head <sha> --out <file> --attempt <1|2>` (`--out` outside the worktree; 2 = a second attempt at a finding). A Claude agent only with its reason in `description`: "
                 "`(chain: claude, <its reasons>)` after the chain printed `route: claude` or failed; `(finish: <gap>)` for the rest of a "
                 "started build; `(sensitive: <subject>)`, with the colon, for auth, security, migration, data, SQL, server, deploy "
-                "files or secrets; `(attempt 2: <finding>)` for a later attempt at the same finding; `(ui)` only with `flow: lean`. Model: sonnet (models.md); a sensitive Implementer may run on "
+                "files or secrets; `(attempt 3: <finding>)` for a third attempt at the same finding; `(ui)` only with `flow: lean`. Model: sonnet, opus for attempt 2 (models.md); a sensitive Implementer may run on "
                 "opus. Write only a reason that is true.")
 
 # Real exempt roles: /dev debug, the Security review itself, a Spec checker with a Domain model. Each is read from
@@ -162,7 +165,7 @@ def sensitive_implementer(desc):
 
 
 def chain_skipped(desc):
-    """True for an Implementer or Fix agent (attempt 1) whose description names no reason to skip the build chain."""
+    """True for an Implementer or Fix agent (attempts 1 and 2) whose description names no reason to skip the build chain."""
     if any(p.search(desc) for p in (RUNNER_ROLE, TRIAGE_ROLE, DEBUG_ROLE, SECURITY_ROLE)):
         return False
     if ALWAYS_CAPPED.search(desc) and not REVIEW_FINDINGS.search(desc):
@@ -171,7 +174,7 @@ def chain_skipped(desc):
         return False
     if not (IMPLEMENTER.search(desc) or FIX_BUILD.search(desc)):
         return False
-    return max_attempt(desc) < 2 and not (SENSITIVE_MARK.search(desc) or CHAIN_MARK.search(desc))
+    return max_attempt(desc) < 3 and not (SENSITIVE_MARK.search(desc) or CHAIN_MARK.search(desc))
 
 
 def dev_phase_dispatch(data, desc):
@@ -224,7 +227,7 @@ def fable_reason_missing(desc):
     if SPEC_CHECK.search(desc) and DOMAIN_MODEL.search(desc):
         return False
     if FIX_AGENT.search(desc) and not SECURITY_ROLE.search(desc):
-        return max_attempt(desc) < 3
+        return max_attempt(desc) < 3 or not SENSITIVE_MARK.search(desc)
     # models.md: critical only for a Security review in a pre-release full scan; Milestone End scans are capable
     # (a bare "full" does not count: commands.md calls the Milestone End Security review "full mode" too)
     return not (SECURITY_ANYWHERE.search(desc) and PRE_RELEASE.search(desc))

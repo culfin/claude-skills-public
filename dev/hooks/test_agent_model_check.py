@@ -105,7 +105,7 @@ class AgentModelCheck(unittest.TestCase):
 
     def test_fix_agent_denial_names_the_attempt_wording(self):
         code, out = run(call(description="Fix agent (attempt 1: F2)", prompt="x", model="fable"))
-        self.assertIn("attempt 2", out["hookSpecificOutput"]["permissionDecisionReason"])
+        self.assertIn("attempts 2 and 3 capable (opus)", out["hookSpecificOutput"]["permissionDecisionReason"])
 
     def test_standard_roles_on_sonnet_or_haiku_pass(self):
         for d in ("Implement Phase 507.4", "Fix agent (attempt 1: F2)", "Fix review (security finding)",
@@ -194,7 +194,7 @@ class AgentModelCheck(unittest.TestCase):
         self.assertIn("models.md", why)
         self.assertIn("critical = fable/xhigh", why)
         # the deny names the accepted wording and the way out (opus)
-        for wording in ("critical: <reason>", "Security review (critical: sign-in)", "Fix agent (attempt 3: F3)",
+        for wording in ("critical: <reason>", "Security review (critical: sign-in)", "Fix agent (attempt 3, sensitive: payments: F3)",
                         "Domain model", "dev debug", "Security review in a pre-release scan", "Milestone End", "`model: opus`"):
             self.assertIn(wording, why)
 
@@ -202,6 +202,10 @@ class AgentModelCheck(unittest.TestCase):
         for d in ("Security review", "Gate: Security review", "Security review phase 12", "Security review of implement auth",
                   "Fix agent (attempt 2: F3)", "Fix agent (attempt 2: F3, F7)", "Fix agent (attempt 1: F7; attempt 2: F3)",
                   "Fix agent (Versuch 2: F3)", "Fix agent (2nd attempt: F3)", "Fix agent (attempt 2: F3) milestone",
+                  # v4.78.0: the attempt number alone is no reason; only a sensitive finding's third attempt is critical
+                  "Fix agent (attempt 3: F3)", "Gate fix agent (attempt 3: F3)", "Fix agent (attempt 1: F9; attempt 3: F3)",
+                  "Fix agent (Versuch 3: F3)", "Fix agent (3rd attempt: F3)", "Fix (attempt 4: Task 3)",
+                  "Fix agent (attempt 2, sensitive: payments: F3)", "Fix agent (attempt 3, not sensitive: F3)",
                   "Plan phase 12", "Write Phase 9 implementation plan",
                   "Review the auth module", "Analyze the crash", "d", "", "Security review (capable: api change)",
                   "Critical review of auth", "Security review (critical)", "Security review (critical: )",
@@ -233,9 +237,10 @@ class AgentModelCheck(unittest.TestCase):
         # Every critical-tier role of models.md / gate.md / commands.md / execution-waves.md with its wording.
         for d in ("Security review (critical: sign-in)", "Security review (critical: payments, secrets)",
                   "Gate: Security review (critical: personal data)", "Security review (critical:sign-in)",
-                  "Fix agent (attempt 3: F3)", "Gate fix agent (attempt 3: F3)", "Fix agent (attempt 3: F3, F9)",
-                  "Fix agent (attempt 1: F9; attempt 3: F3)", "Fix agent (Versuch 3: F3)", "Fix agent (3rd attempt: F3)",
-                  "Fix agent (attempt #3: F3)", "Fix (attempt 4: Task 3)", "Fix agent (attempt 2: F3, critical: cause unproven)",
+                  "Fix agent (attempt 3, sensitive: payments: F3)", "Gate fix agent (attempt 3: F3, sensitive: SQL)",
+                  "Fix agent (attempt 1: F9; attempt 3, sensitive: sign-in: F3)", "Fix agent (Versuch 3, sensibel: Zahlungen: F3)",
+                  "Fix agent (attempt 3: F3, critical: payments)", "Fix agent (attempt 2: F3, critical: cause unproven)",
+                  "Root-cause pass (critical: F3 open after 3 attempts)",
                   "Spec checker with Domain model", "Spec checker (Domain-model)", "Spec check domain model",
                   "Spec checker phase 4 (Domain model: Invoice)",
                   "/dev debug", "Debug the crash", "dev debug: cause unproven", "Debug (critical: cause unproven)",
@@ -346,8 +351,20 @@ class BuildChainFirst(unittest.TestCase):
                   "Implement Phase 4.1 (chain: claude (codex quota tight; kimi quota tight))",
                   "Implementer 4.1 (finish: two red tests Codex left)", "Implement Phase 5 (ui)", "Implement Phase 5 (UI, lean)",
                   "Fix agent (attempt 1, sensitive: SQL: F2)", "Fix agent (attempt 1: F2; chain: claude, timeout)",
-                  "Fix agent (attempt 2: F3)", "Fix agent (attempt 4: Task 3)", "Fix round 3 (attempt 1: F9, attempt 2: F3)"):
-            self.assertIsNone(self.reason(d, "opus" if "attempt 2" in d or "attempt 4" in d else "sonnet"), d)
+                  "Fix agent (attempt 2: F3; chain: claude, codex quota tight)", "Fix agent (attempt 2, sensitive: SQL: F3)",
+                  "Fix agent (attempt 2: F3; finish: one red test)", "Fix agent (attempt 3: F3)", "Fix agent (attempt 4: Task 3)",
+                  "Fix round 3 (attempt 1: F9, attempt 3: F3)"):
+            later = any(f"attempt {n}" in d for n in (2, 3, 4))
+            self.assertIsNone(self.reason(d, "opus" if later else "sonnet"), d)
+
+    def test_second_attempt_goes_to_the_chain_first(self):
+        # v4.78.0 (owner 2026-12-14): "2. Versuch Codex, solange dort Platz ist, 3. Versuch Opus".
+        for d in ("Fix agent (attempt 2: F3)", "Fix round 3 (attempt 1: F9, attempt 2: F3)", "Fix round 7, second attempt",
+                  "Fix agent (2. Versuch: F3)", "Fix agent (zweiter Versuch: F3)", "Fix agent (attempt 1: F9; 2nd attempt: F3)"):
+            for m in ("sonnet", "opus"):
+                got = self.reason(d, m)
+                self.assertIsNotNone(got, (d, m))
+                self.assertIn("--attempt <1|2>", got)
 
     def test_other_roles_need_no_reason(self):
         for d in ("Fix review round 2", "Fix-Review Runde 3", "Similar-bugs scan round 3", "Diff review fix round 9",
@@ -379,10 +396,10 @@ class BuildChainFirst(unittest.TestCase):
             self.assertIsNotNone(self.reason(d), d)
 
     def test_later_attempts_however_worded(self):
-        for d in ("Fix round 7, second attempt", "Fix agent (2. Versuch: F3)", "Fix agent (zweiter Versuch: F3)",
-                  "Fix agent (attempt 1: F9; 2nd attempt: F3)", "Fix agent (third attempt: F3)"):
+        for d in ("Fix round 7, third attempt", "Fix agent (3. Versuch: F3)", "Fix agent (dritter Versuch: F3)",
+                  "Fix agent (attempt 1: F9; 3rd attempt: F3)", "Fix agent (third attempt: F3)"):
             self.assertIsNone(self.reason(d, "opus"), d)
-        self.assertIn("(attempt 2: <finding>)", self.reason("Fix agent (F3)"))
+        self.assertIn("(attempt 3: <finding>)", self.reason("Fix agent (F3)"))
 
     def test_chain_route_wording(self):
         self.assertIsNone(self.reason("Fix agent (attempt 1: F2; build chain route: claude)"))
