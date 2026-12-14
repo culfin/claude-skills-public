@@ -4,11 +4,12 @@ phase hands them to a Shell runner (`runner.md`) instead of reading their output
 
 Measured 2026-12-14 on 138 phase sessions: most runs the main session starts are short (a targeted test:
 median 4 s), so neither the kind of run nor a missing file argument tells a long one. Two signs do:
-- the same run (tool and its arguments, same directory) took LONG seconds or more the last time it ran alone in
-  this session's transcript, in the foreground (a run named by a shell variable is another one each time);
+- the same run (tool, its arguments and the variables set for it, same directory) took LONG seconds or more the last
+  time a foreground call in this session's transcript ran it and nothing else that takes time (a run named by a
+  shell variable is another one each time);
 - `playwright test` in the foreground with the Bash limit the caller itself set to ten minutes or more.
-Never: background calls and commands with a /dev helper (they bring their own rules). A command that only names a
-run (a commit message, a grep, an echo, a heredoc) is none.
+Never: background calls, what `&` puts in the background, and commands with a /dev helper (they bring their own
+rules). A command that only names a run (a commit message, a comment, a grep, an echo, a heredoc) is none.
 """
 import json
 import os
@@ -19,11 +20,19 @@ LONG = 60
 TEN_MINUTES = 600000
 HELPER = re.compile(r"\b(?:machine|base-run|merge-when-green|gate-check|build-chain|floor-guard|check-evidence|load-ok|"
                     r"codex-[\w-]+|opencode-[\w-]+)\.(?:py|sh)\b")
-QUOTED = re.compile(r"\"(?:\\.|[^\"\\])*\"|'[^']*'", re.S)
-SEPARATOR = re.compile(r"\n|;|&&|\|\|?|(?<![>&\d])&(?![>&\d])|[(){}]|\b(?:do|then|else)\b")
-REDIRECT = re.compile(r"(?:\d?|&)>>?\s*(?:&\d|[^\s;&|]+)|<\s*[^\s;&|]+")
+# Quoted text and comments in one pass: an apostrophe in a comment opens no string.
+QUOTED = re.compile(r"\"(?:\\.|[^\"\\])*\"|'[^']*'|(?<![^\s;&|(])#[^\n]*", re.S)
+SEPARATOR = re.compile(r"&&|\|\|?|\n|;|&|[(){}]|\b(?:do|then|else)\b")
+BACKGROUND_GROUP = re.compile(r"\([^()]*\)\s*&(?!&)|\{[^{}]*\}\s*&(?!&)")
+REDIRECT = re.compile(r"(?:\d?|&)>>?\s*(?:&\d|[^\s;&|()]+)|<\s*[^\s;&|()]+")
 WORD = re.compile(r"(?:\"(?:\\.|[^\"\\])*\"|'[^']*'|[^\s\"'])+", re.S)
 ASSIGN = re.compile(r"\w+=")
+SAME_RUN = re.compile(r"(?:CI|FORCE_COLOR|NO_COLOR|TERM|PATH|\w*PORT)=")
+# What takes no time next to a run, with a heredoc's edit (`python3 -`) and its end mark; with anything else the
+# call's duration says nothing about the run.
+QUICK = re.compile(r"\s*(?:cd|echo|printf|set|export|unset|source|\.|true|false|:|exit|date|pwd|ls|cat|head|tail|grep|egrep|rg"
+                   r"|sed|awk|cut|tr|sort|uniq|wc|tee|mkdir|rm|cp|mv|touch|test|\[+|fi|done|esac|ps|lsof|kill|stat|uptime|basename"
+                   r"|python3 -|[A-Z]+$|git (?:add|status|log|diff|rev-parse|branch|show))(?:\s|$)|\s*(?:\w+=\S*\s*)*$")
 PACKAGE = {"pnpm", "npm", "yarn", "bun"}
 SCRIPT = re.compile(r"(?:^|[:-])(?:test|tests|e2e|build|typecheck|type-check|lint|check|ci)(?:$|[:-])")
 TOOLS = {"vitest", "jest", "pytest", "tsc", "svelte-check", "eslint", "phpunit", "xcodebuild", "unittest", "gradlew"}
@@ -35,11 +44,14 @@ OUTPUT_FLAG = re.compile(r"--?(?:reporter|silent|quiet|color|no-color|pretty|ver
 
 
 def _command(words):
-    """`words` without what only wraps the command: assignments, npx, `pnpm exec`, timeout, …"""
-    w = list(words)
+    """(variables set for the command, `words` without what only wraps it: npx, `pnpm exec`, timeout, …)"""
+    w, env = list(words), []
     while w:
         name = os.path.basename(w[0])
-        if ASSIGN.match(w[0]) or name in ("time", "env", "command", "exec", "npx", "bunx"):
+        if ASSIGN.match(w[0]):
+            env.append(w[0])
+            w = w[1:]
+        elif name in ("time", "env", "command", "exec", "npx", "bunx"):
             w = w[1:]
         elif name == "timeout":
             w = w[2:]
@@ -53,7 +65,7 @@ def _command(words):
             w = w[2:]
         else:
             break
-    return w
+    return env, w
 
 
 def _script(args):
@@ -69,9 +81,9 @@ def _script(args):
     return ""
 
 
-def _run(segment):
-    """The words of a test or build run in one simple command, without output flags; else None."""
-    w = _command(WORD.findall(REDIRECT.sub(" ", segment)))
+def _run(segment, exported):
+    """The words of a test or build run in one simple command, with its variables, without output flags; else None."""
+    env, w = _command(WORD.findall(segment))
     if not w or NO_RUN.intersection(w):
         return None
     name, args = os.path.basename(w[0]), w[1:]
@@ -82,21 +94,47 @@ def _run(segment):
         ok = SUBCOMMANDS[name] is None or any(a in SUBCOMMANDS[name] for a in args[:3])
     else:
         ok = name in TOOLS
-    return [name] + [a for a in args if not OUTPUT_FLAG.match(a)] if ok else None
+    env = sorted({e for e in exported + env if not SAME_RUN.match(e)})
+    return env + [name] + [a for a in args if not OUTPUT_FLAG.match(a)] if ok else None
+
+
+def _quote(match):
+    if match.group(0)[0] == "#":
+        return ""
+    return re.sub(r"[\n;&|(){}<>]|\b(?:do|then|else)\b", "_", match.group(0))
+
+
+def _foreground(cmd):
+    """The simple commands of `cmd` that run in the foreground: `a && b | c &` puts all of its list in the background."""
+    cmd = re.sub(r"\\\n", " ", cmd)
+    cmd = re.sub(r"\$\{[^{}]*\}", "$V", QUOTED.sub(_quote, cmd))
+    cmd = BACKGROUND_GROUP.sub(";", REDIRECT.sub(" ", cmd))
+    out, pending, at = [], [], 0
+    for sep in SEPARATOR.finditer(cmd):
+        pending.append(cmd[at:sep.start()])
+        at = sep.end()
+        if sep.group(0) not in ("&&", "||", "|"):
+            out += [] if sep.group(0) == "&" else pending
+            pending = []
+    return [s for s in out + pending + [cmd[at:]] if s.strip()]
 
 
 def runs(cmd, cwd, resolve):
-    """[(directory, run)] for each test or build run in `cmd` (heredoc bodies already blanked)."""
-    cmd = QUOTED.sub(lambda m: re.sub(r"[\n;&|(){}]|\b(?:do|then|else)\b", "_", m.group(0)), cmd)
-    out, base = [], cwd
-    for segment in SEPARATOR.split(cmd):
+    """[(directory, run)] for each test or build run in `cmd` (heredoc bodies already blanked), and
+    (directory, None) for each other command that may take time."""
+    out, base, exported = [], cwd, []
+    for segment in _foreground(cmd):
         words = segment.split(None, 1)
-        if words[:1] == ["cd"]:
+        if words[0] == "cd":
             base = resolve(words[1].strip(), base) or base if len(words) > 1 else base
             continue
-        run = _run(segment)
+        if words[0] == "export":
+            exported += [w for w in WORD.findall(segment)[1:] if ASSIGN.match(w)]
+        run = _run(segment, exported)
         if run:
             out.append((base, " ".join(run)))
+        elif not QUICK.match(segment):
+            out.append((base, None))
     return out
 
 
@@ -105,7 +143,7 @@ def _seconds(stamp):
 
 
 def last_durations(transcript, parse):
-    """{(directory, run): seconds} of each run's last foreground call that ran nothing else of that kind."""
+    """{(directory, run): seconds} of each run's last foreground call that did nothing else that takes time."""
     started, took = {}, {}
     with open(transcript, errors="replace") as fh:
         for line in fh:
@@ -119,9 +157,9 @@ def last_durations(transcript, parse):
                     if block.get("type") == "tool_use" and block.get("name") == "Bash":
                         inp = block["input"]
                         if not inp.get("run_in_background") and not HELPER.search(inp["command"]):
-                            found = set(parse(inp["command"], entry.get("cwd") or ""))
-                            if len(found) == 1:
-                                started[block["id"]] = (found.pop(), _seconds(entry["timestamp"]))
+                            found = parse(inp["command"], entry.get("cwd") or "")
+                            if len(found) == 1 and found[0][1]:
+                                started[block["id"]] = (found[0], _seconds(entry["timestamp"]))
                     elif block.get("type") == "tool_result" and block.get("tool_use_id") in started:
                         run, at = started.pop(block["tool_use_id"])
                         took[run] = _seconds(entry["timestamp"]) - at
@@ -136,7 +174,7 @@ def long_run(inp, cwd, transcript, parse):
     cmd = inp.get("command")
     if not isinstance(cmd, str) or inp.get("run_in_background") or HELPER.search(cmd):
         return None
-    found = parse(cmd, cwd)
+    found = [(base, run) for base, run in parse(cmd, cwd) if run]
     if not found:
         return None
     limit = inp.get("timeout")

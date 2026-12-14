@@ -110,7 +110,7 @@ if kind == "check":
 else:
     answer = os.environ.get("STUB_ANSWER", "")
     print("tokens used\n12.345")
-if mode in ("linger", "unfinished", "failed-turn"):
+if mode in ("linger", "linger-writing", "unfinished", "failed-turn"):
     # Codex 0.175: the session log has the finished turn at once, `-o` is written only after a shutdown
     # that can hang for minutes on a loaded machine.
     sid = "019f0000-0000-7000-8000-00000000abcd"
@@ -121,12 +121,17 @@ if mode in ("linger", "unfinished", "failed-turn"):
               {"type": "response_item", "payload": {"type": "message", "role": "assistant"}}]
     if mode != "unfinished":
         events.append({"type": "event_msg", "payload": {"type": "task_complete", "turn_id": "t",
-                       "last_agent_message": answer if mode == "linger" else None}})
+                       "last_agent_message": answer if mode.startswith("linger") else None}})
     for name, es in (("rollout-a-" + sid, events), ("rollout-b-019f0000-0000-7000-8000-00000000ffff", [
             {"type": "event_msg", "payload": {"type": "task_complete", "last_agent_message": "another run"}}])):
         with open(os.path.join(day, name + ".jsonl"), "w") as fh:
             fh.write("".join(json.dumps(e) + "\n" for e in es))
-    time.sleep(float(os.environ.get("STUB_SLEEP", "30")))
+    end = time.monotonic() + float(os.environ.get("STUB_SLEEP", "30"))
+    while time.monotonic() < end:
+        if mode == "linger-writing":        # stopped in the middle of its own `-o`
+            with open(out, "w") as fh:
+                fh.write(answer[:20])
+        time.sleep(0.05)
 with open(out, "w") as fh:
     fh.write(answer)
 sys.exit(0)
@@ -454,7 +459,10 @@ class CodexReviewTests(unittest.TestCase):
                      "denied pnpm store access",
                      "Vitest could not run because dependencies were absent and pnpm could not open its store lock",
                      "Three unrelated old-prefix checks could not read .env.example",
-                     "The integration test left temporary directories when sandbox cleanup failed"):
+                     "The integration test left temporary directories when sandbox cleanup failed",
+                     "Browser tests were unavailable because the sandbox denied access to Chrome",
+                     "Container tests did not run because the sandbox denied access to /var/run/docker.sock",
+                     "Vitest did not run because the sandbox denied access to the pnpm store at ~/Library/pnpm/store/v10"):
             with self.subTest(note):
                 rc, out, err = self.run_review(answer=json.dumps(dict(VALID, checked="Read the diff and calc.py. " + note
                                                                       + ". Result: 1 critical, 1 notes")))
@@ -478,7 +486,11 @@ class CodexReviewTests(unittest.TestCase):
                      "The sandbox denied access to src/skills/store.ts",
                      "The sandbox denied access to the repository's skill registry code",
                      "could not open the browser tests under review",
-                     "could not read the dependencies of calc.py"):
+                     "could not read the dependencies of calc.py",
+                     "The sandbox denied access to the Docker daemon, and the phase diff was inaccessible",
+                     "The phase diff was inaccessible and the sandbox denied access to the dev skill",
+                     "calc.py was unreadable and the sandbox denied access to the dev skill",
+                     "The sandbox denied access to src/docker.sock.ts"):
             with self.subTest(note):
                 rc, out, err = self.run_review(answer=json.dumps(dict(VALID, checked=note)))
                 self.assertEqual(rc, 3, out + err)
@@ -507,6 +519,11 @@ class CodexReviewTests(unittest.TestCase):
         with self.assertRaises(ProcessLookupError):
             os.kill(pid, 0)
         self.assert_clean()
+
+    def test_half_written_answer_of_a_stopped_codex_is_not_read(self):
+        rc, out, err = self.run_review(mode="linger-writing", DEV_CODEX_END_SEC="1")
+        self.assertEqual(rc, 0, out + err)
+        self.assertIn("Result: 1 critical, 1 notes", self.out.read_text())
 
     def test_finished_answer_counts_at_the_limit(self):
         rc, out, err = self.run_review(mode="linger", DEV_CODEX_END_SEC="60", DEV_CODEX_TIMEOUT_SEC="4")

@@ -121,7 +121,7 @@ and that ROADMAP.md has a `[~]` or `[!]` phase claimed by the checkout's current
   guessed, so the call is denied once; the identical command repeated in the same session passes. A file the
   same command puts back or removes by name (a red-proof mutation, a probe) passes.
 - **Long test and build runs** (`hooks/long_runs.py`, Bash, same phase and session): a run that took a minute or
-  more the last time this session started it, or a Playwright run with a Bash limit of ten minutes, is denied
+  more the last time this session ran it on its own, or a Playwright run with a Bash limit of ten minutes, is denied
   once with the pointer to a Shell runner (`runner.md`). First and short runs, background calls, the `/dev`
   helpers (`machine.py`, `base-run.py`, the merge helper, …) and subagents pass; so does the repeated command.
 - **Passes:** a merge, rebase, cherry-pick or revert in progress (conflicts), and a ledger line
@@ -130,8 +130,9 @@ and that ROADMAP.md has a `[~]` or `[!]` phase claimed by the checkout's current
 
 Measured on 945 recent `/dev` transcripts: 2,818 main-session writes of product code inside an active phase
 (262 sessions), both incidents that led to the hook among them; of 100 checked by hand, 6 were legitimate
-(red-proof mutations, a probe file), 5 of which the put-back rule now passes; none was an Edit or Write. Long runs, replayed on 138 phase sessions: 595 test and build runs, 32 denied in 14 sessions;
-26 of them really ran half a minute or more, 2 had failed to start.
+(red-proof mutations, a probe file), 5 of which the put-back rule now passes; none was an Edit or Write.
+Long runs, replayed on 138 phase sessions: 592 test and build runs, 19 denied in 9 sessions; 15 of them really
+ran half a minute or more.
 
 Register it like the other hooks, in each settings file (same backup; each account config directory too):
 

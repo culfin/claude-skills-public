@@ -156,7 +156,7 @@ for d in "${bindirs[@]}"; do
     done
 done
 
-work= secret= pid= rc= timed_out= silent= watch=
+work= secret= pid= rc= timed_out= silent= watch= stopped=
 end_grace=${DEV_CODEX_END_SEC:-10} silent_min=${DEV_CODEX_SILENT_SEC:-120}
 cleanup() {
     if [[ -n "$pid" ]] && kill -0 "$pid" 2>/dev/null; then
@@ -228,8 +228,8 @@ fs+=', glob_scan_max_depth=3, "/"={"**/.env"="deny", "**/.env.*"="deny"}}'
 
 answered() { [[ -n "$watch" ]] && python3 "$here/codex-result.py" finished --log "$1" --to "$watch" 2>/dev/null; }
 stop_codex() { kill -TERM -- "-$pid" 2>/dev/null; sleep 1; kill -KILL -- "-$pid" 2>/dev/null; }
-# run_codex <dir> <log> <codex exec args...>: sets rc and timed_out. With `watch` set to the answer
-# file, a finished turn ends the run (rc 0) when Codex is still there $end_grace s later or at the limit.
+# run_codex <dir> <log> <codex exec args...>: sets rc and timed_out. With `watch` set to a file
+# for the answer, a finished turn ends the run (rc 0) when Codex is still there $end_grace s later or at the limit.
 run_codex() {
     local dir=$1 log=$2 seen= next=5; shift 2
     set -m      # own process group, so the watchdog and the trap reach every Codex child
@@ -240,7 +240,7 @@ run_codex() {
         "$@" </dev/null >"$log" 2>&1 ) &
     pid=$!
     set +m
-    timed_out= silent=
+    timed_out= silent= stopped=
     SECONDS=0
     while kill -0 "$pid" 2>/dev/null; do
         if [[ -z "$seen" ]] && (( SECONDS >= next || SECONDS >= limit )); then
@@ -248,7 +248,7 @@ run_codex() {
         fi
         if [[ -n "$seen" ]] && (( SECONDS >= seen + end_grace || SECONDS >= limit )); then
             echo "codex had answered but did not end: stopped" >&2
-            stop_codex; seen=stopped
+            stop_codex; stopped=1
             break
         fi
         if (( SECONDS >= limit )); then
@@ -260,7 +260,7 @@ run_codex() {
         sleep 0.5
     done
     wait "$pid"; rc=$?
-    [[ "$seen" == stopped ]] && rc=0
+    [[ -n "$stopped" ]] && rc=0
     pid=
 }
 errline() {         # Codex's last own error line (else its last line): the concrete reason
@@ -348,8 +348,9 @@ opened and read (0 if none); blocked_reason = empty if you reviewed, otherwise w
 Every finding needs file (relative to the repository root), line, the quoted line(s) and the
 concrete failing input. No findings is a valid answer."
 
-watch="$work/answer.json"
-run_codex "$wt" "$work/codex.log" --output-schema "$work/schema.json" -o "$work/answer.json" "$text"
+watch="$work/turn-answer.json" answer="$work/answer.json"     # two files: a stopped Codex may leave half of its own
+run_codex "$wt" "$work/codex.log" --output-schema "$work/schema.json" -o "$answer" "$text"
+[[ -n "$stopped" ]] && answer=$watch
 ran=1 minutes=$(awk -v s="$SECONDS" 'BEGIN { printf "%.1f", s / 60 }') crc=$rc
 # Usage for the caller (stderr: stdout stays the one fallback line); the log goes with $work.
 tokens=$(awk 'f { print; exit } /^tokens used$/ { f = 1 }' "$work/codex.log" 2>/dev/null)
@@ -359,7 +360,7 @@ quiet=; (( ${silent:-0} >= silent_min )) && quiet=" (no output from Codex for $s
 (( rc == 0 )) || quota_or "$work/codex.log" "codex exit $rc"
 
 # Its exit 3 goes through fallback() too: the most frequent class ("could not check") was never logged.
-res=$(python3 "$here/codex-result.py" check --schema "$schema" --result "$work/answer.json" --role "$role" \
+res=$(python3 "$here/codex-result.py" check --schema "$schema" --result "$answer" --role "$role" \
     --checkout "$wt" --out "$out" --log "$work/codex.log")
 rc=$?
 (( rc == 0 )) && { logrun done; exit 0; }

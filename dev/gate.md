@@ -202,7 +202,7 @@ substitute counts (same analyzer in another subagent, or an equivalent tool), ne
 - **Fix review** — then rerun only the analyses that had a critical finding or whose area the fix touches, with the
   requirement (a weakened criterion is critical), each only on the diff since the `@state` it last reviewed (unclear: the wave's),
   untracked files included: `git diff <that @state> $(python3 "$DEV_DIR/scripts/check-evidence.py" id)`.
-  Its prompt lists its open findings to confirm closed; the Spec checker judges only their criteria and those the diff
+  Each open finding goes into one prompt to confirm closed; the Spec checker judges only their criteria and those the diff
   touches; its other verdicts stand. Add `- [ ] Fix review` (and
   `- [ ] Similar-bugs scan` if a defect was fixed) now; tick Fix review with the merged result.
 - A Fix review with a new critical finding (by its triage too) starts the next round k (fix dispatches run + 1). In a

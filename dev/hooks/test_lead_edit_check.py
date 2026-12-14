@@ -311,6 +311,48 @@ class LongRunCheck(HookCase):
         self.ran("pnpm test", 200, run_in_background=True)
         self.assertIsNone(self.bash("pnpm test"))
 
+    def test_backgrounded_with_an_ampersand_passes(self):
+        self.ran("pnpm test", 200)
+        for cmd in ("pnpm test > /tmp/a.log 2>&1 &", "cd . && pnpm test | tee /tmp/a.log & echo started",
+                    "(pnpm test; echo $? > /tmp/rc) > /tmp/a.log 2>&1 &"):
+            with self.subTest(cmd=cmd):
+                self.assertIsNone(self.bash(cmd))
+        self.assertIsNone(self.bash("npx playwright test &", {"timeout": 600000}))
+        self.assertIsNotNone(self.bash("pnpm dev > /tmp/dev.log 2>&1 & pnpm test 2>&1 | tail"))
+
+    def test_comment_is_no_run(self):
+        self.ran("pnpm test", 200)
+        self.assertIsNone(self.bash("# don't start it yet; pnpm test\ngit status  # then: pnpm test; done"))
+        self.assertIsNotNone(self.bash("# it's the full run\npnpm test"))
+
+    def test_time_of_other_work_in_the_call_is_no_evidence(self):
+        for other in ("sleep 65; pnpm test", "docker compose up -d --wait && pnpm test", "pnpm test; pnpm test",
+                      "for i in 1 2 3; do pnpm test; done"):
+            self.ran(other, 100)
+            with self.subTest(other):
+                self.assertIsNone(self.bash("pnpm test"))
+        self.ran("cd . && export A=1; git status --short; pnpm test 2>&1 | tail -5; echo \"exit ${PIPESTATUS[0]}\" ${PIPESTATUS[0]}", 100)
+        self.assertIsNotNone(self.bash("A=1 pnpm test"))
+
+    def test_inline_edit_before_the_run_keeps_the_evidence(self):
+        self.ran("python3 - <<'EOF'\nopen('a', 'w').write('x')\nEOF\ngit add a && pnpm test", 100)
+        self.assertIsNotNone(self.bash("pnpm test"))
+
+    def test_port_and_path_do_not_make_another_run(self):
+        self.ran("PATH=/opt/n/bin:$PATH PLAYWRIGHT_PORT=3008 pnpm e2e", 100)
+        self.assertIsNotNone(self.bash("PLAYWRIGHT_PORT=3010 pnpm e2e"))
+
+    def test_variables_set_for_a_run_name_it(self):
+        self.ran("TEST_SUITE=full pnpm test", 200)
+        self.assertIsNone(self.bash("TEST_SUITE=small pnpm test"))
+        self.assertIsNone(self.bash("pnpm test"))
+        self.assertIsNotNone(self.bash("export TEST_SUITE=full; CI=1 pnpm test"))
+
+    def test_run_over_several_lines_is_one_run(self):
+        self.ran("pnpm vitest run \\\n  src/a.test.ts", 200)
+        self.assertIsNone(self.bash("pnpm vitest run \\\n  src/b.test.ts"))
+        self.assertIsNotNone(self.bash("pnpm vitest run src/a.test.ts"))
+
     def test_mentions_are_not_runs(self):
         self.ran("pnpm test", 200)
         for cmd in ("git commit -m 'Gate round 2\npnpm test\n'", "cat > .dev/b.md <<'EOF'\npnpm test\nEOF",

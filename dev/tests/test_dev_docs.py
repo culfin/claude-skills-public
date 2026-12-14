@@ -1636,7 +1636,7 @@ class DevDocsTests(unittest.TestCase):
                   "each only on the diff since the `@state` it last reviewed (unclear: the wave's)",
                   "git diff <that @state> $(python3",
                   "untracked files included",
-                  "Its prompt lists its open findings to confirm closed",
+                  "Each open finding goes into one prompt to confirm closed",
                   "the Spec checker judges only their criteria and those the diff touches; its other verdicts stand"):
             self.assertIn(s, step_b)
         self.assertNotIn("against the wave's `@state`", step_b)

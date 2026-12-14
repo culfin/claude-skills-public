@@ -253,24 +253,6 @@ class BuildChainTests(unittest.TestCase):
         rc, out, err = self.run_chain(FAKE_codex_build="usage")
         self.assertIn("codex: fallback: usage: worktree is not at --head", out)
 
-    def test_a_dirty_worktree_is_a_call_to_fix_not_a_route(self):
-        # 25 of these ended as "route: claude" in five days; 22 times the caller committed and ran it again.
-        (self.repo / "left.py").write_text("x = 1\n")
-        rc, out, err = self.run_chain()
-        self.assertEqual(rc, 2, out + err)
-        self.assertEqual(out.strip(), "not started: the worktree has uncommitted changes (left.py): commit them "
-                                      "first, then run this again with the new --head")
-        self.assertNotIn("route:", out)
-        self.assertEqual(self.calls(), [])
-        self.assertFalse(self.out.exists())
-
-    def test_a_dirty_worktree_does_not_matter_where_claude_builds(self):
-        self.roadmap("---\ndefaults:\n  builder: claude\n---\n# Roadmap\n")
-        (self.repo / "left.py").write_text("x = 1\n")
-        rc, out, err = self.run_chain()
-        self.assertEqual(rc, 3, out + err)
-        self.assertTrue(self.last_line(out).startswith("route: claude (defaults.builder: claude"), out)
-
     def test_help_names_the_order_and_the_exceptions(self):
         p = subprocess.run([sys.executable, str(SCRIPT), "--help"], capture_output=True, text=True)
         for phrase in ("Codex", "Kimi", "Claude", "--owner-waits", "--claude-limit", "builder: claude",

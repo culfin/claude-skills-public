@@ -85,7 +85,13 @@ CODE_PARTS = re.compile(
 # A file name or a path inside the repository; `.env*` and an installed skill (absolute path) are tooling.
 FILE_NAME = re.compile(r"(?<![\w./~-])(?!\.env\b)(?![~/]\S*/skills/)[\w.~/-]*(?:\w\.[A-Za-z]\w{0,5}\b|\w/\w)")
 CONSEQUENCE = re.compile(r"(?i),? (?:so|because|which|but)\b|, (?:and|while) ")
-NEGATED = re.compile(r"(?i)\b(?:not|no|never|without|skipped|unread|unreviewed|unchecked|nothing|partly|only)\b|n't\b")
+NEGATED = re.compile(r"(?i)\b(?:not|no|never|without|skipped|unread|unreviewed|unchecked|nothing|partly|only"
+                     r"|inaccessible|unreadable|unavailable|denied|blocked|refused)\b|n't\b")
+# The same said before the refusal: "the phase diff was inaccessible and the sandbox denied …".
+UNREACHED = re.compile(r"(?i)(?<!\S)(\S+) (?:was|were|is|are|remained|stayed) (?:\w+ )?"
+                       r"(?:inaccessible|unreadable|unavailable|denied|blocked|refused|not (?:readable|accessible|available))\b")
+# Tooling by its path: the Docker socket and a package store outside the repository.
+TOOL_PATH = re.compile(r"(?<![\w./-])(?:unix://)?[~/][\w./~-]*?(?:docker[\w-]*\.sock(?!\.?\w)|/\.?pnpm(?:-store|/store)[\w./-]*)")
 
 
 def errors(value, schema, path="$"):
@@ -363,7 +369,7 @@ def only_tooling(text, hit):
     if not REFUSAL.match(hit.group(0)):
         return False
     start, end = bounds(text, hit)
-    rest = text[hit.end():end]
+    rest = TOOL_PATH.sub(lambda m: "docker" if "docker" in m.group(0) else "pnpm", text[hit.end():end])
     cut = CONSEQUENCE.search(rest)
     refused, after = (rest[:cut.start()], rest[cut.start():]) if cut else (rest, "")
     refused = hit.group(0) + refused
@@ -373,6 +379,10 @@ def only_tooling(text, hit):
         return False
     if MATERIAL.search(refused) or CODE_PARTS.search(refused) or FILE_NAME.search(refused):
         return False
+    for name in (m.group(1) for m in UNREACHED.finditer(text[start:hit.start()])):
+        # Tests that could not run are normal; any other part of the review is not.
+        if MATERIAL.fullmatch(name) or FILE_NAME.search(name) or CODE_PARTS.fullmatch(name) and not name.lower().startswith("test"):
+            return False
     return not (NEGATED.search(after) and (MATERIAL.search(after) or FILE_NAME.search(after)))
 
 
