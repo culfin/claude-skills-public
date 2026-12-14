@@ -3,7 +3,8 @@
 this script only waits, so nobody polls by hand).
 
   python3 merge-when-green.py --repo DIR --pr N [--poll 60] [--max-min 70] [--gap 30] [--ci-config FILE]
-      [--no-pr-ci] [--phase-file REL_PATH] [--evidence-script PATH] [--dry-run] [--rl-backoff 60]
+      [--no-pr-ci] [--phase-file REL_PATH] [--evidence-script PATH] [--method squash|merge|rebase] [--head SHA] [--dry-run]
+      [--rl-backoff 60]
       [--follow-deploy [--deploy-max-min 40] [--deploy-settle 300]]
 
 --repo is a local checkout path (a directory), not `owner/name`; owner/name comes from its `origin` URL.
@@ -13,7 +14,9 @@ All GitHub traffic is REST (`gh api`, never GraphQL: its 5000/h quota is shared 
 machine): PR head/base/mergeable_state from pulls/N, CI from commits/SHA/check-runs (paginated) plus
 commits/SHA/status, merge via `PUT pulls/N/merge` with the first method the repo allows (repos/O/R:
 squash, else merge commit, else rebase; settings unreadable: squash, then the next method on a 405 "<method>
-are not allowed"); exit 0 only when the answer says merged and pulls/N then reports merged.
+are not allowed"; --method M: only M, a refusal exits 1; --head SHA: only at that head, another one exits 1);
+exit 0 only when the answer says merged and pulls/N then
+reports merged.
 A PR whose mergeable_state is `behind` (protection "require branches to be up to date") is brought up to
 date once CI is green (`PUT pulls/N/update-branch` with expected_head_sha; --dry-run only says so), then the
 new head's CI is awaited again; a merge refused as out of date does the same. A rate limit (403/429 "rate limit", RATE_LIMITED, secondary)
@@ -1201,6 +1204,9 @@ def build_parser():
     ap.add_argument("--evidence-script", help="default: check-evidence.py beside this script; when that lies inside --repo "
                     "(the helper runs from the checkout it merges for), the base branch's copy on origin")
     ap.add_argument("--no-pr-ci", action="store_true", help="repo whose PRs run no CI: zero check runs count as green if no workflow triggers on pull requests")
+    ap.add_argument("--method", choices=[m for m, _ in METHODS],
+                    help="merge with this method only (a project rule, a promote PR's merge commit); refused -> exit 1")
+    ap.add_argument("--head", help="merge only at this PR head (the one checked or approved); another head -> exit 1")
     ap.add_argument("--dry-run", action="store_true")
     ap.add_argument("--rl-backoff", type=float, default=60, help="first backoff (s) on a rate limit without reset header")
     return ap
@@ -1340,13 +1346,16 @@ def run(a, slug):
             return True
         return False
 
-    methods = merge_methods(slug)
+    methods = [a.method] if a.method else merge_methods(slug)
     while True:  # one pass per observed PR head; a moved head starts over
         info = pr_info(slug, a.pr)
         if not info:
             say("cannot read the PR head -> no merge")
             return 7
         sha, base, mstate, base_sha = info
+        if a.head and sha != a.head:
+            say(f"PR head is {sha[:7]}, not --head {a.head[:7]} -> no merge (a new head needs a fresh check)")
+            return 1
         if mstate == "dirty":  # no pull_request CI runs on a conflict; waiting never resolves it
             say(f"merge conflict with {base} (mergeable_state dirty) -> the branch must bring in {base} and resolve it")
             return 3
@@ -1467,6 +1476,9 @@ def run(a, slug):
         if r.limited:  # waited: capacity, head, base and CI are re-checked before the next attempt
             say("merge rate limited -> checking again before retrying")
             continue
+        if r.status == 405 and REFUSED_METHOD.search(r.body) and a.method:
+            say(f"merge method {a.method} not allowed here (--method {a.method}) -> no merge, no other method")
+            return 1
         if r.status == 405 and REFUSED_METHOD.search(r.body) and len(methods) > 1:
             say(f"merge method {methods[0]} not allowed here -> {methods[1]}")
             methods = methods[1:]

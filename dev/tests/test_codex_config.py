@@ -86,8 +86,10 @@ class CodexConfigTests(unittest.TestCase):
                       "(translations, locators, renames) | Codex installed: `scripts/codex-task.sh`, then "
                       "Claude's Diff review; never auth, secrets, migrations, data.", models)
         merge = " ".join((DEV.parent / "deps" / "references" / "merge.md").read_text().split())
-        self.assertIn("the dev skill's `scripts/codex-task.sh` is installed with Codex", merge)
-        self.assertIn("then review its diff yourself before d). Exit 3 → apply them yourself.", merge)
+        # v4.88.0: deps hands migrations and repairs to the build chain (Codex, Kimi, then Claude) instead.
+        self.assertIn('build-chain.py" run --brief <file> --head <sha>', merge)
+        self.assertIn("exit 3 → apply them yourself. Review every diff it leaves yourself before d).", merge)
+        self.assertIn("Never through the chain: auth, secrets, payments, migrations or data", merge)
 
 
 class CodexFailuresTests(unittest.TestCase):

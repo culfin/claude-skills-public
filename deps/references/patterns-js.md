@@ -78,6 +78,8 @@ Read when the project has a `package.json`. Numbers are stable across files — 
     git status --porcelain pnpm-workspace.yaml   # after EVERY pnpm add — expect NO output
     git diff pnpm-workspace.yaml                 # if it changed, read it before staging
     ```
+    **Never lift the guard another way either:** no `trustLockfile` (or any setting that trusts the lockfile past the
+    age check) to get a fresh version through; wait until it is old enough.
     **Take the waiver back, don't commit it.** Find the highest version that already satisfies the window, then set it:
     ```bash
     npm view <pkg> time --json | python3 -c "import sys,json;[print(f'{v:<12}{t}') for v,t in list(json.load(sys.stdin).items())[-6:]]"

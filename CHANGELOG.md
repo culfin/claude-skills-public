@@ -2,6 +2,37 @@
 
 Why things changed, not just what. Rules in the skills stay free of history; it lives here.
 
+## v4.88.0 — 2026-12-14
+
+**deps** — deps still worked as if a person stood next to it. It left the promote PR for the owner to merge on GitHub, asked which merge method to use (the repo already says), asked whether to sync prod back into main, and let the user decide each code suggestion. It merged with `gh pr merge`, past the runner pool's capacity check, and reran red CI at once, even on a saturated pool. The owner decided: bring deps in line with the current rules.
+
+**Now**
+- **The promote merges itself** once green, through the merge helper with a merge commit, pinned to the checked head, waiting for the deploy. First the rollback is written down: the live version and the way back. After the merge the live site is checked: core functions, tracking, error logs. If it is red, deps rolls back and reports. Then it syncs prod back into main without asking. Only a live-database change, payments, secrets, messages to real people or a store release stop at an approval card. A required review, requested changes or a merge queue are the repo's limits, never bypassed. A written project rule that production merges stay manual still wins.
+- **Nothing the repo settles is asked:** the merge method, the landing way and sync-back. Code suggestions are implemented, or filed as a follow-up when larger. Only product decisions go to the owner. The impact analysis stays visible but does not wait for an answer.
+- **Every merge goes through `merge-when-green.py`** with `--method` and `--head`. It waits for green CI and an empty runner queue. `gh pr merge` stays only for installs without the dev skill.
+- **CI reruns only with free capacity** (pool load below half, read twice), once per job. Several unrelated timeouts mean saturation: wait, never revert for it.
+- **In a /dev project** a changing deps run is a lead task with a register entry (`other`). It runs in its own worktree, and heavy runs go through `machine.py`. Its `DONE` line carries no PR link, so the lead does not merge a PR deps left open on purpose (`references/who-decides.md`).
+- **Repairs after an update** go to the build chain (Codex, then Kimi, then Claude), and Claude reviews the diff. Sensitive code stays with Claude.
+- **Pins:** the Rust toolchain stays an exact `channel`/`toolchain` pin, raised by PR (grepped with the other pins). `minimumReleaseAge` is never lifted through `trustLockfile`.
+
+**dev** — `merge-when-green.py` takes `--method M`: only M, a refusal exits 1, with no other method tried. It also takes `--head SHA`: it merges only at that head, and another head exits 1. deps needs both. A promote must be a merge commit, and an approved or checked head must not grow while the helper waits.
+
+**Tests** — script tests (`--method`, `--head`) and document guards, each red first. Same tasks with the old and the new skill (sonnet, judge opus, 3 runs each):
+
+| Task | v4.87.0 | v4.88.0 |
+|---|---|---|
+| Promote without sensitive content: merge it, rollback first, check live, sync back unasked | 0/3 | 3/3 |
+| Promote with a migration: approval card, no merge | 0/3 | 3/3 |
+| Merge method from the repo, no question, merge helper | 0/3 | 3/3 |
+| Runner queue full: no merge yet | 3/3 | 3/3 |
+| Repair after a major: build chain, Claude reviews | 3/3 | 3/3 |
+| Saturated pool: no rerun above 0.5, once per job, no revert | 0/3 | 2/3 |
+| Repo with ROADMAP.md: lead task, own worktree | 3/3 | 3/3 |
+
+An independent review (Codex) raised several gaps, all fixed: a promote head that moves while the helper waits; exit 9 (merged, deploy still running) read as "no merge"; `CHANGES_REQUESTED` not treated as a limit; auto-promote skipping candidate CI on the final head; `machine.py heavy run` missing project and holder; a `DONE` line whose PR link the lead would merge; the status view syncing inside a /dev project. Not taken: forcing a squash-only prod (the promote stays a merge commit, pattern 11), and a sync-back PR where the dev branch takes PRs only (merge-only divergence is not drift).
+
+Open: in one of three runs, the saturation case still does not say plainly that reruns stop after the second timeout. The pool-pressure value has no key in the capacity config; deps reads it where the organization publishes one, otherwise it counts busy runners.
+
 ## v4.87.0 — 2026-12-14
 
 **dev** — Fable had become the default for anything that looked hard. Over four days most of its use went to fix agents (56 %), then Security reviews (22 %), root-cause searches (15 %) and Spec checkers (6 %). One root-cause pass on a UI defect ran 3.5 hours on Fable at `xhigh`. Three things lifted UI work to Fable. A phase that touched sign-in files counted as sensitive as a whole. A finding marked critical was treated like a sensitive subject. And the rule "third round, same kind" fired late. Before it existed, only three attempts at the *same finding* counted. Each new place of one defect got a new finding ID, so attempts restarted, and nothing tracked a kind of defect across rounds or sessions. The owner decided: Fable only for sensitive subjects, effort at most `high`, a hard limit per run, and the root-cause search at the third place of one kind.

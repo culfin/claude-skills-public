@@ -3,7 +3,7 @@
 Read before the first merge or push of a run (`merge`, `audit`, `setup`, `promote`). A repo may allow only one
 merge method, or take changes on the dev branch only by pull request.
 
-## Ask once per run
+## Settle once per run (from the repo, never ask the user)
 
 ```bash
 OWNER_REPO=$(gh repo view --json nameWithOwner -q .nameWithOwner)
@@ -16,7 +16,8 @@ echo "merge method: $METHOD, own commits: $LAND"
   `CLAUDE.md`, `CONTRIBUTING.md`) goes first: add `--prefer <method>`. The script fails when GitHub does not
   allow that method → STOP and show the conflict; do not pick another one.
 - **`LAND`** is `direct` or `pr`. A written project rule that own changes go through a PR also means `pr`.
-- Follow what the script prints on stderr. With a merge queue its command replaces every `gh pr merge` line of this
+- The answers come from the repo's settings and written rules, not from the user: do not ask which method to use.
+- Follow what the script prints on stderr. With a merge queue its command replaces every merge-helper line of this
   skill; record and clean up only once the PR is `MERGED`.
 - Shell calls do not share variables: in a later call write the two answers out or ask again.
 - **Never test this with a push.** GitHub lets an admin's push through although the branch asks for a PR, so a
@@ -40,10 +41,14 @@ git push -u origin "$TOPIC"
 gh pr create --base "$DEV_BRANCH" --head "$TOPIC" --title "<commit subject>" --body "<what and why>"
 ```
 
-1. Wait until `gh pr checks <N> --required` is all green and the PR's `headRefOid` is the SHA you pushed (nothing
-   required: `gh pr checks <N>`, all of them). No check reported yet is not green. Red → fix on the branch.
-2. `gh pr merge <N> --$METHOD --delete-branch --match-head-commit <sha>`. A sync of prod into the dev branch uses
-   `--merge` where GitHub and the project rule allow it: squashed, git forgets the link and the next promote conflicts again.
+1. Merge with the dev skill's merge helper. It waits until every required check is green on the PR's head (none
+   reported yet is not green), waits for a free runner pool, and merges exactly that head with exactly this method:
+   `python3 "$DEV_SCRIPTS/merge-when-green.py" --repo . --pr <N> --method $METHOD --head <sha>` (the SHA you pushed). Exit 4 = red → fix on the branch
+   and run it again; exit 1 with "not allowed" = the method is refused, STOP and show it. A sync of prod into the
+   dev branch uses `--method merge` where GitHub and the project rule allow it: squashed, git forgets the link and
+   the next promote conflicts again. Without the dev skill: the same checks by hand, then
+   `gh pr merge <N> --match-head-commit <sha>` with the method flag.
+2. The helper keeps the branch: `git push origin --delete "$TOPIC"`.
 3. `git switch "$DEV_BRANCH" && git pull --ff-only origin "$DEV_BRANCH"`, then `ledger.py pr <N> "<label>" --method $METHOD` (merge runs).
 
 **GitHub wants a review** (`gh pr view <N> --json reviewDecision` → `REVIEW_REQUIRED`): leave the PR open, name it in

@@ -63,5 +63,46 @@ class RepoRulesDocTests(unittest.TestCase):
         self.assertIn("Never test this with a push", self.docs["references/own-commits.md"])
 
 
+class CurrentRulesDocTests(unittest.TestCase):
+    """2026-12-14: deps left the promote merge to the owner, asked about merge methods and sync-back, merged without
+    the capacity check and reran CI on a saturated runner pool (baseline eval: 0/3 on each)."""
+
+    def setUp(self):
+        self.docs = {p.relative_to(DEPS).as_posix(): p.read_text() for p in [DEPS / "SKILL.md", *(DEPS / "references").glob("*.md")]}
+
+    def test_merges_go_through_the_merge_helper(self):
+        for name in ("SKILL.md", "references/merge.md", "references/own-commits.md"):
+            self.assertIn('merge-when-green.py" --repo', self.docs[name], name)
+        promote = " ".join(self.docs["references/promote.md"].split())
+        self.assertIn("merge-when-green.py\" --repo . --pr <N> --method merge --head \"$HEAD_SHA\" --follow-deploy", promote)
+
+    def test_promote_merges_itself_unless_the_owner_decides(self):
+        promote = " ".join(self.docs["references/promote.md"].split())
+        self.assertNotIn("Do NOT merge the PR automatically", promote)
+        for needle in ("**c) Rollback first.**", "**e) Check live**", "approval card", "a live-database change"):
+            self.assertIn(needle, promote)
+
+    def test_nothing_settled_by_the_repo_is_asked(self):
+        for name, body in self.docs.items():
+            self.assertNotIn("Ask once per run", body, name)
+            self.assertNotIn("Should I merge prod into main?", body, name)
+            self.assertNotIn("Per suggestion, user decides", body, name)
+
+    def test_rerun_only_with_free_capacity(self):
+        merge = " ".join(self.docs["references/merge.md"].split())
+        self.assertIn("**only with free capacity and once per job**", merge)
+        self.assertIn("below 0.5", merge)
+
+    def test_repairs_go_to_the_build_chain(self):
+        self.assertIn("build-chain.py", self.docs["references/merge.md"])
+        self.assertNotIn("codex-task.sh", self.docs["references/merge.md"])
+
+    def test_dev_project_runs_as_a_lead_task(self):
+        self.assertIn("references/who-decides.md", self.docs["SKILL.md"])
+        roles = " ".join(self.docs["references/who-decides.md"].split())
+        for needle in ("lead-register.py set", "--kind other", "machine.py\" heavy run <project> --holder"):
+            self.assertIn(needle, roles)
+
+
 if __name__ == "__main__":
     unittest.main()

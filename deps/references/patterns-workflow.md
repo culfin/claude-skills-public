@@ -6,15 +6,15 @@ Apply to every ecosystem. Numbers are stable across files — other references c
 
 6. **Runtime deps need individual validation** — Merge one at a time with `typecheck + lint + test` after each. This catches the exact culprit on failure.
 
-9. **Impact analysis is the core value** — NEVER skip it. The user MUST see changelog summaries, code suggestions, and breaking changes for every PR before it's merged. This is what makes /deps better than manual Dependabot merging.
+9. **Impact analysis is the core value** — NEVER skip it. Show changelog summaries, code suggestions, and breaking changes for every PR before it's merged (shown, not a question that waits). This is what makes /deps better than manual Dependabot merging.
 
-10. **Auto-promote after merge** — After all merges + CI green + code suggestions handled, automatically create the promote PR. Don't wait for a separate `/deps promote` command. The only manual step is the PR merge on GitHub.
+10. **Auto-promote after merge** — After all merges + CI green + code suggestions handled, automatically create the promote PR. Don't wait for a separate `/deps promote` command. Then merge it too (promote.md step 4): no manual step, unless it ships a live-database change or another owner matter.
 
 11. **Promote PR: always "Create a merge commit"** — NEVER use "Rebase and merge" for promote PRs. Rebase creates new commit SHAs on prod, causing main and prod to diverge. Merge commit keeps branches in sync.
 
 13. **Major updates are NOT skipped** — Wave 3 handles all major version bumps. Deep changelog analysis, usage scan, risk assessment (low/medium/high), and automatic migration for medium-risk updates. Only truly high-risk updates (unclear migration, infrastructure mismatch) are skipped with detailed explanation. See merge.md "Wave 3: Major Updates".
 
-14. **Sync back after a promote merge — in the same session** — After the promote PR is merged on GitHub, prod has a merge commit that main doesn't. Merge prod back into main in the same session (promote.md Step 5) so `main..prod` stays at zero. If it is skipped, nothing detects it later — and nothing has to: a promote merge node is merge-only divergence, not drift (Safety Rule 12).
+14. **Sync back after a promote merge — in the same session** — After the promote PR is merged, prod has a merge commit that main doesn't. Merge prod back into main in the same session (promote.md Step 5) so `main..prod` stays at zero. If it is skipped, nothing detects it later — and nothing has to: a promote merge node is merge-only divergence, not drift (Safety Rule 14).
 
 15. **NEVER resolve promote PR conflicts on prod** — If a promote PR has conflicts, close the PR, merge prod into main (resolve conflicts there), then recreate the PR. Pushing directly to prod violates Safety Rule #2 and causes divergence. See promote.md "Handle PR conflicts".
 

@@ -28,7 +28,14 @@ Automates the Dependabot PR lifecycle: analyze, merge, test, promote.
 
 `$DEPS_DIR` is the directory of this `SKILL.md` (wherever the host installed it). The helper scripts in
 `$DEPS_DIR/scripts/` are read-only and need only `python3` and `gh`. On hosts other than Claude Code
-(e.g. Codex) read `runtime.md` first.
+(e.g. Codex) read `runtime.md` first. `$DEV_SCRIPTS` is the `scripts/` folder of the `dev` skill (beside this one:
+`$DEPS_DIR/../dev/scripts`); deps uses its merge helper `merge-when-green.py`, its capacity config and its build chain.
+
+## Who decides
+
+deps decides merge method, merges, reverts, sync-back, the promote merge and code suggestions itself, never asking;
+the owner only a live-database change, payments, secrets, messages to real people, store releases. With `ROADMAP.md`
+a changing run is a task the lead started. Before any changing run: `references/who-decides.md`.
 
 ## Routing
 
@@ -55,13 +62,10 @@ OWNER_REPO=$(gh repo view --json nameWithOwner -q .nameWithOwner)
 python3 "$DEPS_DIR/scripts/collect_prs.py" --repo "$OWNER_REPO" --base "$DEV_BRANCH" | jq length
 
 # Count open security alerts by severity (SEPARATE signal from PRs — transitive vulns have NO PR)
-OWNER_REPO=$(gh repo view --json nameWithOwner -q .nameWithOwner)
 gh api repos/$OWNER_REPO/dependabot/alerts --paginate -X GET -f state=open 2>/dev/null \
   | jq -r 'group_by(.security_advisory.severity)[] | "\(.[0].security_advisory.severity|ascii_upcase): \(length)"'
 
-# Check last report
-ls -la .deps/last-report.md 2>/dev/null
-
+ls -la .deps/last-report.md 2>/dev/null   # last report
 # Check dev↔prod diff (both directions)
 git fetch origin $PROD_BRANCH 2>/dev/null
 MAIN_AHEAD=$(git rev-list --count origin/$PROD_BRANCH..origin/$DEV_BRANCH 2>/dev/null)
@@ -86,7 +90,7 @@ Dependency Status:
 ```
 **If security alerts > 0:** note that alerts are distinct from update PRs (transitive vulns
 have no PR) and point to `/deps audit` to fix them, or `/deps check` to analyze read-only.
-Show the `⚠️` and the sync offer **only when `PROD_OWN_CONTENT == 1`**. When `PROD_AHEAD > 0`
+Show the `⚠️` **only when `PROD_OWN_CONTENT == 1`**. When `PROD_AHEAD > 0`
 but `PROD_OWN_CONTENT == 0`, render it as in-sync, e.g.:
 `  prod ahead of main:  23 commits (merge-only — in sync, no drift)`
 
@@ -98,13 +102,9 @@ Available commands:
   /deps promote — Promote to production
 ```
 
-**If prod holds content main lacks (`PROD_OWN_CONTENT == 1`):** show what it is
-(`git diff origin/$DEV_BRANCH "$MERGED"` — the content a merge would bring in; on conflict,
-`git log --oneline origin/$DEV_BRANCH..origin/$PROD_BRANCH`), then offer to sync:
-"⚠️ prod contains changes main doesn't have (a hotfix or a conflict resolution on prod). Should I merge prod into main?"
-If yes → run the sync-back (see promote.md Step 5).
-
-**If prod is ahead only by merge commits (`PROD_AHEAD > 0` but `PROD_OWN_CONTENT == 0`):** do NOT warn and do NOT offer a sync. This is the expected steady state for a merge-commit promote workflow without sync-back (main is the linear trunk; prod accumulates promote merge nodes). main already holds all the content, so there is no drift to fix.
+**`PROD_OWN_CONTENT == 1`:** show what it is (`git diff origin/$DEV_BRANCH "$MERGED"`; on conflict `git log --oneline
+origin/$DEV_BRANCH..origin/$PROD_BRANCH`), sync it without asking (promote.md, pre-flight step 3; in a /dev project the next deps task does) and say so.
+**Ahead only by merge commits:** no warning, no sync: the normal state of a merge-commit promote; no drift.
 
 ## Safety Rules (NON-NEGOTIABLE)
 
@@ -115,13 +115,15 @@ These rules apply to ALL commands. Never skip or work around them.
 3. **Never rewrite git history** — always `git revert` (new commit), never `git reset --hard`
 4. **Never merge while something else merges Dependabot PRs** — an *enabled* workflow that merges or auto-merges them, or GitHub auto-merge switched on for a PR. A disabled or unrelated workflow file is not a blocker (check in merge.md step 6); a real competitor → STOP, run setup first
 5. **Always run local validation after every runtime merge** — typecheck + lint + unit tests; revert and stop on failure. Dev-deps: validate once after all.
-6. **Always wait for CI before promote** — E2E/Playwright runs on GitHub CI, not locally; promote (auto or manual) requires green CI
+6. **Always wait for CI before promote** — E2E/Playwright runs on GitHub CI, not locally; the promote and its merge require green CI
 7. **Always land reverts immediately** — dev branch must never stay broken
 8. **Always persist the report** — `/deps promote` depends on it
-9. **Merge via GitHub API, with a method the repo allows** — `gh pr merge --$METHOD --delete-branch` (squash where allowed), not local git merge. Where the dev branch takes changes only by PR, own commits go through a PR too, never by an admin's direct push. Both: `references/own-commits.md`
+9. **Merge through the merge helper, with the method the repo allows** — `python3 "$DEV_SCRIPTS/merge-when-green.py" --repo <checkout> --pr <N> --method $METHOD` (it waits for green CI and for free runner capacity: no job waiting for a runner, checked twice), never a local git merge, and `gh pr merge` only where the dev skill is not installed. Where the dev branch takes changes only by PR, own commits go through a PR too, never by an admin's direct push. Both: `references/own-commits.md`
 10. **Detect test scripts from package.json** — never guess script names, read them
 11. **Fix ALL warnings after merges** — lint, build, and test output must be warning-free before report
-12. **Prod must never hold content main lacks** — decided by content, not by commit topology: merge prod into main in memory (`git merge-tree`, see Status) and compare with main's tree. Equal → in sync, even if prod is ahead by promote merge commits; do NOT sync-merge for topology alone. Different → a hotfix or a conflict resolution landed on prod; sync prod back into main (promote.md Step 5) and rerun checks. Counting `--no-merges` commits is not enough: content inside a merge commit is invisible to it.
+12. **CI reruns only with free capacity** — several unrelated timeouts at once = a saturated runner pool, not a broken update; rerun failed jobs only while the pool's load is below half (`merge.md`, "Wait for CI"), once per job.
+13. **Repairs after an update go to the build chain** — type, lint and test failures from an update that touch nothing sensitive: `$DEV_SCRIPTS/build-chain.py` (Codex, then Kimi, then Claude); Claude reviews the diff (`merge.md`, Wave 3 step 4c).
+14. **Prod must never hold content main lacks** — decided by content, not by commit topology: merge prod into main in memory (`git merge-tree`, see Status) and compare with main's tree. Equal → in sync, even if prod is ahead by promote merge commits; do NOT sync-merge for topology alone. Different → a hotfix or a conflict resolution landed on prod; sync prod back into main (promote.md Step 5) and rerun checks. Counting `--no-merges` commits is not enough: content inside a merge commit is invisible to it.
 
 ## Branch Strategy
 
