@@ -448,7 +448,7 @@ class CodexReviewTests(unittest.TestCase):
         self.assert_clean()
 
     def test_denied_tooling_keeps_a_finished_review(self):
-        # 12 finished reviews in five days were thrown away for such a remark (v4.80.0).
+        # 12 finished reviews in five days were thrown away for such a remark (v4.81.0).
         for note in ("The sandbox denied access to the global dev skill, so the review used the supplied analyzer files",
                      "Vitest was unavailable in the checkout, and the sandbox denied access to the dev skill file",
                      "The sandbox denied access to the review-changes skill and the optional design detector was not run",

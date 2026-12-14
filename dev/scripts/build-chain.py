@@ -10,7 +10,7 @@ Owner's rule (09.12.2026), for the Implementer and the Fix agent (attempts 1 and
      says no (codex-build.sh asks `codex-quota.py quota --for build`: free under 70% of the week, burn in the last
      48 h before the reset under 95%, in the last 12 h under 100%; tight, exhausted, unknown: no). Codex fails about one run in six: then step 2.
   2. Kimi (`opencode-task.py run --models kimi`) builds when `opencode-task.py quota` says free, unless the owner
-     waits for the task (--owner-waits: Kimi is about 6x slower), and only where Codex was allowed (a project with
+     waits for the task (--owner-waits: Kimi is slower), and only where Codex was allowed (a project with
      `builder: claude` gets no Kimi), and only on a clean worktree (Codex's partial changes kept with
      --keep-partial, or `partial: not touched` in --out, skip Kimi). At a Claude usage limit (--claude-limit)
      Kimi builds whatever the owner, the builder setting or its quota say (Claude cannot), with Hy4 after
@@ -26,7 +26,8 @@ Run from inside the task's clean worktree at --head; --out is a file outside it.
 `route: claude (<reasons>)`. Exit 0 = Codex or Kimi left the changes uncommitted in the worktree and --out holds
 the worker's report (`builder: codex` or `worker: opencode-task`): review it like any implementation. Exit 3 =
 Claude builds on the same worktree (the workers reset it; one that changed git state leaves it: inspect it
-first); --out holds the reasons. Exit 2 = usage error.
+first); --out holds the reasons. Exit 2 = the call is wrong (dirty worktree, --out inside it, not at --head ...):
+nothing was built, last line `call error: ...`. Correct it and run the chain again; Claude does not take over.
 
 A worker that hangs is stopped after --timeout-min plus 5 minutes (SIGTERM to its process group, time for its
 cleanup, then SIGKILL) and counts as failed. A Kimi run without the sandbox prints `kimi: sandbox: OFF - ...`.
@@ -121,6 +122,13 @@ def call(cmd, limit):
     return p.returncode, (lines[-1].strip() if lines else ""), off
 
 
+def call_error(last):
+    """A worker refused the call itself (its exit 2): the caller corrects it; Claude building instead would hide it."""
+    print(f"call error: {last or 'usage'} - nothing was built: commit or move what the worktree holds, put --brief and "
+          "--out outside it, then run the chain again; this is no reason for Claude to build", flush=True)
+    return 2
+
+
 def cmd_run(a):
     if not os.path.isfile(a.brief):
         print("build-chain.py: no such --brief file", file=sys.stderr)
@@ -153,6 +161,8 @@ def cmd_run(a):
             step("codex: ok")
             step("route: codex")
             return 0
+        if rc == 2:
+            return call_error(last)
         why = last if last.startswith("fallback: ") else f"fallback: {last or 'exit ' + str(rc)}"
         if rc is None:
             why = "fallback: timeout (killed)"
@@ -165,7 +175,7 @@ def cmd_run(a):
 
     kimi = worker("DEV_CHAIN_OPENCODE", "opencode-task.py")
     if a.owner_waits and not a.claude_limit:
-        step("kimi: skipped (the owner waits for this task; Kimi is about 6x slower)")
+        step("kimi: skipped (the owner waits for this task; Kimi is slower)")
     elif a.attempt == 2 and not a.claude_limit:
         step("kimi: skipped (second attempt at a finding: Codex, then Claude)")
     elif not codex_ok and not a.claude_limit:
@@ -192,6 +202,8 @@ def cmd_run(a):
                 step("kimi: ok")
                 step("route: kimi")
                 return 0
+            if rc == 2:
+                return call_error(last)
             why = "fallback: timeout (killed)" if rc is None else (
                 last if last.startswith("fallback: ") else f"fallback: {last or 'exit ' + str(rc)}")
             step(f"kimi: {why}")
