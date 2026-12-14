@@ -67,30 +67,49 @@ UNVERIFIED = re.compile(
     r"|nothing (?:was )?(?:read|checked)|no files? (?:were |was )?read"
     # The sandbox blocking a test run or network is normal; only blocked reads mean nothing was checked.
     r"|sandbox (?:denied|blocked)(?: \w+){0,2} (?:reads?|reading|files?|access|opening)", re.I)
-# A refusal that says nothing about the review: the refused thing is tooling Codex does not need (its
-# skills are replaced by the analyzer files, tests may stay unrun). Anything unnamed or unknown counts
-# as review material, so a new wording ends as a fallback, never as a pass.
-REFUSAL = re.compile(r"(?i)^(?:could|unable|not able|sandbox (?:denied|blocked|cleanup failed))")
-TOOLING = re.compile(
-    r"(?i)\bskills?\b|\b(?:pnpm|npm|yarn|cargo|uv|pip)\b|\bnode_modules\b|\bdependenc(?:y|ies)\b|\bdocker\b|\bdaemon\b"
-    r"|\b(?:browser|playwright|chrome|chromium|simulator)\b|\bnetwork\b|\bcache\b|\bcleanup\b|(?<!\S)\.env\b")
+# A refusal that says nothing about the review: every refused thing is tooling Codex does not need (its
+# skills are replaced by the analyzer files, tests may stay unrun). These are lists of what is known, read
+# as a whole phrase: anything else counts as review material, so a new wording ends as a fallback, never as a pass.
+SKILL = r"(?:/?dev|web[- ]design(?:[- ]guidelines)?|review-changes|(?:scan-)?similar-bugs|scan|security-audit|rust[- ]review)"
+TOOL = (r"(?:(?:the|a|an|its|their) )?(?:(?:global|installed|local) )?(?:"
+        rf"(?:{SKILL}(?:(?:, | and | or |, and |, or )(?:the )?{SKILL})* )?skills?(?: (?:files?|instructions?))?"
+        r"|(?:pnpm|npm|yarn|cargo|uv|pip)(?: package)?(?: (?:store|cache))?(?: lock(?: file)?)?|node_modules"
+        r"|docker(?: (?:daemon|socket|engine))?|chrome|chromium|playwright browsers?|browser|simulator|network)(?: access)?")
+TOOLS = rf"{TOOL}(?:(?:, | and | or |, and |, or ){TOOL})*(?: (?:at|in|under) (?:docker|pnpm))?"
+REFUSED = (r"(?:(?:could(?: not|n't)|unable to|not able to) (?:read|open|access)|sandbox (?:denied|blocked)"
+           rf"(?: (?:read )?access to| reading| opening)?) {TOOLS}|sandbox cleanup failed")
+# What may follow from it: the analyzer files were used, or tests did not run.
+CHECKS = (r"(?:(?:the|optional|live|browser|container|docker|unit|integration|end-to-end|e2e|and) ){0,6}"
+          r"(?:tests?|checks?|rendering|verification|vitest|playwright|design detector)")
+UNRUN = (rf"{CHECKS}(?: and {CHECKS}){{0,3}} (?:(?:was|were) (?:not run|skipped|unavailable)|(?:could|did) not (?:be )?run)"
+         r"(?: in the checkout)?")
+USED = r"(?:i|(?:the|this) review) (?:used|followed) the supplied analyzer (?:files?|instructions?|contracts?)"
+HARMLESS = re.compile(rf"(?i)({REFUSED})(?:,? (?:so|and|because) (?:(?:the )?{REFUSED}|{UNRUN}|{USED}))*[.;]?\s*")
+# The same before it; what is left there must not say that anything else was missing.
+NO_PACKAGES = (r"(?:(?:project|playwright) )?dependencies were (?:absent|unavailable)"
+               r"|the checkout has no installed dependencies")
+GONE = rf"{TOOLS} (?:was|were) (?:unreadable|inaccessible|unavailable)"
+KNOWN_GAP = re.compile(rf"(?i)\b(?:{REFUSED}|{UNRUN}|{NO_PACKAGES}|{GONE})(?![\w/-]|\.\w)")
+# "pnpm could not open its store": the subject says whose. `\0` marks the match under check.
+OWNER = re.compile(r"(?i)\b(pnpm|npm|yarn|cargo|uv|pip) (\0?could(?: not|n't) (?:read|open|access)) its\b")
 MATERIAL = re.compile(
     r"(?i)\b(?:diffs?|patch(?:es)?|briefs?|context|requirements?|inputs?|specs?|criteria|criterion|plans?|roadmap"
     r"|checkout|clone|sources?|repo(?:sitory)?|code|commits?|phase|reports?|docs?|documentation|analyzers?|prompt"
     r"|everything|anything|every|all|any|both|rest|others?|remaining|most|several)\b")
-# Only next to the refused thing itself; in the consequence ("so the tests did not run") they are normal.
 CODE_PARTS = re.compile(
     r"(?i)\b(?:tests?|modules?|components?|functions?|class(?:es)?|migrations?|schemas?|handlers?|routes?|configs?"
     r"|configuration|scripts?|lockfile|manifest|under review)\b")
-# A file name or a path inside the repository; `.env*` and an installed skill (absolute path) are tooling.
+# A file name or a path inside the repository.
 FILE_NAME = re.compile(r"(?<![\w./~-])(?!\.env\b)(?![~/]\S*/skills/)[\w.~/-]*(?:\w\.[A-Za-z]\w{0,5}\b|\w/\w)")
-CONSEQUENCE = re.compile(r"(?i),? (?:so|because|which|but)\b|, (?:and|while) ")
-NEGATED = re.compile(r"(?i)\b(?:not|no|never|without|skipped|unread|unreviewed|unchecked|nothing|partly|only"
-                     r"|inaccessible|unreadable|unavailable|denied|blocked|refused)\b|n't\b")
+NEGATED = re.compile(r"(?i)\b(?:not|no|none|never|neither|nor|without|unable|only|partly|skipped|missing|absent|fail(?:ed|s|ure)?|nothing"
+                     r"|un(?:read|reviewed|checked|opened|seen)|inaccessible|unreadable|unavailable|denied|blocked|refused)\b|n't\b")
+# Next to a rescued refusal, the rest of the summary must not say that something stayed unread.
+UNREAD = re.compile(r"(?i)(?:\b(?:not|never|without|nor)|n't)\b(?: \w+){0,2} (?:read|review|open|inspect|check|examin|see|access|look)"
+                    r"(?:ed|ing|e|ned|able)?\b|\bun(?:read|reviewed|checked|opened|readable)\b")
 # The same in other words, anywhere in the summary: "The phase diff was inaccessible".
 UNREACHED = re.compile(r"(?i)(?<!\S)(\S+)(?: files?)? (?:was|were|is|are|remained|stayed) (?:\w+ )?"
                        r"(?:inaccessible|unreadable|unavailable|denied|blocked|refused|not (?:readable|accessible|available))\b")
-CORE = re.compile(r"(?i)diffs?|patch(?:es)?|sources?|code|checkout|clone|repo(?:sitory)?")
+CORE = re.compile(r"(?i)(?:changed|modified|all)(?: files)?|changes?|diffs?|patch(?:es)?|sources?|code|checkout|clone|repo(?:sitory)?")
 REPLACED = re.compile(r"(?i)\b(?:used?|using|reconstructed|instead|from|via)"
                       r"(?:\s+(?!(?:to|brief|report|summar\w+)s?\b)[\w'-]+){0,5}\s+(?:diff|git|checkout|clone|commits?|parent)\b")
 EARLIER = re.compile(r"(?i)\b(?:earlier|previous|prior|older)\b[^,;]*$")
@@ -392,24 +411,17 @@ def core_unreached(text):
     return None
 
 
+def plain(text):
+    """`text` with tooling named by its path or its owner in the words the lists know."""
+    text = TOOL_PATH.sub(lambda m: "docker" if "docker" in m.group(0) else "pnpm", text)
+    return OWNER.sub(r"\2 the \1", text)
+
+
 def only_tooling(text, hit):
-    """True if the match is a refusal of tooling and its sentence names nothing that was to be reviewed."""
-    if not REFUSAL.match(hit.group(0)):
-        return False
+    """True if the match is a refusal of known tooling and its sentence says nothing else that could matter."""
     start, end = bounds(text, hit)
-    rest = TOOL_PATH.sub(lambda m: "docker" if "docker" in m.group(0) else "pnpm", text[hit.end():end])
-    cut = CONSEQUENCE.search(rest)
-    refused, after = (rest[:cut.start()], rest[cut.start():]) if cut else (rest, "")
-    refused = hit.group(0) + refused
-    # "pnpm could not open its store": the subject says whose.
-    owner = " ".join(text[start:hit.start()].split()[-3:]) if re.search(r"(?i)\bits\b", refused) else ""
-    if not TOOLING.search(refused + " " + owner):
-        return False
-    if MATERIAL.search(refused) or CODE_PARTS.search(refused) or FILE_NAME.search(refused):
-        return False
-    if any(unreached(m.group(1)) for m in UNREACHED.finditer(text[start:hit.start()])):
-        return False
-    return not (NEGATED.search(after) and (MATERIAL.search(after) or FILE_NAME.search(after)))
+    before, refusal = plain(text[start:hit.start()] + "\0" + text[hit.start():end]).split("\0")
+    return bool(HARMLESS.fullmatch(refusal)) and not NEGATED.search(KNOWN_GAP.sub(" ", before))
 
 
 def check(args):
@@ -432,7 +444,7 @@ def check(args):
     if isinstance(answer, dict):
         if str(answer.get("blocked_reason", "")).strip():
             return "codex could not check: " + cell(answer["blocked_reason"])[:200]
-        said = " ".join(answer["checked"].split()) if isinstance(answer.get("checked"), str) else ""
+        said = " ".join(answer["checked"].replace("\0", " ").split()) if isinstance(answer.get("checked"), str) else ""
         for hit in UNVERIFIED.finditer(said):
             if not only_tooling(said, hit):
                 return f'codex could not check ("{hit.group(0)}"): ' + sentence(said, hit)
@@ -440,6 +452,10 @@ def check(args):
         hit = core_unreached(said)
         if hit:
             return f'codex could not check ("{hit.group(0)}"): ' + sentence(said, hit)
+        rest = KNOWN_GAP.sub(" ", plain(said))
+        hit = UNREAD.search(rest) if notes else None
+        if hit:
+            return f'codex could not check ("{hit.group(0)}"): ' + sentence(rest, hit)
         if answer.get("files_read") == 0:
             return "codex read no files"
     problems = errors(answer, schema)
@@ -471,14 +487,14 @@ def finished(log):
     for path in glob.glob(os.path.join(sessions, "*", "*", "*", f"rollout-*{m.group(1)}.jsonl")):
         with open(path, encoding="utf-8", errors="replace") as fh:
             for line in fh:
-                if '"task_complete"' not in line:
+                if '"task_complete"' not in line and '"task_started"' not in line:
                     continue
                 try:
                     event = json.loads(line)["payload"]
                 except (ValueError, KeyError, TypeError):
                     continue
-                if isinstance(event, dict) and event.get("type") == "task_complete":
-                    answer = event.get("last_agent_message")
+                if isinstance(event, dict) and event.get("type") in ("task_complete", "task_started"):
+                    answer = event.get("last_agent_message")        # None once another turn began
     return answer if isinstance(answer, str) and answer.strip() else None
 
 

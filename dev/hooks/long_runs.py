@@ -12,7 +12,7 @@ Never: background calls and commands with a /dev helper (they bring their own ru
 run (a commit message, a comment, a grep, an echo, a heredoc) is none.
 This is a nudge, not a barrier, and no shell parser: a command it cannot read for certain (`&`, escapes, a
 command substitution in quotes, `unset`, `eval`, …) is neither denied nor evidence. When one more case turns up,
-extend UNSURE, not the parsing.
+extend UNSURE, not the parsing. The same for the directory: a `cd` in a group, a pipe or a branch is unsure.
 """
 import json
 import os
@@ -26,13 +26,16 @@ HELPER = re.compile(r"\b(?:machine|base-run|merge-when-green|gate-check|build-ch
 # Quoted text, comments and continued lines in one pass; a backslash, quote or backtick left over is UNSURE.
 QUOTED = re.compile(r"\"(?:\\.|[^\"\\])*\"|\$?'[^']*'|(?<![^\s;&|()])#[^\n]*|\\\n|[\\\"'`]", re.S)
 MAX_COMMAND = 20000
-# Commands that may change the variables unseen.
-UNSURE = {"unset", "eval", "source", ".", "declare", "typeset", "readonly", "local"}
+# Commands that may change the variables or the directory unseen, or whose body may not run.
+UNSURE = {"unset", "eval", "source", ".", "declare", "typeset", "readonly", "local",
+          "pushd", "popd", "builtin", "alias", "case", "function"}
+DEFINITION = re.compile(r"\(\s*\)")               # `f() { … }` runs nothing yet
+BRANCH = re.compile(r"\s*(?:do|then|else|elif|if|!|for|while|until|select)(?:\s|$)")
 KEYWORDS = re.compile(r"^\s*(?:(?:do|then|else|elif|if|!)(?:\s+|$))*")
 MASKED = "\n;&|(){}<>"                         # shell signs inside quotes, kept apart from real ones
 MASK = {ord(c): 0xE000 + i for i, c in enumerate(MASKED)}
 UNMASK = {v: chr(k) for k, v in MASK.items()}
-SEPARATOR = re.compile(r"&&|\|\|?|[\n;(){}]")
+SEPARATOR = re.compile(r"(&&|\|\|?|[\n;(){}])")
 REDIRECT = re.compile(r"(?:\d?|&)>>?\s*(?:&\d|[^\s;&|()]+)|<\s*[^\s;&|()]+")
 WORD = re.compile(r"(?:\"(?:\\.|[^\"\\])*\"|'[^']*'|[^\s\"'])+", re.S)
 ASSIGN = re.compile(r"\w+=")
@@ -125,34 +128,55 @@ def _quote(match):
 
 
 def _commands(cmd):
-    """The simple commands of `cmd`, without redirections; raises Unsure."""
+    """(simple command, sign before it, sign after it, whether a group or branch began before it) for each
+    command of `cmd`, without redirections; raises Unsure."""
     if len(cmd) > MAX_COMMAND:
         raise Unsure
     cmd = re.sub(r"\$\{[^{}()\"'`\\]*\}", "$V", cmd)
     cmd = REDIRECT.sub(" ", QUOTED.sub(_quote, cmd))
-    if "&" in cmd.replace("&&", ""):
+    if "&" in cmd.replace("&&", "") or DEFINITION.search(cmd):
         raise Unsure
-    for segment in SEPARATOR.split(cmd):
+    parts = SEPARATOR.split(cmd) + [";"]
+    before, nested = ";", False
+    for segment, after in zip(parts[::2], parts[1::2]):
+        nested = nested or bool(BRANCH.match(segment))
         segment = KEYWORDS.sub("", segment)
         if segment.strip():
-            yield segment
+            yield segment, before, after, nested
+            before = after
+        elif after != "\n":                     # a line may end after `&&` or `|`
+            before = after
+        nested = nested or after in "({"
 
 
 def runs(cmd, cwd, resolve):
     """[(directory, run)] for each test or build run in `cmd` (heredoc bodies already blanked), and
     (directory, None) for each other command that may take time; only the latter if `cmd` is unsure."""
     out, base, exported = [], cwd, []
+    chain, maybe = True, False                  # only `cd` so far in this `&&` chain; a `cd` in it may not have run
     try:
-        for segment in _commands(cmd):
+        for segment, before, after, nested in _commands(cmd):
             words = WORD.findall(segment)
+            if before not in ("&&", "|"):
+                if maybe:
+                    base = os.path.join(base, "$")
+                chain, maybe = before != "||", False
             if words[0] in UNSURE or words[0] == "set" and re.search(r"\s-\w*a", segment):
                 raise Unsure
             if words[0] == "cd":
+                if nested or "|" in (before, after):
+                    raise Unsure                # a subshell or a branch: the directory may stay as it was
                 # An unknown directory is marked with `$`, until the next absolute one: no evidence, see long_run.
                 target = (segment.split(None, 1) + [""])[1].strip()
                 if "$" not in base or target.strip("\"'")[:1] in ("/", "~"):
-                    base = resolve(target, base) or os.path.join(base, "$")
+                    base = target[:1] != "-" and resolve(target, base) or os.path.join(base, "$")
+                maybe = maybe or not chain
                 continue
+            chain = False
+            if words[0] not in ("export", "echo"):
+                wrapped = _command(words)[1][:1]
+                if wrapped and wrapped[0] != words[0] and wrapped[0] in UNSURE | {"cd"}:
+                    raise Unsure
             if words[0] == "export":
                 if not all(ASSIGN.match(w) for w in words[1:]):
                     raise Unsure

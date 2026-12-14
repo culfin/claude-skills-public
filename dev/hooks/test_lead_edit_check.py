@@ -286,6 +286,38 @@ class LongRunCheck(HookCase):
         self.ran("cd \"$PACKAGE\" && cd .. && pnpm test", 200)
         self.assertIsNone(self.bash("pnpm test"))
 
+    def test_directory_that_is_not_certain_passes(self):
+        # A `cd` in a subshell, a pipe or a branch does not (always) reach the run after it.
+        os.makedirs(os.path.join(self.repo, "web"))
+        self.ran("cd web && pnpm test", 90)
+        self.assertIsNotNone(self.bash("cd web; pnpm test"))
+        for cmd in ("(cd web; true); pnpm test", "(cd web && true) && pnpm test", "( cd web ); pnpm test",
+                    "pushd web; popd; pnpm test", "cd web; pushd ..; pnpm test", "pushd web; pnpm test",
+                    "echo $(cd web; pwd); pnpm test", "{ cd web; } | cat; pnpm test", "cd web | cat; pnpm test",
+                    "true | cd web; pnpm test", "false && cd web; pnpm test", "true || cd web; pnpm test",
+                    "if false; then cd web; fi; pnpm test", "for d in $X; do cd web; done; pnpm test",
+                    "(true; cd web); pnpm test", "cd web; cd -; cd ..; cd web; cd - >/dev/null; pnpm test",
+                    "command cd ..; cd web; builtin cd ..; pnpm test", "A=1 cd ..; cd web; A=1 cd ..; pnpm test"):
+            with self.subTest(cmd):
+                self.assertIsNone(self.bash(cmd))
+                self.ran(cmd, 90)
+                self.assertIsNone(self.bash("pnpm test"))
+                self.ran("pnpm test", 5)
+                self.ran("cd web && pnpm test", 90)
+        for cmd in ("git status && cd web && pnpm test --silent", "cd web || exit 1; pnpm test --color",
+                    "cd web; (pnpm test --quiet)"):
+            with self.subTest(cmd):
+                self.assertIsNotNone(self.bash(cmd))
+
+    def test_definition_or_case_branch_is_no_run(self):
+        self.ran("pnpm test", 200)
+        for cmd in ("f() { pnpm test; }", "f () { pnpm test; }; git status", "function f { pnpm test; }",
+                    "f()\n{\n  pnpm test\n}", "case $1 in a) pnpm test;; esac", "case $1 in\n  a)\n    pnpm test\n    ;;\nesac",
+                    "if true; then case x in a) pnpm test;; esac; fi"):
+            with self.subTest(cmd):
+                self.assertIsNone(self.bash(cmd))
+        self.assertIsNotNone(self.bash("echo 'f() { case'; pnpm test"))
+
     def test_run_named_by_a_variable_is_no_evidence(self):
         # `vitest run $F` is another run each time
         self.ran("F=src/a.test.ts; pnpm vitest run $F", 200)

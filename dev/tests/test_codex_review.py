@@ -110,7 +110,7 @@ if kind == "check":
 else:
     answer = os.environ.get("STUB_ANSWER", "")
     print("tokens used\n12.345")
-if mode in ("linger", "linger-writing", "unfinished", "failed-turn"):
+if mode in ("linger", "linger-writing", "unfinished", "failed-turn", "next-turn"):
     # Codex 0.175: the session log has the finished turn at once, `-o` is written only after a shutdown
     # that can hang for minutes on a loaded machine.
     sid = "019f0000-0000-7000-8000-00000000abcd"
@@ -121,7 +121,9 @@ if mode in ("linger", "linger-writing", "unfinished", "failed-turn"):
               {"type": "response_item", "payload": {"type": "message", "role": "assistant"}}]
     if mode != "unfinished":
         events.append({"type": "event_msg", "payload": {"type": "task_complete", "turn_id": "t",
-                       "last_agent_message": answer if mode.startswith("linger") else None}})
+                       "last_agent_message": None if mode == "failed-turn" else answer}})
+    if mode == "next-turn":        # answered, then a new turn began: the old answer is not the final one
+        events.append({"type": "event_msg", "payload": {"type": "task_started", "turn_id": "u"}})
     for name, es in (("rollout-a-" + sid, events), ("rollout-b-019f0000-0000-7000-8000-00000000ffff", [
             {"type": "event_msg", "payload": {"type": "task_complete", "last_agent_message": "another run"}}])):
         with open(os.path.join(day, name + ".jsonl"), "w") as fh:
@@ -458,7 +460,15 @@ class CodexReviewTests(unittest.TestCase):
                      "Vitest was unavailable because the checkout has no installed dependencies and the sandbox "
                      "denied pnpm store access",
                      "Vitest could not run because dependencies were absent and pnpm could not open its store lock",
-                     "Three unrelated old-prefix checks could not read .env.example",
+                     "Used the supplied analyzer files because the sandbox denied access to the /dev skill file",
+                     "Vitest and browser end-to-end checks could not run because project dependencies were unavailable "
+                     "and pnpm could not access its store",
+                     "The live Docker test was not run, and the sandbox denied access to the dev skill",
+                     "The sandbox denied access to the Rust review skill",
+                     "The sandbox denied access to the scan skill file, so the review followed the supplied "
+                     "analyzer contract",
+                     "Could not read the skill file or the pnpm store",
+                     "The sandbox denied access to the Docker daemon, so the container tests did not run",
                      "The integration test left temporary directories when sandbox cleanup failed",
                      "Browser tests were unavailable because the sandbox denied access to Chrome",
                      "Container tests did not run because the sandbox denied access to /var/run/docker.sock",
@@ -470,6 +480,10 @@ class CodexReviewTests(unittest.TestCase):
                 lines = self.out.read_text().splitlines()
                 self.assertIn("Sandbox note: " + note, [l.rstrip(".") for l in lines])
                 self.assertIn("Result: 1 critical, 1 notes", lines)
+        # One finished review named the same skill a second time in other words.
+        self.assertEqual(self.run_review(answer=json.dumps(dict(VALID, checked="Vitest and browser rendering were "
+            "unavailable because the checkout has no installed dependencies and the sandbox denied pnpm store access. "
+            "The review-changes skill was unreadable, so the review used the supplied analyzer files")))[0], 0)
         # Missing side material, or a diff replaced by the repository's own, is a normal remark.
         for said in ("The fix brief and report were unavailable",
                      "Used the supplied fix summary because fixes6.md was unavailable",
@@ -514,7 +528,31 @@ class CodexReviewTests(unittest.TestCase):
                      "The phase diff was unavailable. I used the source code for a general review",
                      "The sandbox denied access to ~/.docker/checkouts/project/tests/fixtures/docker.sock",
                      "calc.py was unreadable and the sandbox denied access to the dev skill",
-                     "The sandbox denied access to src/docker.sock.ts"):
+                     "The sandbox denied access to src/docker.sock.ts",
+                     # Every refused thing must be known tooling; a word nobody thought of is review material.
+                     "Could not read the skill and the changed files",
+                     "Could not read the skill or the changes",
+                     "Could not read the skill, the changed files",
+                     "The sandbox denied access to the pnpm store or the changed files",
+                     "The sandbox denied access to the skill or the modified files",
+                     "The sandbox denied access to the skill or lib/ (blocked)",
+                     "The sandbox denied access to the skill file for the change set",
+                     "The sandbox denied access to the skill, and the changed files",
+                     "The sandbox denied access to the skill as well as the frobnicators",
+                     "The sandbox denied access to the frobnicator skill",
+                     "The sandbox denied pnpm store access and the changed files",
+                     "The sandbox denied access to the skill (and the changed files)",
+                     "The sandbox denied access to the skill: changed files too",
+                     "The sandbox denied access to the skill/changed files",
+                     "Could not read .env.example",
+                     # The same for what followed from it and for the rest of the summary.
+                     "The sandbox denied access to the dev skill, so the changed files were not read",
+                     "The sandbox denied access to the dev skill, so the findings are guesses",
+                     "The changed files were not readable and the sandbox denied access to the dev skill",
+                     "I did not open the changed files because the sandbox denied access to the dev skill",
+                     "The sandbox denied access to the dev skill. The changed files were not read",
+                     "I never opened the modules. The sandbox denied access to the dev skill",
+                     "The changed files were unreadable"):
             with self.subTest(note):
                 rc, out, err = self.run_review(answer=json.dumps(dict(VALID, checked=note)))
                 self.assertEqual(rc, 3, out + err)
@@ -554,7 +592,7 @@ class CodexReviewTests(unittest.TestCase):
         self.assertEqual(rc, 0, out + err)
 
     def test_unfinished_turn_still_times_out(self):
-        for mode in ("unfinished", "failed-turn"):
+        for mode in ("unfinished", "failed-turn", "next-turn"):
             with self.subTest(mode):
                 rc, out, err = self.run_review(mode=mode, DEV_CODEX_END_SEC="1", DEV_CODEX_TIMEOUT_SEC="4")
                 self.assertEqual((rc, out.strip()), (3, "fallback: timeout after 4 s"), err)
