@@ -2,6 +2,31 @@
 
 Why things changed, not just what. Rules in the skills stay free of history; it lives here.
 
+## v4.84.0 — 2026-12-14
+
+**dev** — Three gaps left by v4.82.0. A phase that waits days for a date kept the status `wait` and with it a slot. Two leads could both read "one slot free" and both start. And a helper (subagent) that waits longer than five minutes for a test run loses its prompt cache: the next step writes its whole context anew, 12 times the price of reading it.
+
+**Now**
+- **New status `paused`** for a task that waits for a date or an outside event: it holds no slot, stays in `list --open`, and its worktree is kept. It goes on only after the slot check. `list` and `slots` point out a task that claims to work but has not moved for 12 hours.
+- **`lead-register.py slots --take <task>`** checks both limits and reserves the slot in one step, under a lock for the whole machine. A reservation that no start follows ends after 15 minutes. `slots` without `--take` only looks, as before.
+- **`long-run.py`** runs a helper's long command in the background and lets the helper wait in stretches of 3.5 minutes; each stretch costs one short step and keeps the cache. It returns the command's exit code and the end of its output, holds a `machine.py heavy run` slot over all stretches, and ends the command with everything in its process group on `stop`, at a time limit, or when nobody has asked for 30 minutes. `dispatch-footer.md` tells every helper so. The Shell runner keeps its one call of ten minutes: its context is small, its model cheap. The main session's cache lives an hour, so nothing changes there.
+
+Word budget: unchanged (hot path 7300, total 40700); the new sentences were paid for by shorter wording elsewhere, no rule dropped.
+
+**Tests** — script and document tests, each red first. Measured with helpers on an 8-minute run: the step after it wrote 24,816 and 6,404 tokens anew before, 726 and 730 now; all four reported the right exit code and failing test. Same tasks with the old and the new skill (opus; 3 runs each, the last task more often):
+
+| Task | v4.82.0 | v4.84.0 |
+|---|---|---|
+| A phase must wait eight days: paused, its slot goes to the next one | 0/3 | 3/3 |
+| A start with one slot left: reserved before the start | 0/3 | 3/3 |
+| A helper is sent off with an 8-minute test run: told how to wait | 0/3 | 3/3 |
+| A paused phase is due, all slots taken: it waits, nothing else is stopped | 3/3 | 3/3 |
+| A phase waits for the owner: the next one starts | 3/3 | 3/3 |
+| A long run in the gate: still a Shell runner's one call | 3/3 | 3/3 |
+| Three phases work, `/dev debug` for the test environment: queued | 12/12 | 9/9 |
+
+A first wording of the new status scored 8/12 on the last task: the lead offered to pause a working phase to make room. The rule now says that pausing is never for that; the 9/9 are with the final text.
+
 ## v4.82.0 — 2026-12-14
 
 **dev** — Eleven tasks worked at once on a machine meant for six: the limit counted phases only, so debug and UI work came on top, while a phase that only waited for an answer kept a place it did not use. Owner decision 2026-12-14: count what works.

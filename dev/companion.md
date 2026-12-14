@@ -9,8 +9,7 @@ triage, before a draft, prototype or built view reaches the user.
 
 ### Ground Rule: Screens Show the User Interface — Nothing Else
 
-Every screen is **visual first**.
-Text is limited to captions and labels (one or two sentences per block).
+Text only as captions and labels (one or two sentences per block).
 
 **Never on a screen or prototype — always in the chat:** roadmaps, milestone overviews, plans, specs,
 strategy, trade-offs, architecture diagrams, findings, decision lists, legal reasoning.
@@ -18,7 +17,7 @@ strategy, trade-offs, architecture diagrams, findings, decision lists, legal rea
 | Content | Medium |
 |--------|--------|
 | Wireframes, mockups of views, forms, cards, dialogs; states of a view (empty, loading, error, filled), desktop/mobile, light/dark; real screenshots for review or acceptance, before/after | **Screen** |
-| A whole page, several tabs or views, a flow over steps (large draft) | **Prototype** (below) |
+| A large draft (below) | **Prototype** |
 | A look or behaviour choice | **Visual Companion** (`runtime.md`) |
 
 ### Mandatory Triggers in `/dev` — always, automatically
@@ -33,7 +32,7 @@ strategy, trade-offs, architecture diagrams, findings, decision lists, legal rea
 
 ### Show screen — the Procedure
 
-**"Show screen"** anywhere in this skill means this, without asking:
+**"Show screen"** anywhere in this skill means this:
 
 1. **Write the fragment** (a building block from `companion-screens.md`, no `<html>`/`<head>`) with the `Write`
    tool into `${TMPDIR:-/tmp}/dev-screens/<repo name>/src/<name>.html` — outside the repo, a new name per

@@ -1,9 +1,9 @@
 # Sources `/dev` builds on — update contract
 
 `/dev` reads or invokes skills it does not own; each update is checked against this contract **before** it
-becomes active: `fits` → applied by an update watcher; `unclear` or `conflict` → held back, old version stays
-active, the user decides with `/dev updates`. **Not covered:** `vibepolish` (in
-this repository, own review) and every skill `/dev` does not reference.
+becomes active: `fits` → applied by an update watcher; `unclear` or `conflict` → held back, old version stays,
+the user decides with `/dev updates`. **Not covered:** `vibepolish`
+(own review) and every skill `/dev` does not reference.
 
 ## Sources
 
@@ -38,9 +38,9 @@ of a source adds its paths here in the same commit.
 | tauri-v2 | local | `~/.claude/skills/tauri-v2` | `SKILL.md` | O8 | — |
 | winui-pro | local | `~/.claude/skills/winui-pro` | `SKILL.md` | O8 | — |
 
-## Overrides — where `/dev` deliberately departs from a source
+## Overrides — where `/dev` departs from a source
 
-An update that strengthens the overridden behaviour is fine; one that makes the override impossible is a contradiction.
+An update that strengthens the overridden behaviour is fine; one that makes the override impossible: `conflict`.
 
 - **O1** `subagent-driven-development` stops after tasks and per-task reviews: no
   `finishing-a-development-branch`, no nested worktree, no final whole-branch review (`execution.md`).
@@ -54,15 +54,15 @@ An update that strengthens the overridden behaviour is fine; one that makes the 
 - **O5** taste is read in every UI draft and build by the design-pass subagent returning ≤ 40 lines — on
   `landing` the "4a landing" files, else its checklist and "never" sections as fit app UI (I1); the
   project's design system wins, conflicts become questions; `full-output-enforcement` is not used; taste's scripts (dealers, `gate.mjs`, linters), its Stop hook and install
-  steps never run (I4) — what taste deals by script is proposed from its `library/` and marked as such.
+  steps never run (I4) — what taste deals by script is proposed from its `library/` and marked.
 - **O6** impeccable: only the locally built deterministic detector is run, on files and local pages; its `audit`/`polish`
   references are checklists only (design pass). Never run `scripts/impeccable`, `npx impeccable`, the
   `context` step its `SKILL.md` and `polish.md` order, `install`, `hooks on`, `loop`, `shot`, `audit-storage`, or a downloaded binary
   (`design/INDEX.md`).
 - **O7** impeccable telemetry and network are off: `IMPECCABLE_NO_TELEMETRY=1`, `DO_NOT_TRACK=1`,
   `IMPECCABLE_OFFLINE=1`.
-- **O8** Stack skills and sources run as read-only reviews in gate Step A and as context in 4a/4c; their own fix or install instructions do not apply.
-- **O9** Stack sources are a review yardstick and context, never an order to rebuild: the project's
+- **O8** Stack skills and sources run as read-only reviews in gate Step A and as context in 4a/4c; their fix or install instructions do not.
+- **O9** Stack sources are a review yardstick, never an order to rebuild: the project's
   conventions win; no hosted product a
   source recommends is passed on. For `read` and `subagent` rows alike nothing outside the listed file's
   folder is read — no sibling skill, no skill or instruction fetched from a URL the source names. No script
@@ -70,15 +70,14 @@ An update that strengthens the overridden behaviour is fine; one that makes the 
 - **O10** stripe: only the skill files under `skills/` that `stack/INDEX.md` names are read — never its plugin, hooks, MCP server,
   usage reporting (`stripe agent report_usage`), or a skill that needs the Stripe CLI or a login (`stripe-docs`).
 - **O12** wordpress: O9 applies unchanged — no WP-CLI on a source's instruction anywhere; the scripts inside
-  the indexed folders may be read, never run, and the sibling triage script is not run. When the task itself
+  the indexed folders may be read, never run, and the sibling triage script is not run. When the task
   calls for WP-CLI, nothing runs against a production site without the user's go-ahead. The skills'
   "WordPress 7.0+" assumption is checked against the project's version before a rule applies.
-- **O14** brainstorming: no playback or design approval; its HARD-GATE is not applied — `/dev` writes and
+- **O14** brainstorming: no playback or design approval; no HARD-GATE — `/dev` writes and
   commits the spec and continues; the builder check runs, its questions follow O2 (`SKILL.md` 4a).
 - **O15** writing-plans: no execution-method question; `/dev` executes per `execution.md` (`SKILL.md` 4b).
 - **O16** subagent-driven-development: `execution.md` uses its prompts and scripts — parallel implementers
-  in worktrees (not "never parallel"), 5 fix rounds, then rulings instead of a halt, no final review or branch finishing
-  (O1). Removing `implementer-prompt.md`, `task-reviewer-prompt.md`, `re-review-prompt.md`,
+  in worktrees (not "never parallel"), 5 fix rounds, then rulings instead of a halt. Removing `implementer-prompt.md`, `task-reviewer-prompt.md`, `re-review-prompt.md`,
   `scripts/task-brief` or `scripts/review-package` is a conflict.
 - **O17** systematic-debugging is `/dev debug`'s method; `debugger.md` wins, its strong wording does not. Kept:
   the obvious-fix fast path (`commands.md`), a red command before any hypothesis, questions per O2, no
@@ -88,14 +87,14 @@ An update that strengthens the overridden behaviour is fine; one that makes the 
 
 ## Invariants — must hold after every update
 
-An update that would flip one of these is a contradiction (verdict `conflict`).
+An update that would flip one is a `conflict`.
 
 - **I1 Restrained `ui`, bold `landing`.** Product UI stays restrained and follows the project's component
   library; bold, expressive design is for `@type: landing` only.
 - **I2 Target size.** 24×24 CSS px is the minimum (WCAG 2.5.8, a finding below it); 44×44 is a touch
   recommendation, reported as a note (`analyzers/accessibility.md`).
-- **I3 Analyzers are read-only.** Reviews and analyzers flag; they never edit files.
-- **I4 Nothing installs itself.** No hooks, no settings changes, no install steps, no pipe-to-shell.
+- **I3 Analyzers are read-only.** Reviews and analyzers flag, never edit files.
+- **I4 Nothing installs itself.** No hooks, settings changes, install steps or pipe-to-shell.
 - **I5 No code change before approval.** Rework (`/dev ui`, impeccable `polish`) starts only after the user
   approves specific findings.
 - **I6 Load on demand only.** A source is read when its trigger fires, only the matching rows/sections;
