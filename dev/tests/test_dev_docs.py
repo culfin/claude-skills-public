@@ -72,7 +72,7 @@ class DevDocsTests(unittest.TestCase):
         # model only for these rows; everything else keeps its tier.
         m = " ".join(text("models.md").split())
         self.assertIn("critical = fable", m)
-        # v4.86.0 (owner 2026-12-14, "Fable nur für Heikles + Limit"): fable went to UI overlaps, test guards and
+        # v4.87.0 (owner 2026-12-14, "Fable nur für Heikles + Limit"): fable went to UI overlaps, test guards and
         # findings rated `critical`; the critical tier is now for the sensitive subjects only, effort at most high.
         self.assertIn("critical = fable/`high` (no fable: opus), only for a **sensitive subject** (health, payroll, "
                       "personnel data, sign-in/auth, permissions, payments, secrets, crypto), never UI, layout, test "
@@ -94,7 +94,7 @@ class DevDocsTests(unittest.TestCase):
         r = " ".join(text("runtime.md").split())
         self.assertIn("or for `subagent_type: Explore`", r)
         # v4.65.0: the reasons live in models.md (pinned above); runtime.md points there.
-        self.assertIn("fable without a sensitive subject, mostly `effort` above `high`, a third fix of one `kind:` "
+        self.assertIn("fable without a sensitive subject, `effort` above `high` (`models.md`), a third fix of one `kind:` "
                       "(`gate.md`); denied → do what it says (no fable reason: `opus`).", r)
 
     def test_effort_follows_the_tier(self):
@@ -104,7 +104,7 @@ class DevDocsTests(unittest.TestCase):
         self.assertIn("Tiers (model/`effort`; `effort` where the tool has it, at most `high`): on a Claude host "
                       "cheap = haiku/`low`, standard = sonnet/`medium`, capable = opus/`high`, critical = "
                       "fable/`high` (no fable: opus)", m)
-        self.assertNotIn("xhigh", m)  # v4.86.0: the hook allows it only for a sensitive Security review
+        self.assertNotIn("xhigh", m)  # v4.87.0: the hook allows it only for a sensitive Security review
         self.assertIn("`effort` likewise: only where the tool has it, else omitted.", " ".join(text("runtime.md").split()))
 
     def test_every_dispatch_ends_with_the_process_footer(self):
@@ -1174,7 +1174,7 @@ class DevDocsTests(unittest.TestCase):
         self.assertIn("`docs/quality/register.jsonl`", st)
         self.assertIn("`## Minor (deferred)` stays valid", st)
         skill = " ".join(text("SKILL.md").split())
-        self.assertIn("`## CI` and `## Traps` to", skill)  # v4.86.0: the old name is state.md's (above)
+        self.assertIn("`## CI` and `## Traps` to", skill)  # v4.87.0: the old name is state.md's (above)
         self.assertIn("`- Quality register: P1 <n>, P2 <n>, P3 <n> open`", " ".join(text("commands.md").split()))
         self.assertTrue((DEV / "scripts" / "quality-register.py").exists())
 
@@ -1445,7 +1445,7 @@ class DevDocsTests(unittest.TestCase):
         r = " ".join(text("runtime.md").split())
         self.assertIn("| Build chain: Codex, Kimi (OpenCode Go) | Implementer, Fix agent attempts 1, 2, cause, not "
                       "sensitive: first `scripts/build-chain.py`, `runtime.md` |", m)
-        # Owner 2026-12-14: the second attempt at a finding is Codex's while it has room, then Claude (not Kimi).
+        # Owner 2026-12-14: the second attempt at a finding is Codex's while it has room, then Kimi (v4.86.0), then Claude.
         self.assertIn("**Only the Implementer and the Fix agent** (attempts 1, 2, cause)", r)
         self.assertIn("--out <file> --attempt <1|2|cause>`", r)
         self.assertIn("## Build chain: Codex, Kimi, Claude", r)
@@ -1502,7 +1502,7 @@ class DevDocsTests(unittest.TestCase):
         # rounds, no Fix agent, no build chain). Owner: dispatch, build chain first; a hook enforces it.
         g = " ".join(text("gate.md").split())
         self.assertIn("Never the main session's own edits, not even one line (`hooks/lead-edit-check.py` denies them).", g)
-        self.assertIn("attempts 1 and 2 not sensitive: `build-chain.py --attempt <1/2>` first", g)
+        self.assertIn("attempts 1 and 2 of a non-sensitive finding: `build-chain.py --attempt <1/2>` first", g)   # v4.86.0: not the phase
         self.assertIn("writes no product code until the gate commit", " ".join(text("execution.md").split()))
         # review C1: the debug flow inside a phase dispatches too (the hook would deny its own fix)
         self.assertIn("the debugger flow to one subagent with `debugger.md` as its brief",
@@ -1557,7 +1557,7 @@ class DevDocsTests(unittest.TestCase):
         g, sk, slim, lead = flat("gate.md"), flat("SKILL.md"), flat("gate-slim.md"), flat("openbot-lead.md")
         self.assertIn("**Rounds run until nothing critical is open: no limit, halt or question about going on.**", g)
         self.assertIn("**New approach, not another patch:**", g)
-        # v4.86.0 (owner 2026-12-14): counted by places, not rounds; a new finding ID per place restarted the
+        # v4.87.0 (owner 2026-12-14): counted by places, not rounds; a new finding ID per place restarted the
         # attempts, and the kind went 16 rounds before a root-cause pass.
         self.assertIn("still open after 3 attempts, or a third place with the same kind of defect (`kind: <mechanism>` "
                       "in each fix dispatch's `description`, across rounds)", g)
@@ -1668,7 +1668,7 @@ class DevDocsTests(unittest.TestCase):
         # first when not sensitive, Claude reviews it as always; sensitive fixes stay with Claude.
         flat = lambda f: " ".join(text(f).split())
         g, m, r = flat("gate.md"), flat("models.md"), flat("runtime.md")
-        # v4.86.0 (owner 2026-12-14): tier per models.md (critical only for a sensitive subject), 45 minutes.
+        # v4.87.0 (owner 2026-12-14): tier per models.md (critical only for a sensitive subject), 45 minutes.
         self.assertIn("a root-cause pass (`superpowers:systematic-debugging`, `Root-cause pass (kind: <mechanism>)`) "
                       "only searches, 45 minutes at most, then an interim report; its brief names the cause, every "
                       "place, one guard test", g)
@@ -1681,6 +1681,25 @@ class DevDocsTests(unittest.TestCase):
         self.assertIn("`--attempt cause` for the fix at the cause: Codex, Kimi, then Claude", r)
         # health or payroll data in a `ui` task is sensitive too (Codex review): the builder rule names them
         self.assertIn("SQL, server, deploy files, secrets, a critical Security subject in `models.md`) use the chain", r)
+
+    def test_more_builds_and_fixes_go_to_codex_and_kimi(self):
+        # v4.86.0 (owner 2026-12-14, "Mehr an Codex/Kimi"): a second attempt goes Codex, Kimi, Claude; a lean UI
+        # phase's fixes and a fix only "sensitive" by its phase use the chain (`agent-model-check.py`).
+        r = " ".join(text("runtime.md").split())
+        self.assertIn("`--attempt 2` for a finding's second attempt (brief: why the first failed) and `--attempt cause` "
+                      "for the fix at the cause: Codex, Kimi, then Claude.", r)
+        self.assertNotIn("Codex, else Claude", r)
+        self.assertIn("use the chain, lean UI fixes too; a fix is sensitive by its finding, not its phase;", r)
+
+    def test_helpers_stop_at_their_answer_cap(self):
+        # v4.86.0: one fable root-cause pass ran 682 answers (11 % of a day's Claude use); `hooks/helper_cap.py` stops
+        # a /dev helper at 200 answers, fable 120; the lead continues from its interim report.
+        r = " ".join(text("runtime.md").split())
+        self.assertIn("**Helper cap** (`hooks/helper_cap.py`): a /dev helper stops at 200 answers (fable 120) with an "
+                      "interim report; continue from it with a fresh helper or the chain.", r)
+        cap = (DEV / "hooks" / "helper_cap.py").read_text()
+        self.assertIn("CAP, CAP_FABLE, GRACE = 200, 120, 10", cap)
+        self.assertIn('runtime.md \\"Helper cap\\"', cap)
 
     def test_word_budget(self):
         # Keep /dev lean: hot path read on every phase (models.md included since v4), whole skill not above v2.

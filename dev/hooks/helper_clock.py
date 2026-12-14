@@ -1,5 +1,5 @@
 # dev/hooks/helper_clock.py
-"""Time limit per helper, for lead-edit-check.py (v4.86.0, owner 2026-12-14): a fable helper and a root-cause pass
+"""Time limit per helper, for lead-edit-check.py (v4.87.0, owner 2026-12-14): a fable helper and a root-cause pass
 of a /dev session stop after LIMIT minutes and write an interim report; the lead goes on from it (`gate.md`).
 
 Origin: one root-cause pass ran 3.5 hours on fable/xhigh with about 690 Bash calls (a quarter of that day's Claude

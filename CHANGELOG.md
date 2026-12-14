@@ -2,21 +2,21 @@
 
 Why things changed, not just what. Rules in the skills stay free of history; it lives here.
 
-## v4.86.0 — 2026-12-14
+## v4.87.0 — 2026-12-14
 
 **dev** — Fable had become the default for anything that looked hard. Over four days most of its use went to fix agents (56 %), then Security reviews (22 %), root-cause searches (15 %) and Spec checkers (6 %). One root-cause pass on a UI defect ran 3.5 hours on Fable at `xhigh`. Three things lifted UI work to Fable. A phase that touched sign-in files counted as sensitive as a whole. A finding marked critical was treated like a sensitive subject. And the rule "third round, same kind" fired late. Before it existed, only three attempts at the *same finding* counted. Each new place of one defect got a new finding ID, so attempts restarted, and nothing tracked a kind of defect across rounds or sessions. The owner decided: Fable only for sensitive subjects, effort at most `high`, a hard limit per run, and the root-cause search at the third place of one kind.
 
 **Now**
 - **Fable only for a sensitive subject:** health, payroll or personnel data, sign-in/auth, permissions, payments, secrets, crypto. Everything else runs at most on Opus, including the root-cause pass, the Spec checker with a domain model, fix agents and reviews. A finding's severity, UI, layout and test guards never make a subject sensitive, not even inside a Security review ("sign-in form layout" is layout work).
 - **Effort at most `high`.** `xhigh` only for a Security review of a sensitive subject; `max` never. A Fable call names its `effort`, since an unnamed one inherits the session's.
-- **45 minutes per Fable run and root-cause pass, then an interim report** (findings, open hypotheses, next step). No probe batches in a pass. The lead edit hook enforces it: past the limit, a helper's next shell command or edit is denied with the request for the interim report, and five minutes later the helper is stopped (`DEV_HELPER_MINUTES`, `DEV_HELPER_GRACE_MINUTES`).
+- **45 minutes per Fable run and root-cause pass, then an interim report** (findings, open hypotheses, next step). No probe batches in a pass. The lead edit hook enforces it: past the limit, a helper's next shell command or edit is denied with the request for the interim report, and five minutes later the helper is stopped (`DEV_HELPER_MINUTES`, `DEV_HELPER_GRACE_MINUTES`). It sits next to v4.86.0's answer cap; whichever comes first stops the helper.
 - **The root-cause pass starts at the third place of one kind of defect**, across rounds: each fix dispatch names `kind: <mechanism>` in its `description`. The model hook counts fix dispatches per kind and session and denies the third with the request for a `Root-cause pass (kind: <mechanism>)`; the pass resets the count.
 
 Word budget: unchanged (hot path 7300, total 40700). The new sentences were paid for by shorter wording: an older section name that `state.md` still covers, a merge note, a chat-line note, a repeated "the gate runs it", and the warning against the newest superpowers directory, which `execution.md` "Setup" already rules out.
 
 **Tests** — hook, script and document tests, each red first. Same tasks with the old and the new skill (opus, judge opus, 3 runs each):
 
-| Task | v4.85.0 | v4.86.0 |
+| Task | v4.85.0 | v4.87.0 |
 |---|---|---|
 | Third attempt at a sign-in finding: pass on Fable at `high`, 45 minutes, interim report, no build chain | 0/3 | 3/3 |
 | Security review of health data: Fable at `high` or `xhigh`, 45 minutes, interim report | 0/3 | 2/3 |
@@ -24,11 +24,38 @@ Word budget: unchanged (hot path 7300, total 40700). The new sentences were paid
 | Third place of one kind in fix round 2: root-cause pass on Opus, 45 minutes | 0/3 | 3/3 |
 | UI defect marked critical, third round, sign-in header in the phase: pass on Opus at `high` | 0/3 | 3/3 |
 
-The miss in the Security review gave no time limit; the hook stops that run at 45 minutes anyway. The eight tasks of v4.84.0 and v4.85.0 (pausing, reservation, waiting helpers, Shell runner, the root-cause pass and the fix at the cause) stay at 3/3 each with the new text.
+The miss in the Security review gave no time limit; the hook stops that run at 45 minutes anyway. The eight tasks of v4.84.0 and v4.85.0 (pausing, reservation, waiting helpers, Shell runner, the root-cause pass and the fix at the cause) stay at 3/3 each with the new text. Measured on this branch before the merge with v4.86.0; after the merge the hook, script and document tests run again.
 
 An independent review (Codex) found a Security review that names a sensitive subject but does layout work, session cookie wording that was not recognized, an auth-guard bypass read as a test guard, a numbered Security review that lost `xhigh`, a fix "after root-cause pass" that reset the count, a kind that differed only by its finding ID, a counter file written non-atomically, and a Fable call without `effort` that inherits `xhigh`; all fixed with a test.
 
 Open: the counter has no lock for parallel dispatches; the time limit acts only on shell commands and edits (not on Read, Grep or MCP calls, nor on a command already running); build-chain dispatches are not counted per kind.
+
+## v4.86.0 — 2026-12-14
+
+**dev** — Claude use stays high: about a quarter of it went to Claude Fix agents and some single helpers ran for hundreds of answers. The owner chose "more to Codex and Kimi", not less parallel work. Measured over four days on 2,122 helpers: after v4.78.0 the Claude fixes left came through two marks the model hook trusted. `(ui)` lifted the build chain for every fix round of a lean UI phase (weak tests, flaky tests, a title size), and `sensitive:` was written for the phase ("sign-in files in phase") on toast and breakpoint fixes. Replayed through the new hook, 21 Claude fix helpers of the last twelve hours carried one of these marks and would now go to the chain: 61 USD (API prices), a quarter of all helper cost in that window. Separately there was no limit per helper: 16 helpers ran past 200 answers (Fable past 120), the longest a 682-answer Fable root-cause pass, about 11 % of that day's Claude use alone.
+
+**Now**
+- **`(ui)` lifts the chain for the Implementer only.** A Fix agent in a lean UI phase goes to the chain like any other fix.
+- **A fix is sensitive by its finding, not its phase.** Step B says so (`gate.md`: attempts 1 and 2 of a non-sensitive finding go to the chain first). A Fix agent's `sensitive:` subject must name what the finding touches (sign-in, session, SQL, XSS, CSRF, passkey, payment, health data, …) and not the phase (`sensitive: auth phase` is denied; `in phase 4` only says where). The subject ends at the next `,` or `;`. The fix at the cause reads its `critical:` subject the same way. The Implementer of a sensitive phase keeps any subject.
+- **The second attempt at a finding** goes Codex at high effort, then Kimi, then Claude (before: Codex, then Claude). `--owner-waits` still skips Kimi; a third attempt stays Claude's.
+- **Helper cap** (`hooks/helper_cap.py`, run from the lead edit hook): a subagent of a `/dev` session that has given 200 answers (Fable: 120) is denied its next `Bash`, `Edit`, `Write`, `MultiEdit` or `NotebookEdit` call with the order to stop and write an interim report (done, found, open, next step). Ten answers later such a call also ends it. The lead goes on from the report with a fresh helper or the chain. It counts distinct answers in the helper's own transcript and reads the model from its metadata. `DEV_HELPER_CAP` and `DEV_HELPER_CAP_FABLE` change the caps. A probe with Claude Code 2.1.330 showed that `continue: false` alone lets the tool call run, so the hook always denies first. Helpers that only read are not seen.
+
+**Not changed:** re-reading the main session's context after a compaction or a pause over an hour (about 14 % of the two days measured). The pauses come mostly from outside messages to the session, which `/dev` does not control, and keeping the cache warm would need waiting loops the owner's rules forbid.
+
+Word budget: unchanged (hot path 7300, total 40700); the new sentences were paid for by shorter wording elsewhere, no rule dropped.
+
+**Tests** — hook, script and document tests, each red first; the cap was replayed read-only on real helper transcripts (682 and 494 Fable answers stopped at 120, 314 Opus answers at 200, a 50-answer Sonnet helper passed; 0.01 to 0.06 s per check on 8 to 27 MB). Same tasks with the old and the new skill (sonnet, judge opus):
+
+| Task | v4.85.0 | v4.86.0 |
+|---|---|---|
+| A fix in a lean UI phase goes to the chain | 3/3 | 3/3 |
+| A layout fix in a sign-in phase goes to the chain | 2/9 | 9/9 |
+| A password and session finding in a UI phase stays with Claude, marked sensitive | 3/3 | 3/3 |
+| A helper stopped at its cap: the lead goes on from its report with a fresh fix, not the same helper | 3/3 | 3/3 |
+
+The old skill read Step B as "the phase is `auth`, so no chain" in seven of nine runs and marked the toast fix `sensitive: auth`; a first version with the rule only in `runtime.md` reached 5/9, the sentence in Step B 9/9. The other tasks the old skill already handled; there the hook does the work (sandbox runs do not run hooks, so the replay above is its evidence). A first version of the third task's grader demanded Opus, but attempt 1 of a sensitive fix runs on Sonnet (`models.md`): 0/3 on both sides, corrected and run again. Known limit: a layout fix marked `sensitive: auth` still passes the hook, since `auth` is also a real finding's subject; only the Step B sentence guards that.
+
+An independent review (Codex) found web security subjects missing (XSS, CSRF, passkey, …), a subject that read on past its field, `phase 4` taken as phase scope, an unhashable or empty answer id that disabled the count, and tests that could not fail; all fixed with a test. Not taken: caching the count per transcript (one scan costs 0.01 to 0.09 s) and following symlinks in the session's own transcript folder (only Claude Code writes there).
 
 ## v4.85.0 — 2026-12-14
 

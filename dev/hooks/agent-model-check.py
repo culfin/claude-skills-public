@@ -45,14 +45,19 @@ triage, research subagents) that it is enforced here instead of only written dow
   one fix at the cause (a Fix agent naming `cause:`, root cause or Ursache, whatever its attempt number: attempts restart)
   goes to the build chain first (`--attempt cause`), then Claude at capable; fable only when sensitive. On 13.12.2026
   three of four such fixes ran on fable inside the pass ("Fix agent (attempt 4: ...), root-cause pass").
-- v4.86.0 (owner 2026-12-14, "Fable nur für Heikles + Limit"): fable was 35-66 % of a week's use while accounts ran
+- v4.87.0 (owner 2026-12-14, "Fable nur für Heikles + Limit"): fable was 35-66 % of a week's use while accounts ran
   out; the largest runs were a root-cause pass on tap areas (fable/xhigh, 3.5 h), fix agents on UI and "critical"
   rounds of a phase marked sensitive for its sign-in files. Fable now needs a sensitive subject named in
   `description` (SENSITIVE_FABLE: health, payroll or personnel data, sign-in/auth, payments, secrets/crypto) besides its
-  role reason; UI, layout and test-guard work never counts (NEVER_SENSITIVE, a Security review excepted), nor does a
+  role reason; UI, layout and test-guard work never counts (NEVER_SENSITIVE, in every role), nor does a
   `critical` severity alone. `effort: max` is denied, `xhigh` too unless a Security review on fable/opus names such a subject.
   In a /dev phase a Claude fix dispatch that names `kind: <mechanism>` is counted per session: the third one of a kind
   without a root-cause pass naming that kind in between is denied (the root-cause pass comes first, `gate.md`).
+- v4.86.0 (owner 2026-12-14, "Mehr an Codex/Kimi"): after v4.78.0 the Claude fixes left came through two marks: `(ui)`
+  on every fix round of a lean UI phase, and `sensitive:` named for the phase ("sign-in files in phase") on toast and
+  breakpoint fixes. `(ui)` now lifts the chain for the Implementer only; a Fix agent's `sensitive:` counts only with a
+  subject of SENSITIVE_SUBJECT that does not name the phase ("phase" without a number; up to the next `,` or `;`), for
+  the fix at the cause `critical:` likewise. An Implementer keeps any subject (lean.md).
 - `effort` is not required: the hook input has no tool schema or host version, and hosts without the
   parameter (Claude Code before 2.1.292, Codex) could never satisfy it. The deny reason names the tier's effort.
 - `subagent_type: "fork"` passes: a fork always runs on the parent's model and ignores `model`.
@@ -106,7 +111,8 @@ CHAIN_REASON = ("DEV-BUILD-CHAIN: Codex builds first (runtime.md \"Build chain\"
                 "fix at the cause after a root-cause pass, which only searches). A Claude agent only with its reason in `description`: "
                 "`(chain: claude, <its reasons>)` after the chain printed `route: claude` or failed; `(finish: <gap>)` for the rest of a "
                 "started build; `(sensitive: <subject>)`, with the colon, for auth, security, migration, data, SQL, server, deploy "
-                "files or secrets; `(attempt 3: <finding>)` for a third attempt at the same finding; `(ui)` only with `flow: lean`. Model: sonnet, opus for attempt 2 (models.md); a sensitive Implementer may run on "
+                "files or secrets (a Fix agent: what its finding touches, not the phase's type); `(attempt 3: <finding>)` for a third "
+                "attempt at the same finding; `(ui)` only for the Implementer with `flow: lean`, never a Fix agent. Model: sonnet, opus for attempt 2 (models.md); a sensitive Implementer may run on "
                 "opus. Write only a reason that is true.")
 
 # Real exempt roles: /dev debug, the Security review itself, a Spec checker with a Domain model. Each is read from
@@ -165,11 +171,19 @@ PHASE_WORK = re.compile(r"\b(?:phase|task|wave|gate|attempt|versuch|implementer|
                         r"|\b\d+\.\d+|\bfixrunde", re.I)
 SENSITIVE_SUBJECT = (
     r"(?:auth|sign-?in|log-?in|session|permission|secur|csp\b|jwt|migrat|\bdata|\bdaten|personal|health|sql|\bdb\b"
-    r"|\bserver|\bproxy|deploy|docker|compose|infra|\bci\b|workflow|secret|token|credential|\bkeys?\b|crypt|payment)")
+    r"|\bserver|\bproxy|deploy|docker|compose|infra|\bci\b|workflow|secret|token|credential|\bkeys?\b|crypt|payment"
+    r"|passw|billing|\brls\b|nginx|patient|gesundheit|verschl|zahlung|privacy|datenschutz|pseudonym"
+    r"|xss|csrf|ssrf|inject|cookie|cors\b|passkey|webauthn|\bmfa\b|\b2fa\b|totp|privileg|\bidor\b)")
 _NOT = r"(?<!not )(?<!not-)(?<!non )(?<!non-)(?<!nicht )(?<!un)"
 # `sensitive:` counts with any subject (the hook trusts it); `capable:` only with a sensitive one.
 SENSITIVE_MARK = re.compile(_NOT + r"\b(?:(?:sensitive|sensibel)\s*:\s*[^\s)]|capable\s*:\s*[^)]*?" + SENSITIVE_SUBJECT + ")", re.I)
-CHAIN_MARK = re.compile(r"\bchain(?:\s+route)?\s*:\s*claude\b|\bfinish\s*:\s*[^\s)]|\(ui\s*[,)]", re.I)
+CHAIN_MARK = re.compile(r"\bchain(?:\s+route)?\s*:\s*claude\b|\bfinish\s*:\s*[^\s)]", re.I)
+UI_MARK = re.compile(r"\(ui\s*[,)]", re.I)   # lean.md: the UI Implementer only; its fixes go to the chain (v4.86.0)
+# A fix is sensitive by what its finding touches (v4.86.0): a sensitive subject, not the phase's type.
+# A subject ends at the next field; "the auth phase", "phase is auth" name the phase, "in phase 4" only where.
+FIX_SENSITIVE = re.compile(_NOT + r"\b(?:sensitive|sensibel|capable)\s*:\s*([^),;]*)", re.I)
+CRITICAL_SUBJECT = re.compile(_NOT + r"\b(?:critical|kritisch)\s*:\s*([^),;]*)", re.I)
+PHASE_SCOPE = re.compile(r"\bphase(?!\s*\d)", re.I)
 EXPENSIVE = re.compile(r"opus|fable", re.I)
 FABLE = re.compile(r"fable", re.I)
 # Reasons that lift a fable (critical) dispatch, v4.57.0; each as models.md / commands.md / gate.md word them.
@@ -197,7 +211,6 @@ ROOT_CAUSE_PASS = re.compile(_ROLE_PREFIX + r"(?:root[-\s]?cause\s+(?:pass|searc
                              re.I)
 # A dispatch that continues the same agent (SendMessage, a resumed task), marked at the end: "…), continued".
 CONTINUED = re.compile(r"[,;(]\s*(?:continued|resumed|fortgesetzt|fortsetzung)\s*\)?\s*$", re.I)
-CRITICAL_SENSITIVE = re.compile(_NOT + r"\b(?:critical|kritisch)\s*:[^)]*?" + SENSITIVE_SUBJECT, re.I)
 
 
 def cause_fix(desc):
@@ -206,8 +219,12 @@ def cause_fix(desc):
     return bool(CAUSE.search(desc) and (FIX_BUILD.search(desc) or FIX_AGENT_NAME.search(desc)))
 
 
+def fix_sensitive(desc, pattern=FIX_SENSITIVE):
+    return any(re.search(SENSITIVE_SUBJECT, s, re.I) and not PHASE_SCOPE.search(s) for s in pattern.findall(desc))
+
+
 def cause_sensitive(desc):
-    return bool(SENSITIVE_MARK.search(desc) or CRITICAL_SENSITIVE.search(desc))
+    return fix_sensitive(desc) or fix_sensitive(desc, CRITICAL_SUBJECT)
 
 
 def max_attempt(desc):
@@ -232,7 +249,9 @@ def chain_skipped(desc):
         return False
     if cause_fix(desc):
         return not (cause_sensitive(desc) or CHAIN_MARK.search(desc))
-    return max_attempt(desc) < 3 and not (SENSITIVE_MARK.search(desc) or CHAIN_MARK.search(desc))
+    if IMPLEMENTER.search(desc) and not FIX_ROUND.search(desc):
+        return max_attempt(desc) < 3 and not (SENSITIVE_MARK.search(desc) or CHAIN_MARK.search(desc) or UI_MARK.search(desc))
+    return max_attempt(desc) < 3 and not (fix_sensitive(desc) or CHAIN_MARK.search(desc))
 
 
 def dev_phase_dispatch(data, desc):

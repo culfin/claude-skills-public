@@ -17,7 +17,8 @@ Owner's rule (09.12.2026), for the Implementer and the Fix agent (attempts 1 and
      Kimi's Go limit (`--models kimi,hy4`); otherwise `--models kimi`.
   3. Otherwise exit 3: Claude does the task at its usual tier (`models.md`).
 --attempt 2 (owner, 14.12.2026), a fix round with a second attempt at the same finding: Codex at high effort
-(DEV_CODEX_EFFORT, when set, wins), then Claude; Kimi only with --claude-limit. A third attempt is Claude's alone.
+(DEV_CODEX_EFFORT, when set, wins), then Kimi (v4.86.0, owner: "Mehr an Codex/Kimi"), then Claude. A third attempt is
+Claude's alone.
 --attempt cause (owner, 14.12.2026, v4.85.0), the one fix at the cause after a root-cause pass (its brief: the cause,
 every place, the guard test): Codex at high effort, then Kimi, then Claude.
 Never through this chain: sensitive task types (`gate.md`), reviews, gate verdicts, the Security review, Spec
@@ -178,8 +179,6 @@ def cmd_run(a):
     kimi = worker("DEV_CHAIN_OPENCODE", "opencode-task.py")
     if a.owner_waits and not a.claude_limit:
         step("kimi: skipped (the owner waits for this task; Kimi is slower)")
-    elif a.attempt == "2" and not a.claude_limit:
-        step("kimi: skipped (second attempt at a finding: Codex, then Claude)")
     elif not codex_ok and not a.claude_limit:
         step("kimi: skipped (the project chose its builder)")
     elif codex_ok and untouched:

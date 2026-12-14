@@ -34,12 +34,14 @@ session's (usually most expensive) model. This PreToolUse hook denies an `Agent`
 `subagent_type: "fork"` passes (a fork ignores `model`).
 In the main session of a `/dev` run it also denies an Implementer or a Fix agent (attempts 1 and 2) whose `description`
 gives no reason to skip the build chain (Codex, then Kimi, then Claude; `runtime.md`): `(sensitive: <subject>)`,
-`(chain: claude, <reasons>)` after the chain handed back, `(finish: <gap>)`, or `(ui)` with `flow: lean`. It
+`(chain: claude, <reasons>)` after the chain handed back, `(finish: <gap>)`, or `(ui)` (an Implementer only; the
+workflow uses it with `flow: lean`, the hook does not check the flow). A Fix agent's `sensitive:` subject must name
+what its finding touches (sign-in, session, SQL, XSS, …), not the phase (`sensitive: auth phase` is denied). It
 trusts the reason and does not look for the chain run. An Implementer marked `(sensitive: <subject>)` may run on opus.
 It names each tier's `effort` in its reason but never requires `effort`: the hook input has no tool schema or
 Claude Code version, and hosts without the parameter (Claude Code before 2.1.292, Codex) could not satisfy it.
 
-Since v4.86.0 it also denies `effort: max`, `xhigh` outside a Security review of a sensitive subject, fable without
+Since v4.87.0 it also denies `effort: max`, `xhigh` outside a Security review of a sensitive subject, fable without
 a sensitive subject in `description` (health, payroll or personnel data, sign-in/auth, permissions, payments, secrets,
 crypto; UI, layout and test-guard work never counts), and in a `/dev` session the third fix dispatch of one
 `kind: <mechanism>` before a `Root-cause pass (kind: …)`. Its count per session is a small JSON file in
@@ -133,6 +135,15 @@ and that ROADMAP.md has a `[~]` or `[!]` phase claimed by the checkout's current
 - **Passes:** a merge, rebase, cherry-pick or revert in progress (conflicts), and a ledger line
   `built inline — <reason>` in the phase file or this phase's SDD ledger (`progress.md`): revert or no-agent (no
   subagent tool) for the phase, docs-only or generated for the files named on that line.
+- **Helper cap** (`hooks/helper_cap.py`, the one check for subagents): a helper of a `/dev` session that has given
+  200 answers (fable: 120) is denied its next and every further `Bash`, `Edit`, `Write`, `MultiEdit` or `NotebookEdit`
+  call with the order to stop and write an interim report (done, found, open, next step); on such a call ten answers
+  later the hook ends it (`continue: false`), then possibly without a report. The lead
+  goes on from the report with a fresh helper or the build chain. It counts the helper's own transcript
+  (`<session>/subagents/agent-<id>.jsonl` beside the session's) and reads the model from its `.meta.json`.
+  `DEV_HELPER_CAP` and `DEV_HELPER_CAP_FABLE` change the caps. A helper that only reads (Read, Grep) is not seen;
+  anything unreadable passes. Measured on 2,122 helpers over four days: 16 went past these caps, 163 USD (API
+  value) of answers above them, a fable root-cause pass of 682 answers the largest.
 
 Measured on 945 recent `/dev` transcripts: 2,818 main-session writes of product code inside an active phase
 (262 sessions), both incidents that led to the hook among them; of 100 checked by hand, 6 were legitimate
@@ -140,7 +151,7 @@ Measured on 945 recent `/dev` transcripts: 2,818 main-session writes of product 
 Long runs, replayed on 138 phase sessions: 488 readable runs, 8 denied in 5 sessions; all of them ran
 half a minute or more. A command it cannot read for certain (`&`, escapes, a `cd` in a subshell, …) passes.
 
-Since v4.86.0 it also times subagents of a `/dev` session (`hooks/helper_clock.py`): a fable helper or a root-cause
+Since v4.87.0 it also times subagents of a `/dev` session (`hooks/helper_clock.py`): a fable helper or a root-cause
 pass that has run 45 minutes (`DEV_HELPER_MINUTES`) gets every further Bash, Edit or Write call denied with the order
 to write its interim report; 5 minutes later (`DEV_HELPER_GRACE_MINUTES`) the deny also carries `continue: false`.
 Start is the first timestamp of the subagent's transcript; anything it cannot read passes.

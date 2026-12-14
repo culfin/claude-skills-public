@@ -195,10 +195,10 @@ substitute counts (same analyzer in another subagent, or an equivalent tool), ne
   <c> --key <area-mechanism> --at <file:line>… --by "phase <N>" --source <analyzer> --text "<finding>"`
   (S: `--guard <check>` if one could enforce it); it counts repeats; `cause rule:` → the cause phase
   (`commands.md`, "Quality and cause phases"). Hand-overs → `## Traps`.
-- **All critical findings go to one foreground fix dispatch** (model per `models.md`; attempts 1 and 2 not
-  sensitive: `build-chain.py --attempt <1/2>` first) with the Spec checker's test patches; it follows `receiving-code-review`.
+- **All critical findings go to one foreground fix dispatch** (model per `models.md`; attempts 1 and 2 of a
+  non-sensitive finding: `build-chain.py --attempt <1/2>` first) with the Spec checker's test patches; it follows `receiving-code-review`.
   Never the main session's own edits, not even one line (`hooks/lead-edit-check.py` denies them).
-  Lowering the floor (skipping a test, loosening a check) is not a fix. If a finding's or red run's cause is unclear, the fix agent follows `superpowers:systematic-debugging`.
+  Lowering the floor (skipping a test, loosening a check) is not a fix. An unclear cause (finding or red run): the fix agent follows `superpowers:systematic-debugging`.
 - **Fix review** — then rerun only the analyses that had a critical finding or whose area the fix touches, with the
   requirement (a weakened criterion is critical), each only on the diff since the `@state` it last reviewed (unclear: the wave's),
   untracked files included: `git diff <that @state> $(python3 "$DEV_DIR/scripts/check-evidence.py" id)`.
