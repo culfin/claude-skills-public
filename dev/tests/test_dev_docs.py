@@ -666,7 +666,7 @@ class DevDocsTests(unittest.TestCase):
         # session and halted on dev migration/deploy). OpenBot: the starter asks, never a name.
         halt = text("SKILL.md").split("## Halt on Irreversible Actions", 1)[1].split("\n---", 1)[0]
         for needle in ("beyond dev", "Dev deploys and dev-database migrations", "announce shared ones",
-                       "Production deploys, releases", "Only the chat the user reads asks the user"):
+                       "Other production deploys, releases and tags, with their usual build", "Only the chat the user reads asks the user"):
             self.assertIn(needle, halt)
         ask = text("runtime.md").split("### Asking for the user", 1)[1].split("### Child tasks", 1)[0]
         for needle in ("**Task**", "`openbot.message_task`", "`QUESTION <id>:", "your turn's final answer is the reply to it",
@@ -737,7 +737,7 @@ class DevDocsTests(unittest.TestCase):
                        "`<reg> merge-end <repo> <N> --exit <code> --on-main <yes|no>`",
                        "`close_task` only when it says so or the owner drops the phase",
                        "`openbot.ask_ui` card, `danger: true`", "**Scope**", "**Risk**", "**Rollback**",
-                       "covers that action and scope only", "skipped or expired card is none",
+                       "covers that action for that work, its later commits and fix rounds too", "skipped or expired card is none",
                        "reject, skip or expiry → `message_task` \"not approved: do not run it\"",
                        "The task runs the step, never the lead",
                        "the register is the lead's memory", "`<reg> list <repo> --open`"):
@@ -779,7 +779,7 @@ class DevDocsTests(unittest.TestCase):
         # Package B 2026-12-06: the lead checks the milestone after each merge and starts Milestone End as a task.
         lead = " ".join(text("openbot-lead.md").split())
         # v4.77.0: printed by `lead-register.py merge-end` after each merge.
-        self.assertIn("prints your next steps (message to the task, close, new task, owner); do them", lead)
+        self.assertIn("prints your next steps (message to the task, live deploy without a card, close, new task, owner); do them", lead)
         self.assertIn("a `milestone-end` task", text("scripts/lead-register.py"))
         self.assertIn("on a Claude host cheap = haiku", " ".join(text("models.md").split()))
         # v4.16.7: a Milestone End task is itself a child and must run it; a non-merging child names the due milestone in its DONE.
@@ -1700,6 +1700,26 @@ class DevDocsTests(unittest.TestCase):
         cap = (DEV / "hooks" / "helper_cap.py").read_text()
         self.assertIn("CAP, CAP_FABLE, GRACE = 200, 120, 10", cap)
         self.assertIn('runtime.md \\"Helper cap\\"', cap)
+
+    def test_live_deploy_runs_without_a_card_and_sensitive_steps_keep_it(self):
+        # v4.88.0 (owner 2026-12-14): a discussed live deploy with green CI and gate and a rollback goes live
+        # unasked; live-database changes and store releases keep the card; decided is never asked again.
+        skill = " ".join(text("SKILL.md").split())
+        self.assertIn("Other production deploys, releases and tags, with their usual build, registry push and CI credentials: no halt (`ci.md`, \"Live deploy\").", skill)
+        self.assertIn("- App-store releases, force-pushes", skill)
+        self.assertIn("Migrations and data changes on staging or production databases, also inside a deploy", skill)
+        self.assertIn("it covers that work's later commits and fix rounds unless the step changes. Decided is never asked again.", skill)
+        self.assertNotIn("A plan describing the step is not approval.", skill)
+        ci = " ".join(text("ci.md").split())
+        for needle in ("## Live deploy", "a live-database migration or data change in it: `QUESTION` first (beyond dev: the lead's card)",
+                       "**Rollback** first, in your answer", "core functions clicked through, tracking arrives",
+                       "Red → roll back, recheck", "live <sha> checked"):
+            self.assertIn(needle, ci)
+        lead = " ".join(text("openbot-lead.md").split())
+        self.assertIn("a `QUESTION` a decision settles", lead)
+        self.assertIn("--decided", lead)
+        self.assertIn("take it, go on\" (a live deploy: all `ci.md` \"Live deploy\" steps)", lead)
+        self.assertIn("one about merge, CI, a dev or a `ci.md` live deploy", lead)
 
     def test_word_budget(self):
         # Keep /dev lean: hot path read on every phase (models.md included since v4), whole skill not above v2.

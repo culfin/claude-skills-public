@@ -1,6 +1,6 @@
 # `/dev check` — Standalone Quality Gate
 
-Outside the phase lifecycle: the same gate steps as the phase gate, with `$CHECK_SCOPE` in place of the phase-changed files (`gate.md`).
+The phase gate's steps (`gate.md`) on `$CHECK_SCOPE` instead of the phase-changed files.
 
 ## Procedure
 

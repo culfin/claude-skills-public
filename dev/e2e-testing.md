@@ -18,8 +18,8 @@ user flow the phase changed or added and the assertions that prove it works.
 | Native app (Windows/WinUI) | UI automation (WinAppDriver, FlaUI, Appium) | xUnit unit tests |
 | Library/package | the public API tested as a consumer would call it | — |
 
-A **substitute** for the preferred tool counts only if it runs the same flows with the same
-assertions against the same candidate. Record the substitute and the flows/assertions it covered. A unit
+A **substitute** tool counts only with the same flows and assertions on the same candidate; record it
+and what it covered. A unit
 suite, build or screenshot is never a substitute for a UI flow.
 
 **Step 3: Find the project's infrastructure.**

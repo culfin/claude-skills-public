@@ -2,9 +2,10 @@
 """The OpenBot lead's task register: which task works on which phase, branch, worktree and PR.
 
   python3 lead-register.py set <repo> <phase> [--kind phase] [--title T] [--task ID] [--branch B]
-      [--worktree PATH] [--pr URL] [--status S] [--question TEXT | --no-question] [--note TEXT]
+      [--worktree PATH] [--pr URL] [--status S] [--question TEXT | --no-question] [--note TEXT] [--decided TEXT]
   python3 lead-register.py report <repo> <phase> < report      what a task's report asks of the lead (below)
-  python3 lead-register.py merge-end <repo> <phase> --exit <code> [--on-main yes|no] [--main main]   after merge-when-green.py
+  python3 lead-register.py merge-end <repo> <phase> --exit <code> [--on-main yes|no] [--main main] [--live yes --sha SHA]
+      after merge-when-green.py; --live yes when the project's AGENTS.md names a live deploy or live checks
   python3 lead-register.py list <repo> [--open]
   python3 lead-register.py slots <repo> [--max 3] [--take <phase>]   the per-project cap and the machine-wide cap
   python3 lead-register.py worktrees <repo> --path <main checkout> [--main main]
@@ -16,7 +17,15 @@ It lets a new lead chat find its tasks again and a dashboard read them without a
   {"version": 1, "repo": "<repo>", "updated": "<ISO 8601 UTC>",
    "tasks": [{"phase": "14", "kind": "phase", "title": "phase-14-…", "taskId": "<openbot task id>",
               "branch": "…", "worktree": "<absolute path>", "pr": "<url>", "status": "running",
-              "question": "<open QUESTION line or null>", "note": "<text or null>", "updated": "<ISO>"}]}
+              "question": "<open QUESTION line or null>", "note": "<text or null>", "updated": "<ISO>",
+              "decisions": [{"at": "<ISO>", "text": "<the owner's words with date, or approved: <card title> (<date>)>"}]}]}
+
+`set --decided` keeps an owner's answer or approval with the entry it came for (repeatable over time; a finished
+phase's decisions stay). `list` prints them all (`decided (<phase>): <text>`): the lead puts those a new task touches
+into its brief. `report` names per QUESTION id, before any `ask the owner`, the decisions that may settle it: all of its
+own entry, and another entry's sharing two content words or one long one (candidates: the lead reads each); the lead
+answers the task from one that settles it, without a card. An approval covers the work's later commits and fix rounds; only a changed step (another migration, other data or
+recipients) or another action is asked again.
 
 `report` reads a task's report on stdin (its QUESTION, DONE or WAIT lines and every `Warning:` or link line are
 enough), writes status, question, PR, link and own calls to the register and prints what to do next. A QUESTION has
@@ -30,7 +39,8 @@ morning report.
 kind: phase | roadmap (add, skip, reorder, init, archive) | milestone-end | debug | ui | check | other; a new entry
 without --kind takes it from its name (`ui-nav` = ui), else phase.
 status: queued | running | question | wait | paused | done (DONE, merge pending) | merging | repair | merged |
-deploy-red | closed | dropped. `slots` counts phase, debug and ui tasks in running, wait or repair; exit 5 when
+live (merged with `merge-end --live yes`; its task deploys live and checks it, ci.md "Live deploy"; its next DONE closes
+it, also after a QUESTION or WAIT in between) | deploy-red | closed | dropped. `slots` counts phase, debug and ui tasks in running, wait, repair or live; exit 5 when
 --max (default 3) of them work at once in <repo>, or when phase_max (machine.py: $DEV_PHASE_MAX, else
 $DEV_MACHINE_HOME/config.json, default 6) of them work at once in all registers together, or when that count has reached phase_max minus the slots still
 unused of other repos' `phase_reserve` (machine.py: that repo keeps them free; its own lead may use them). Neither count
@@ -60,9 +70,9 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import machine  # noqa: E402  (phase_max and its config.json, shared with the heavy limits)
 
 KINDS = ("phase", "roadmap", "milestone-end", "debug", "ui", "check", "other")
-STATUSES = ("queued", "running", "question", "wait", "paused", "done", "merging", "repair", "merged", "deploy-red",
-            "closed", "dropped")
-WORKING = ("running", "wait", "repair")
+STATUSES = ("queued", "running", "question", "wait", "paused", "done", "merging", "repair", "merged", "live",
+            "deploy-red", "closed", "dropped")
+WORKING = ("running", "wait", "repair", "live")
 SLOT_KINDS = ("phase", "debug", "ui")
 FINISHED = ("merged", "closed", "dropped")
 PHASE_TTL = 12 * 3600
@@ -209,6 +219,43 @@ def worktree_lines(tasks, top, main):
 
 
 OWNER = ("product", "rule", "beyond dev", "access")
+# Words that say nothing about what a decision is about (a QUESTION's own frame, filler in English and German).
+FRAME = {w[:5] for w in {"recom", "optio", "owner", "produ", "beyon", "acces", "quest", "phase", "with", "that", "this", "from", "have",
+         "will", "what", "when", "which", "also", "only", "then", "than", "into", "each", "should", "oder", "nicht",
+         "eine", "einer", "einen", "dann", "wenn", "auch", "noch", "soll", "sollen", "werde", "wird", "sind", "nach",
+         "über", "durch", "inhab", "appro", "freig", "diese", "dieser", "immer", "bitte", "same", "like", "make",
+         "nehmen", "nutzen", "machen", "unsere", "your", "there", "where", "kann", "können", "dass", "beim", "einem"}}
+
+
+def words(text):
+    """The content words of a text, each cut to its first five letters, so `Stellen`/`Stelle` and `kaufmännisch`
+    meet; acronyms (`VAT`, `DB`) count whole; dates, numbers and other short words carry no subject."""
+    return ({w[:5] for w in re.findall(r"[^\W\d_]{4,}", text.casefold())} - FRAME
+            | {w.casefold() for w in re.findall(r"\b[A-ZÄÖÜ]{2,3}\b", text)})
+
+
+def related(decision, question):
+    """Two shared content words, or one shared long word (a compound noun such as `Rechnungsnummer`)."""
+    shared = words(decision) & words(question)
+    longs = {w[:5] for w in re.findall(r"[^\W\d_]{9,}", decision.casefold())} & {
+        w[:5] for w in re.findall(r"[^\W\d_]{9,}", question.casefold())}
+    return len(shared) >= 2 or bool(longs - FRAME)
+
+
+def settling(tasks, t, question):
+    """The stored decisions that may settle this one question: all of the asking entry's own, and another entry's
+    that are related to it (above). Candidates only: the lead reads each before it answers."""
+    return [(x.get("phase"), d.get("text", "")) for x in tasks for d in x.get("decisions") or [] if isinstance(d, dict)
+            and (x is t or related(d.get("text", ""), question))]
+
+
+def closing(t, main="main"):
+    task = t.get("taskId") or "<task id>"
+    return [f"openbot.close_task {task}",
+            f"its link's server, if any: machine.py port free <port> --holder {t.get('branch')} --stop",
+            "clean-up: `lead-register.py worktrees`, then start a queued task (`list --open`, `slots --take`)",
+            f"every phase of the milestone [x] or [—] on origin/{main}: a `milestone-end` task, \"append `Milestone End "
+            "pending: <milestone>` to STATE.md, then `/dev`\""]
 
 
 def question_gaps(line):
@@ -235,7 +282,7 @@ def question_gaps(line):
     return gaps
 
 
-def judge(t, text, repo="<repo>"):
+def judge(t, text, repo="<repo>", tasks=()):
     """Write a task's report into its register entry; return the lines that say what the lead does next."""
     lines, out = [], []
     for raw in filter(None, map(str.strip, text.splitlines())):
@@ -264,12 +311,26 @@ def judge(t, text, repo="<repo>"):
                        "as your own call and go on; else end with all QUESTION lines again, complete.")
             return out
         t.update(status="question", question=" || ".join(questions))
+        known = [(i, settling(tasks or [t], t, q)) for i, q in zip(ids, questions)]
+        if any(k for _, k in known):
+            out.append(f"decided already? Read each; one that settles its question: {send} \"<id>: decided <date>: <text>; "
+                       "take it, go on\" (a live deploy: all of `ci.md` \"Live deploy\", rollback plan, checks, red → roll back), "
+                       "no card. An approval covers its work's later commits and fix rounds; a changed "
+                       "step (another migration, other data, target or recipients) or another action is asked. All "
+                       f"settled: `set {repo} {t['phase']} --status running --no-question`; else `--question` with the "
+                       "rest, asked as below:")
+            out += [f"  {i} <- ({p}) {d}" for i, k in known for p, d in k]
         out.append(f"ask the owner: {', '.join(ids)}" + (
             f" (still incomplete, say so: {'; '.join(f'{i} lacks ' + ', '.join(g) for i, g in gaps)})" if gaps else ""))
         out.append("not if its options touch none of product, rule, beyond dev, access, if it asks whether to fix on, or if a look "
                    f"is asked without a URL (`openbot-lead.md`): send it back, then `set <repo> {t['phase']} --status running --no-question`")
         return out
     first = next((x for x in lines if re.match(r"(DONE|WAIT)\b", x)), "")
+    if t.get("live") and first.startswith("DONE"):
+        if t.get("status") == "closed":
+            return out + ["closed already: nothing to do"]
+        t.update(status="closed", question=None)
+        return out + [f"tell the owner in one line, no question: {first}", *closing(t, t.get("main") or "main")]
     if first.startswith("WAIT"):
         if t.get("status") == "paused":  # a late or repeated report takes no slot back
             return out + ["stays paused: before it goes on, `slots --take`"]
@@ -297,19 +358,20 @@ def judge(t, text, repo="<repo>"):
     return out
 
 
-def merge_end(t, code, on_main, main):
+def merge_end(t, code, on_main, main, live="no", sha=None):
     """Write the merge helper's exit code into the entry; return the lines that say what the lead does next."""
     task = t.get("taskId") or "<task id>"
     send = f"openbot.message_task to {task}"
+    t["main"] = main
     if code != 5:
         t.pop("notReady", None)
+    if code == 0 and on_main == "yes" and live == "yes":
+        t.update(status="live", live=True, merged=sha)
+        return [f"{send} \"merged as {sha or '<merge sha>'} on {main}: live deploy of that commit and its checks per "
+                "ci.md, \"Live deploy\", then DONE\"; no card. Close at its DONE (`report`)."]
     if code == 0 and on_main == "yes":
         t["status"] = "closed"
-        return [f"openbot.close_task {task}",
-                f"its link's server, if any: machine.py port free <port> --holder {t.get('branch')} --stop",
-                "clean-up: `lead-register.py worktrees`, then start a queued task (`list --open`, `slots --take`)",
-                f"every phase of the milestone [x] or [—] on origin/{main}: a `milestone-end` task, \"append `Milestone End "
-                "pending: <milestone>` to STATE.md, then `/dev`\""]
+        return closing(t, main)
     if code == 3:
         t["status"] = "repair"
         return [f"{send}: \"conflict with {main}: bring in origin/{main}, resolve it (ci.md, step 1), then DONE\""]
@@ -324,6 +386,10 @@ def merge_end(t, code, on_main, main):
     if code == 6:
         t["status"] = "repair"
         return [f"{send}: the helper's output with its lines on the evidence"]
+    if code == 8 and live == "yes":
+        t.update(status="live", live=True, merged=sha)
+        return [f"{send} \"deploy red on {main}: if it reached live, roll back per your rollback plan and check "
+                "(ci.md, \"Live deploy\", step 4), then DONE\"; no card", "a new task: /dev debug <run url>"]
     if code == 8:
         t["status"] = "deploy-red"
         return [f"openbot.close_task {task}", "a new task: /dev debug <run url>"]
@@ -351,6 +417,7 @@ def main():
     q.add_argument("--question")
     q.add_argument("--no-question", action="store_true")
     s.add_argument("--note")
+    s.add_argument("--decided", metavar="TEXT", help="the owner's answer or approval, verbatim with date")
     rp = sub.add_parser("report")
     rp.add_argument("repo")
     rp.add_argument("phase")
@@ -360,6 +427,9 @@ def main():
     me.add_argument("--exit", type=int, required=True, dest="code")
     me.add_argument("--on-main", choices=("yes", "no"))
     me.add_argument("--main", default="main")
+    me.add_argument("--live", choices=("yes", "no"), default="no",
+                    help="yes: the project's AGENTS.md names a live deploy or live checks; its task runs them")
+    me.add_argument("--sha", help="the merge commit the helper reported")
     ls = sub.add_parser("list")
     ls.add_argument("repo")
     ls.add_argument("--open", action="store_true")
@@ -390,7 +460,7 @@ def main():
                 if t is None:
                     print(f"no entry {a.phase} in {a.repo}: `set` it first", file=sys.stderr)
                     return 2
-                out = judge(t, text, a.repo) if a.cmd == "report" else merge_end(t, a.code, a.on_main, a.main)
+                out = judge(t, text, a.repo, d["tasks"]) if a.cmd == "report" else merge_end(t, a.code, a.on_main, a.main, a.live, a.sha)
                 if t.get("status") != "paused":  # a late report: the resume still needs its slot
                     t.pop("reserved", None)
                 t["updated"] = now()
@@ -404,6 +474,8 @@ def main():
                     d["tasks"].append(t)
                 if a.status:
                     t.pop("reserved", None)
+                if a.status == "live":
+                    t["live"] = True
                 for arg, key in FIELDS:
                     v = getattr(a, arg)
                     if v is not None:
@@ -413,6 +485,8 @@ def main():
                 if a.no_question:
                     t["question"] = None
                     t.pop("sentBack", None)
+                if a.decided:
+                    t.setdefault("decisions", []).append({"at": now(), "text": a.decided})
                 t["updated"] = now()
                 save(path, d)
                 return 0
@@ -463,6 +537,10 @@ def main():
                     continue
                 print(" | ".join(str(t.get(k) or "-") for k in
                                  ("phase", "kind", "status", "title", "taskId", "branch", "pr", "question")))
+            for t in tasks:
+                for x in t.get("decisions") or []:
+                    if isinstance(x, dict):
+                        print(f"decided ({t.get('phase')}): {x.get('text')}")
             for line in silent_lines(tasks):
                 print(line)
             return 0

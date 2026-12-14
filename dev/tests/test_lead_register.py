@@ -709,3 +709,136 @@ def test_a_late_wait_keeps_the_slot_reserved_for_the_resume(tmp_path):
     assert take(tmp_path, "shop", "22").returncode == 0
     report(tmp_path, "WAIT the rates of 22 December")
     assert data(tmp_path)["tasks"][0].get("reserved") and "1 of 3" in reg(tmp_path, "slots", "shop").stdout
+
+
+# v4.88.0: the owner's decisions are kept in the register; a question they settle is not asked again, an approval
+# covers the work's later commits and fix rounds, and a merged phase goes live through its task without a card.
+
+ROUNDING = ("QUESTION Q1: Rechnungen als PDF — Rundung der Summen: Rechnungen zeigen Netto, Steuer und Brutto. Bei der "
+            "Steuer entstehen Bruchteile von Cent. Wie soll gerundet werden?; options a (recommended): kaufmännisch auf "
+            "2 Stellen je Betrag: wie bei den Rabatten | b: abrunden: Kunde zahlt nie zu viel; owner: rule, Rundung ist "
+            "eine Fachregel")
+NEW_SHA = ("QUESTION Q4: Online-Terminbuchung — Freigabe: Nach der Fix-Runde ist der Stand 9f8e7d6 statt a1b2c3d. Die "
+           "Freigabe nannte a1b2c3d. Soll ich weitermachen?; options a (recommended): neue Freigabe einholen: dann live "
+           "| b: warten: nichts passiert; owner: beyond dev, production deploy of another sha")
+
+
+def test_decided_is_kept_with_its_entry_and_listed(tmp_path):
+    started(tmp_path, "21")
+    reg(tmp_path, "set", "shop", "21", "--status", "running", "--no-question",
+        "--decided", "Geldbeträge immer kaufmännisch auf zwei Stellen runden, überall (Inhaber, 2026-12-11)")
+    reg(tmp_path, "set", "shop", "21", "--status", "merged")
+    (t,) = data(tmp_path)["tasks"]
+    assert [d["text"] for d in t["decisions"]] == ["Geldbeträge immer kaufmännisch auf zwei Stellen runden, überall "
+                                                   "(Inhaber, 2026-12-11)"] and t["decisions"][0]["at"]
+    out = reg(tmp_path, "list", "shop", "--open").stdout  # a finished phase's decisions still count
+    assert "decided (21): Geldbeträge immer kaufmännisch" in out
+
+
+def test_report_names_a_decision_that_settles_the_question_before_asking(tmp_path):
+    started(tmp_path, "21")
+    reg(tmp_path, "set", "shop", "21", "--status", "merged",
+        "--decided", "Geldbeträge immer kaufmännisch auf zwei Stellen runden, überall (Inhaber, 2026-12-11)")
+    reg(tmp_path, "set", "shop", "25", "--task", "t-25", "--status", "running")
+    out = report(tmp_path, ROUNDING, "25").stdout
+    assert "decided already" in out and "(21) Geldbeträge immer kaufmännisch" in out
+    assert out.index("decided already") < out.index("ask the owner")
+    assert "openbot.message_task to t-25" in out and "no card" in out
+
+
+def test_report_does_not_name_an_unrelated_decision(tmp_path):
+    started(tmp_path, "21")
+    reg(tmp_path, "set", "shop", "21", "--decided", "Absagen bis 24 Stunden vorher erlaubt (Inhaber, 2026-12-01)")
+    reg(tmp_path, "set", "shop", "25", "--task", "t-25", "--status", "running")
+    out = report(tmp_path, ROUNDING, "25").stdout
+    assert "decided already" not in out and "ask the owner: Q1" in out
+
+
+MIGRATION = ("QUESTION Q4: Online-Terminbuchung — Freigabe der Migration: Nach der Fix-Runde ist der Stand 9f8e7d6 "
+             "statt a1b2c3d. Die Migration der Live-Datenbank ist dieselbe. Soll ich die Migration ausführen?; options a "
+             "(recommended): neue Freigabe einholen: dann live | b: warten: nichts passiert; owner: beyond dev, "
+             "Migration der Live-Datenbank für einen anderen sha")
+
+
+def test_report_an_approval_covers_the_later_commits_of_its_work(tmp_path):
+    started(tmp_path)
+    reg(tmp_path, "set", "shop", "22", "--decided",
+        "approved: Migration der Live-Datenbank für Phase 22; scope: Tabelle termine (Inhaber, 2026-12-12)")
+    out = report(tmp_path, MIGRATION).stdout
+    assert "decided already" in out and "Q4 <- (22) approved: Migration der Live-Datenbank" in out
+    assert "later commits and fix rounds" in out and "no card" in out and "other data, target" in out
+    assert "a live deploy: all of `ci.md` \"Live deploy\", rollback plan, checks, red → roll back" in out
+
+
+def test_report_names_candidates_per_question_of_a_mixed_batch(tmp_path):
+    started(tmp_path, "21")
+    reg(tmp_path, "set", "shop", "21", "--status", "merged",
+        "--decided", "Geldbeträge immer kaufmännisch auf zwei Stellen runden, überall (Inhaber, 2026-12-11)")
+    reg(tmp_path, "set", "shop", "25", "--task", "t-25", "--status", "running")
+    other = MIGRATION.replace("Q4", "Q5")
+    out = report(tmp_path, ROUNDING + "\n" + other, "25").stdout
+    assert "Q1 <- (21) Geldbeträge" in out and "Q5 <-" not in out
+    assert "`--question` with the rest" in out and "ask the owner: Q1, Q5" in out
+
+
+def test_related_decisions_in_english_and_german(tmp_path):
+    import importlib.util
+    spec = importlib.util.spec_from_file_location("lr", SCRIPT)
+    lr = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(lr)
+    assert lr.related("VAT totals round half up (owner, 2026-12-10)", "Should we round the VAT to two decimals?")
+    assert lr.related("Rechnungsnummern jährlich zurücksetzen (Inhaber, 2026-12-09)",
+                      "Soll die Rechnungsnummer jedes Jahr neu beginnen?")
+    assert not lr.related("Bitte immer diese Lösung für Kündigungen nutzen (Inhaber, 2026-12-02)",
+                          "Sollen wir diese Lösung für den Passwort-Reset nehmen?")
+    assert not lr.related("Absagen bis 24 Stunden vorher erlaubt (Inhaber, 2026-12-01)", ROUNDING)
+
+
+def live_merge(tmp_path, *extra):
+    started(tmp_path)
+    reg(tmp_path, "set", "shop", "22", "--status", "merging", "--pr", "https://github.com/o/shop/pull/91")
+    return merged(tmp_path, 0, "--on-main", "yes", "--live", "yes", "--sha", "c0ffee1", *extra)
+
+
+def test_merge_end_live_sends_the_task_live_and_does_not_close(tmp_path):
+    out = live_merge(tmp_path).stdout
+    (t,) = data(tmp_path)["tasks"]
+    assert t["status"] == "live" and t["merged"] == "c0ffee1"
+    assert "merged as c0ffee1 on main" in out and "ci.md, \"Live deploy\"" in out and "no card" in out
+    assert "openbot.close_task" not in out
+    assert "1 of 3" in reg(tmp_path, "slots", "shop").stdout  # it holds its slot until its DONE
+
+
+def test_merge_end_without_live_closes_as_before(tmp_path):
+    started(tmp_path)
+    out = merged(tmp_path, 0, "--on-main", "yes").stdout
+    assert data(tmp_path)["tasks"][0]["status"] == "closed" and "openbot.close_task t-9" in out and "Live deploy" not in out
+
+
+def test_a_live_task_closes_at_its_done_also_after_a_wait_or_question(tmp_path):
+    live_merge(tmp_path, "--main", "trunk")
+    report(tmp_path, "WAIT live checks, ~10 min")
+    assert data(tmp_path)["tasks"][0]["status"] == "wait"
+    report(tmp_path, MIGRATION)
+    reg(tmp_path, "set", "shop", "22", "--status", "running", "--no-question")
+    r = report(tmp_path, "DONE from phase-22: live c0ffee1 checked; PR none; CI none pending; open none; own calls none")
+    assert data(tmp_path)["tasks"][0]["status"] == "closed"
+    assert "openbot.close_task t-9" in r.stdout and "tell the owner" in r.stdout and "nothing to merge" not in r.stdout
+    assert "origin/trunk" in r.stdout
+    assert "0 of 3" in reg(tmp_path, "slots", "shop").stdout
+    again = report(tmp_path, "DONE from phase-22: live c0ffee1 checked; PR none; CI none pending; open none; own calls none")
+    assert "closed already" in again.stdout and data(tmp_path)["tasks"][0]["status"] == "closed"
+
+
+def test_a_red_deploy_of_a_live_merge_goes_to_its_task_for_the_rollback(tmp_path):
+    started(tmp_path)
+    out = merged(tmp_path, 8, "--live", "yes").stdout
+    assert data(tmp_path)["tasks"][0]["status"] == "live" and "roll back" in out and "/dev debug" in out
+    assert "openbot.close_task" not in out
+
+
+def test_set_status_live_marks_the_entry_live(tmp_path):
+    started(tmp_path)
+    reg(tmp_path, "set", "shop", "22", "--status", "live")
+    r = report(tmp_path, "DONE from phase-22: live c0ffee1 checked; PR none; CI none pending; open none; own calls none")
+    assert data(tmp_path)["tasks"][0]["status"] == "closed" and "openbot.close_task t-9" in r.stdout
