@@ -357,7 +357,9 @@ def cmd_sweep(a):
     """Processes Codex left: scratch dir in args or env, Codex's process group or (if its own)
     session, new since the run with cwd in the worktree, and their descendants. Ancestors of this
     sweep, the sweep's own ps/lsof and processes that existed before are spared (except by a
-    scratch match). STOP until a scan finds nothing new, then KILL; up to 3 rounds."""
+    scratch match), and so is a new one in the worktree that a process from before started (the
+    caller's wait loop): what Codex leaves behind has no such parent. STOP until a scan finds
+    nothing new, then KILL; up to 3 rounds."""
     before = set(open(a.before).read().split())
     me, my_sid = str(os.getpid()), str(os.getsid(0))
 
@@ -366,6 +368,18 @@ def cmd_sweep(a):
         while p in rows and p not in spare and p != "0":
             spare.add(p)
             p = rows[p]["ppid"]
+
+        def callers(p):
+            """Started, over any number of parents, by a process from before the run. Not launchd or init,
+            which adopts orphans, nor elsewhere than on macOS an ancestor, which may adopt them too (subreaper)."""
+            seen = set()
+            while p in rows and p not in seen:
+                seen.add(p)
+                p = rows[p]["ppid"]
+                if p in before:
+                    return p not in ("0", "1") and (sys.platform == "darwin" or p not in spare)
+            return False
+
         hits = set()
         for p, r in rows.items():
             if p in spare or r["ppid"] == me:
@@ -373,7 +387,7 @@ def cmd_sweep(a):
             cwd = r["cwd"]
             if (a.scratch in r["text"] or (a.pgid and r["pgid"] == a.pgid)
                     or (a.sid and a.sid != my_sid and r["sid"] == a.sid)
-                    or (p not in before and (cwd == a.top or inside(cwd, a.top)))):
+                    or (p not in before and (cwd == a.top or inside(cwd, a.top)) and not callers(p))):
                 hits.add(p)
         grew = True
         while grew:                   # descendants of a hit

@@ -90,7 +90,8 @@
 # - Codex may leave processes behind (setsid, nohup). After it exits, a sweep stops (SIGSTOP,
 #   so none can fork away between scan and signal), then kills, processes carrying the scratch dir
 #   in environment or arguments, in Codex's process group or (if not ours) session, new ones with
-#   cwd in the worktree, and their descendants; up to 3 rounds; survivors = exit 3. Limit: no
+#   cwd in the worktree (not those a process from before the run started: the caller's wait loop),
+#   and their descendants; up to 3 rounds; survivors = exit 3. Limit: no
 #   cgroups or namespaces (macOS has none), so a process that leaves the group, drops the scratch
 #   dir and its cwd escapes.
 # - Deletions go through codex-build-util.py: NUL-separated paths, no newline, tab or `..`,

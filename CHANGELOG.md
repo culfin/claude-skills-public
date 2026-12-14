@@ -2,6 +2,23 @@
 
 Why things changed, not just what. Rules in the skills stay free of history; it lives here.
 
+## v4.80.0 — 2026-12-14
+
+**dev** — Of 188 builds in five days 152 were made by Codex, 1 by Kimi and 35 ended with `route: claude`. Read one by one, about 25 of the 35 were no failed builds at all: the chain had been called wrongly (worktree not clean, `--out` inside it), nothing had been tried, and the script still named Claude as the builder. Another 6 or so were finished Codex builds that a fault in our own cleanup threw away.
+
+**Now**
+- **A wrong call is an error, not a fallback.** When a worker refuses the call, `build-chain.py` prints `call error: <reason> …` and exits 2: correct the call, run it again. Claude takes over only at exit 3. `runtime.md` says so, and that `--brief` and `--out` lie outside the worktree.
+- **The caller's wait loop is no leftover of Codex.** A caller that polled from inside the worktree (`until …; do sleep 5; done`) started a new `sleep` there after every kill; the sweep took it for a surviving Codex process and discarded the build ("codex left processes running"). New processes started by one that ran before the build are spared; orphans and everything Codex started are still killed.
+
+Word budget: unchanged (hot path 7300, total 40700).
+
+**Tests** — both faults reproduced first by tests that failed. The wording itself shows no clear gain in isolation (sonnet, 5 runs each); the reason for the change is the count above:
+
+| Task | v4.79.0 | v4.80.0 |
+|---|---|---|
+| First call: clean worktree, files outside it | 4/5 | 5/5 |
+| After a refused call: corrected and run again, no Claude build | 5/5 | 5/5 |
+
 ## v4.79.0 — 2026-12-14
 
 **dev** — A check of which parts of impeccable `/dev` uses, and why the rest stays unused. Most of it is rightly left out (its own program control, a second style direction for app UI, duplicates of our sheets). Two parts were missing by mistake:
