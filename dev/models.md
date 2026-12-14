@@ -1,6 +1,6 @@
 # Subagent model choice
 
-**Name a model in every dispatch** (omitted: inherits the session model), **name a capable or critical tier's reason in `description`** (`Fix agent (attempt 3: F3)`, `Security review (critical: sign-in)`) **and end its prompt with `dispatch-footer.md`, verbatim.** Tiers (model/`effort`; `effort` where the tool has it, never `max`): on a Claude host cheap = haiku/`low`, standard = sonnet/`medium`, capable = opus/`high`, critical = fable/`xhigh` (no fable: opus/`xhigh`), priciest: only where named:
+**Name a model in every dispatch** (omitted: inherits the session model), **name a capable or critical tier's reason in `description`** (`Fix agent (attempt 3: F3)`, `Security review (critical: sign-in)`) **and end its prompt with `dispatch-footer.md`, verbatim (`$DEV_DIR` as its path).** Tiers (model/`effort`; `effort` where the tool has it, never `max`): on a Claude host cheap = haiku/`low`, standard = sonnet/`medium`, capable = opus/`high`, critical = fable/`xhigh` (no fable: opus/`xhigh`), priciest: only where named:
 
 | Role | Tier |
 |---|---|

@@ -436,6 +436,7 @@ def test_report_wait(tmp_path):
     started(tmp_path)
     r = report(tmp_path, "WAIT heavy run")
     assert "no message" in r.stdout and data(tmp_path)["tasks"][0]["status"] == "wait"
+    assert "set shop 22 --status paused" in r.stdout  # v4.84.0: not for days on a slot
 
 
 def test_report_done_with_pr_names_the_merge(tmp_path):
@@ -552,3 +553,159 @@ def test_merge_end_without_a_verdict_does_not_close(tmp_path):
 def test_merge_end_names_another_main_branch(tmp_path):
     started(tmp_path)
     assert "conflict with trunk" in merged(tmp_path, 3, "--main", "trunk").stdout
+
+
+# v4.84.0: a paused task holds no slot, a silent one is named, and a free slot can be reserved.
+
+def test_a_paused_task_holds_no_slot(tmp_path):
+    running(tmp_path, "a", 3)
+    running(tmp_path, "b", 3)
+    r = reg(tmp_path, "set", "a", "3", "--status", "paused")
+    assert r.returncode == 0, r.stderr
+    r = reg(tmp_path, "slots", "a")
+    assert r.returncode == 0 and "2 of 3" in r.stdout and "5 of 6" in r.stdout
+    assert "3 | phase | paused" in reg(tmp_path, "list", "a", "--open").stdout  # still open work
+
+
+def test_list_and_slots_name_a_task_silent_for_twelve_hours(tmp_path):
+    running(tmp_path, "a", 1)
+    reg(tmp_path, "set", "a", "2", "--status", "wait")
+    reg(tmp_path, "set", "a", "3", "--status", "paused")
+    reg(tmp_path, "set", "a", "4", "--status", "question")
+    reg(tmp_path, "set", "a", "milestone-1", "--kind", "milestone-end", "--status", "running")
+    age(tmp_path, "a", 11)
+    assert "silent" not in reg(tmp_path, "slots", "a").stdout + reg(tmp_path, "list", "a").stdout
+    age(tmp_path, "a", 30)
+    for cmd in (("slots", "a"), ("list", "a", "--open")):
+        out = reg(tmp_path, *cmd).stdout
+        lines = [ln for ln in out.splitlines() if ln.startswith("silent")]
+        assert len(lines) == 2 and lines[0].startswith("silent for 30 h: 1 (running)"), out
+        assert lines[1].startswith("silent for 30 h: 2 (wait)") and "--status paused" in lines[1]
+
+
+def test_a_task_without_an_update_time_is_silent_too(tmp_path):
+    (tmp_path / "a.json").write_text(json.dumps({"version": 1, "repo": "a", "updated": None, "tasks": [
+        {"phase": "1", "kind": "phase", "status": "running"}]}))
+    assert "silent: 1 (running)" in reg(tmp_path, "slots", "a").stdout
+
+
+def test_worktrees_keep_the_worktree_of_a_paused_task(tmp_path):
+    main = repo_with_worktrees(tmp_path)  # merged: without its entry a candidate for removal
+    home = tmp_path / "reg"
+    reg(home, "set", "shop", "merged", "--worktree", str(tmp_path / "shop-merged"), "--status", "paused")
+    r = reg(home, "worktrees", "shop", "--path", str(main), PATH="/usr/bin:/bin")
+    assert "not removable: phase-merged (task paused)" in r.stdout, r.stdout + r.stderr
+
+
+def take(tmp_path, repo, key, *args, **env):
+    return reg(tmp_path, "slots", repo, "--take", key, *args, **env)
+
+
+def test_take_reserves_the_last_slot_for_one_lead(tmp_path):
+    running(tmp_path, "a", 3)
+    running(tmp_path, "b", 2)
+    r = take(tmp_path, "c", "7")
+    assert r.returncode == 0 and "reserved" in r.stdout, r.stdout + r.stderr
+    (t,) = data(tmp_path, "c")["tasks"]
+    assert t["phase"] == "7" and t["status"] == "queued" and t["reserved"]
+    r = take(tmp_path, "d", "9")
+    assert r.returncode == 5 and "6 of 6" in r.stdout
+    assert not (tmp_path / "d.json").exists()  # nothing taken, nothing written
+    assert reg(tmp_path, "slots", "b").returncode == 5  # the plain check sees the reservation too
+
+
+def test_take_at_the_same_time_gives_the_last_slot_once(tmp_path):
+    running(tmp_path, "a", 3)
+    running(tmp_path, "b", 2)
+    e = {**os.environ, "DEV_LEAD_HOME": str(tmp_path), "DEV_MACHINE_HOME": str(tmp_path / "machine-home")}
+    for k in ("DEV_PHASE_MAX", "DEV_PHASE_RESERVE"):
+        e.pop(k, None)
+    ps = [subprocess.Popen([sys.executable, str(SCRIPT), "slots", f"r{i}", "--take", "1"], env=e,
+                           stdout=subprocess.DEVNULL) for i in range(8)]
+    assert sorted(p.wait(timeout=60) for p in ps) == [0] + [5] * 7
+
+
+def test_starting_the_task_turns_the_reservation_into_its_slot(tmp_path):
+    take(tmp_path, "a", "7")
+    reg(tmp_path, "set", "a", "7", "--task", "t-7")  # no status yet: still reserved
+    assert "1 of 3" in reg(tmp_path, "slots", "a").stdout
+    reg(tmp_path, "set", "a", "7", "--status", "running")
+    assert "reserved" not in data(tmp_path, "a")["tasks"][0]
+    assert "1 of 3" in reg(tmp_path, "slots", "a").stdout
+    reg(tmp_path, "set", "a", "7", "--status", "queued")
+    assert "0 of 3" in reg(tmp_path, "slots", "a").stdout
+
+
+def test_a_reservation_never_used_expires(tmp_path):
+    take(tmp_path, "a", "7")
+    f = tmp_path / "a.json"
+    d = json.loads(f.read_text())
+    at = datetime.datetime.now(datetime.timezone.utc)
+    for minutes, count in ((14, "1 of 3"), (16, "0 of 3"), (-60, "0 of 3")):  # a time ahead never expires: none
+        d["tasks"][0]["reserved"] = (at - datetime.timedelta(minutes=minutes)).isoformat()
+        f.write_text(json.dumps(d))
+        assert count in reg(tmp_path, "slots", "a").stdout, minutes
+    assert data(tmp_path, "a")["tasks"][0]["status"] == "queued"  # back in the queue by itself
+
+
+def test_take_resumes_a_paused_task_only_with_a_free_slot(tmp_path):
+    running(tmp_path, "a", 3)
+    reg(tmp_path, "set", "a", "9", "--status", "paused")
+    assert take(tmp_path, "a", "9").returncode == 5
+    reg(tmp_path, "set", "a", "1", "--status", "done")
+    assert take(tmp_path, "a", "9").returncode == 0
+    assert data(tmp_path, "a")["tasks"][3]["status"] == "paused"  # until the lead resumes it
+    assert take(tmp_path, "a", "10").returncode == 5
+
+
+def test_take_again_is_the_same_slot(tmp_path):
+    running(tmp_path, "a", 2)
+    assert take(tmp_path, "a", "7").returncode == 0
+    r = take(tmp_path, "a", "7")
+    assert r.returncode == 0 and "3 of 3" in r.stdout  # not counted twice, not refused by its own reservation
+    assert "already reserved" in r.stdout  # a second start of the same task would show itself here
+    assert "start the task, then" not in r.stdout  # never both: start it and start nothing
+    r = take(tmp_path, "a", "1")  # works already
+    assert r.returncode == 0 and "already" in r.stdout and "reserved" not in data(tmp_path, "a")["tasks"][0]
+
+
+def test_take_needs_no_slot_for_other_kinds_and_no_finished_entry(tmp_path):
+    running(tmp_path, "a", 3)
+    r = take(tmp_path, "a", "check-login")
+    assert r.returncode == 0 and "no slot needed" in r.stdout
+    r = take(tmp_path, "a", "ui-nav")
+    assert r.returncode == 5
+    reg(tmp_path, "set", "a", "1", "--status", "merged")
+    r = take(tmp_path, "a", "1")
+    assert r.returncode == 2 and "merged" in r.stderr
+
+
+def test_take_respects_another_repos_reserve_and_its_own(tmp_path):
+    reserve(tmp_path, {"vip": 1})
+    running(tmp_path, "a", 3)
+    running(tmp_path, "b", 2)
+    assert take(tmp_path, "c", "1").returncode == 5
+    assert take(tmp_path, "vip", "1").returncode == 0
+
+
+def test_take_of_a_silent_task_says_so(tmp_path):
+    # It holds its slot by its status alone; after 12 h other projects no longer count it.
+    running(tmp_path, "a", 1)
+    age(tmp_path, "a", 30)
+    r = take(tmp_path, "a", "1")
+    assert r.returncode == 0 and "silent for 30 h: 1 (running)" in r.stdout
+
+
+def test_a_late_wait_leaves_a_paused_task_paused(tmp_path):
+    started(tmp_path)
+    reg(tmp_path, "set", "shop", "22", "--status", "paused")
+    r = report(tmp_path, "WAIT the rates of 22 December")
+    assert "stays paused" in r.stdout and data(tmp_path)["tasks"][0]["status"] == "paused"
+
+
+def test_a_late_wait_keeps_the_slot_reserved_for_the_resume(tmp_path):
+    started(tmp_path)
+    reg(tmp_path, "set", "shop", "22", "--status", "paused")
+    assert take(tmp_path, "shop", "22").returncode == 0
+    report(tmp_path, "WAIT the rates of 22 December")
+    assert data(tmp_path)["tasks"][0].get("reserved") and "1 of 3" in reg(tmp_path, "slots", "shop").stdout

@@ -1,6 +1,6 @@
 # Host adapter — Claude Code, Codex and OpenBot
 
-Workflow and gate are the same on every host; this file maps the skill's words to host tools.
+Maps the skill's words to host tools; workflow and gate stay the same.
 
 - **Tool names are capabilities.** `AskUserQuestion` = the host's structured question tool; none →
   the same question in chat, same options (recommended first); **wait** — silence is not approval. `Agent` = a subagent; not in parallel →
@@ -66,7 +66,7 @@ its first 30 characters). `Phase 7: Export für Prüfberichte und Lieferscheine`
   foreground (parallel ones in one message), commands in the foreground with Bash `timeout` up to 600000
   (two at once: `a & b & wait`). A longer wait with nothing else to do (heavy run, long build): in the
   background, `timeout` above its limit, the turn ends with `WAIT <what>, ~<min> min`. Never a `sleep` or
-  polling loop or `openbot.await_event` in a task.
+  polling loop or `openbot.await_event` in a task. Subagents wait as `dispatch-footer.md` says.
 - **CI after the push** is the merger's wait: `DONE` right after the push, with `CI <sha> pending`; a
   `full: CI <job>` item (`gate.md`, "Local or CI") does not wait for it. That item names a job the PR's CI
   runs, never `pending`; a suite it does not run (E2E only after the merge) is a local heavy run (below).
@@ -96,8 +96,7 @@ whoever started it, never the user and never a session by name:
 - **Task** (started with `openbot.start_task`): the user does not read it, even though AskUserQuestion
   exists there. End your turn with all open questions (`befragung.md`, "Who decides"), one line each, never a block (`/dev questions`: up to 4): `QUESTION <id>: <phase name — area>: <background>. <question>; options <a (recommended): effect, reason | b: effect | …>; owner: <product | rule | beyond dev | access>, <why>`
   (a screen: `Screen: <page path>`). It must stand alone for someone back after hours: phase name and
-  area in words, not the number; background: 2–3 plain sentences, no jargon; per option what it does,
-  the recommended first with why; no `;` or `|` inside background or effects. The starter asks the user, replies via `openbot.message_task`.
+  area in words, not the number; background: 2–3 plain sentences, no jargon; per option what it does; no `;` or `|` inside background or effects. The starter asks the user, replies via `openbot.message_task`.
 - **Agent started by another agent's message:** your turn's final answer is the reply to it — end the
   turn with the same `QUESTION` line, no extra message, then wait for the answer.
 

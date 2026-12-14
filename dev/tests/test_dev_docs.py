@@ -111,7 +111,16 @@ class DevDocsTests(unittest.TestCase):
                          "to clean up, stop only PIDs you recorded at start.\n"
                          "Delete only files and directories you created in this session and recorded "
                          "(e.g. the path `mktemp` returned); never use globs or wildcards on shared locations "
-                         "such as /tmp, /var/folders, $TMPDIR, or a worktree you did not create.")
+                         "such as /tmp, /var/folders, $TMPDIR, or a worktree you did not create.\n"
+                         # v4.84.0: a subagent's cache lives 5 minutes, a longer wait writes it anew. The quotes keep
+                         # `&&` and pipes inside the run.
+                         "A command that may take over 4 minutes: `python3 \"$DEV_DIR/scripts/long-run.py\" -- '<command>'` "
+                         "(Bash `timeout` 300000), then the `wait` call it prints until it says `exit`. "
+                         "No wait loop of your own.")
+        self.assertIn("verbatim (`$DEV_DIR` as its path)", text("models.md"))  # a subagent's shell has no $DEV_DIR
+        self.assertIn("then `dispatch-footer.md` without its last line", text("runner.md"))  # its ten minutes stay
+        self.assertIn("Subagents wait as `dispatch-footer.md` says.", " ".join(text("runtime.md").split()))
+        self.assertTrue((DEV / "scripts" / "long-run.py").is_file())
 
     def test_slim_gate_dispatches_its_items_and_keeps_guards_green(self):
         # Owner 27.11.2026 ("Schlank plus Sicherheitsprüfer"): replays showed slim items ticked from the main
@@ -718,7 +727,7 @@ class DevDocsTests(unittest.TestCase):
         # `gh pr merge`), closed tasks after DONE and wrote ROADMAP.md itself; approvals need an exact card.
         lead = " ".join(text("openbot-lead.md").split())
         for needle in ("**never writes to the repo**", "**Whatever writes ROADMAP.md or STATE.md**",
-                       "At most **3 working tasks** (phase, `debug`, `ui`) per project and the machine's `phase_max` (default 6, less other repos' unused `phase_reserve`; `<reg> slots <repo>` checks both; exit 5 → `--status queued`, no message to the owner)",
+                       "At most **3 working tasks** (phase, `debug`, `ui`) per project and the machine's `phase_max` (default 6, less other repos' unused `phase_reserve`; before each start `<reg> slots <repo> --take <N or branch>` checks both and reserves; exit 5 → `--status queued`, a paused one stays `paused`, no message to the owner)",
                        "--repo <main checkout path>", "default limits, `run_in_background`, `timeout` 7200000",
                        "Never `gh pr merge`, not after an abort either: start the helper again",
                        "`<reg> merge-end <repo> <N> --exit <code> --on-main <yes|no>`",
@@ -732,9 +741,11 @@ class DevDocsTests(unittest.TestCase):
         self.assertNotIn("--max-min", lead)
         # v4.56.0: a machine-wide cap; a queued phase is retried because another project's DONE is not reported here.
         for needle in ("A `question` holds no slot; its answer resumes it even above the cap",
+                       # v4.84.0: a phase paused until a date held a slot on `wait`; two leads could take the last slot.
+                       "Only tasks waiting for a date or outside event, never to make room: `--status paused`, no slot either; `--take` before it goes on",
                        "A production outage never waits",
                        "Another project's `DONE` frees a slot unseen, so retry queued tasks (`<reg> list <repo> --open`, "
-                       "`slots`, oldest first, one per exit 0) at every task report, `/dev` and routine run"):
+                       "`--take`, oldest first, one per exit 0) at every task report, `/dev` and routine run"):
             self.assertIn(needle, lead)
         self.assertIn("OpenBot lead (the agent's own chat): `openbot-lead.md`", text("SKILL.md"))  # in the router
         self.assertTrue((DEV / "scripts" / "lead-register.py").is_file())

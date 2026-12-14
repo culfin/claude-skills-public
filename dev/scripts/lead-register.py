@@ -6,7 +6,7 @@
   python3 lead-register.py report <repo> <phase> < report      what a task's report asks of the lead (below)
   python3 lead-register.py merge-end <repo> <phase> --exit <code> [--on-main yes|no] [--main main]   after merge-when-green.py
   python3 lead-register.py list <repo> [--open]
-  python3 lead-register.py slots <repo> [--max 3]       the per-project cap and the machine-wide cap
+  python3 lead-register.py slots <repo> [--max 3] [--take <phase>]   the per-project cap and the machine-wide cap
   python3 lead-register.py worktrees <repo> --path <main checkout> [--main main]
 
 The lead writes nothing to the repo, so its own state lives here, one JSON file per repo:
@@ -29,17 +29,21 @@ morning report.
 
 kind: phase | roadmap (add, skip, reorder, init, archive) | milestone-end | debug | ui | check | other; a new entry
 without --kind takes it from its name (`ui-nav` = ui), else phase.
-status: queued | running | question | wait | done (DONE, merge pending) | merging | repair | merged |
+status: queued | running | question | wait | paused | done (DONE, merge pending) | merging | repair | merged |
 deploy-red | closed | dropped. `slots` counts phase, debug and ui tasks in running, wait or repair; exit 5 when
 --max (default 3) of them work at once in <repo>, or when phase_max (machine.py: $DEV_PHASE_MAX, else
 $DEV_MACHINE_HOME/config.json, default 6) of them work at once in all registers together, or when that count has reached phase_max minus the slots still
 unused of other repos' `phase_reserve` (machine.py: that repo keeps them free; its own lead may use them). Neither count
-holds a `question` (the session waits for the owner and costs no CPU or tokens). The machine count also skips a task
+holds a `question` (the session waits for the owner and costs no CPU or tokens) or a `paused` task (it waits for a date
+or an outside event; its worktree stays). `slots` and `list` name each task silent for 12 h that still holds a slot.
+`slots --take <phase>` checks and takes the slot in one step under a lock for all projects, so two leads never get the
+last one: exit 0 writes `reserved` (the time) into the entry (a new one is created `queued`), and it counts as working
+until `set --status` ends it or 15 min pass without a start. The machine count also skips a task
 untouched for 12 h or without a valid `updated` (it died without a report: the lead updates the register at every
 report, so a live one is younger); that one still counts for the project cap. An unreadable register of another project is skipped. `worktrees` prints per
 worktree beside the main checkout
 `candidate: <branch> <path>` (PR merged, nothing uncommitted, commits pushed, no open task in it) or
-`not removable: <branch> (task running|uncommitted|unpushed|PR not merged)`; it removes nothing. Exit codes: 0 ok, 2 usage, 5 no free slot, 6 register or machine config.json unreadable.
+`not removable: <branch> (task running|task paused|uncommitted|unpushed|PR not merged)`; it removes nothing. Exit codes: 0 ok, 2 usage, 5 no free slot, 6 register or machine config.json unreadable.
 """
 import argparse
 import contextlib
@@ -56,12 +60,13 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import machine  # noqa: E402  (phase_max and its config.json, shared with the heavy limits)
 
 KINDS = ("phase", "roadmap", "milestone-end", "debug", "ui", "check", "other")
-STATUSES = ("queued", "running", "question", "wait", "done", "merging", "repair", "merged", "deploy-red",
+STATUSES = ("queued", "running", "question", "wait", "paused", "done", "merging", "repair", "merged", "deploy-red",
             "closed", "dropped")
 WORKING = ("running", "wait", "repair")
 SLOT_KINDS = ("phase", "debug", "ui")
 FINISHED = ("merged", "closed", "dropped")
 PHASE_TTL = 12 * 3600
+TAKE_TTL = 15 * 60  # a reservation whose task never starts
 FIELDS = (("title", "title"), ("task", "taskId"), ("branch", "branch"), ("worktree", "worktree"), ("pr", "pr"),
           ("status", "status"), ("note", "note"), ("kind", "kind"))
 
@@ -75,10 +80,13 @@ def home():
 
 
 @contextlib.contextmanager
-def locked(repo):
+def locked(repo, take=False):
+    """The repo's register, locked. `take` first locks the reservations of all repos (always in this order)."""
     h = home()
     h.mkdir(parents=True, exist_ok=True)
-    with open(h / f".{repo}.lock", "w") as lk:
+    with open(h / f".{repo}.lock", "w") as lk, (open(h / ".slots", "w") if take else contextlib.nullcontext()) as all_:
+        if take:
+            fcntl.flock(all_, fcntl.LOCK_EX)
         fcntl.flock(lk, fcntl.LOCK_EX)
         yield h / f"{repo}.json"
 
@@ -101,24 +109,49 @@ def kind_of(key):
     return next((k for k in KINDS if k != "phase" and key.startswith(k + "-")), "phase")
 
 
+def age(stamp):
+    """Seconds since an ISO time; None without a valid one that names its time zone."""
+    try:
+        at = datetime.datetime.fromisoformat(str(stamp).replace("Z", "+00:00"))
+    except ValueError:
+        return None
+    return (datetime.datetime.now(datetime.timezone.utc) - at).total_seconds() if at.tzinfo else None
+
+
+def reserved(t):
+    a = age(t.get("reserved"))
+    return a is not None and -60 <= a < TAKE_TTL  # a time ahead would never expire
+
+
+def new_entry(key):
+    return {"phase": key, "kind": kind_of(key), "title": None, "taskId": None, "branch": None, "worktree": None,
+            "pr": None, "status": "queued", "question": None, "note": None}
+
+
 def working(t):
-    """The task holds a slot: it builds, repairs or waits for its own background job, not for the owner."""
-    return t.get("kind") in SLOT_KINDS and t.get("status") in WORKING
+    """The task holds a slot: it builds, repairs or waits for its own background job, not for the owner or a date;
+    or the slot is reserved for its start."""
+    return t.get("kind") in SLOT_KINDS and (t.get("status") in WORKING or reserved(t))
+
+
+def silent_lines(tasks):
+    out = []
+    for t in tasks:
+        a = age(t.get("updated"))
+        if working(t) and (a is None or a > PHASE_TTL):
+            out.append(f"silent{'' if a is None else f' for {a / 3600:.0f} h'}: {t.get('phase')} ({t.get('status')}) "
+                       "holds a slot: look at the task; it waits for a date or an event, or it died: `set --status paused`")
+    return out
 
 
 def machine_working(own_path, own_tasks):
     """(all, {repo name in lower case: its own}) tasks that run now in every register: working,
     touched within PHASE_TTL (a task without a time-zone-aware `updated` is not counted)."""
-    cutoff = datetime.datetime.now(datetime.timezone.utc) - datetime.timedelta(seconds=PHASE_TTL)
-
     def live(t):
         if not isinstance(t, dict) or not working(t):
             return False
-        try:
-            at = datetime.datetime.fromisoformat(str(t.get("updated")).replace("Z", "+00:00"))
-        except ValueError:
-            return False
-        return at.tzinfo is not None and at >= cutoff
+        a = age(t.get("updated"))
+        return a is not None and a <= PHASE_TTL
 
     per = {own_path.stem.casefold(): sum(1 for t in own_tasks if live(t))}
     for f in home().glob("*.json"):
@@ -147,7 +180,8 @@ def worktree_lines(tasks, top, main):
     r = run("git", "-C", top, "worktree", "list", "--porcelain")
     if r is None or r.returncode:
         raise OSError(f"git worktree list failed in {top}")
-    busy = {os.path.realpath(t["worktree"]) for t in tasks if t.get("worktree") and t.get("status") not in FINISHED}
+    busy = {os.path.realpath(t["worktree"]): "task paused" if t.get("status") == "paused" else "task running"
+            for t in tasks if t.get("worktree") and t.get("status") not in FINISHED}
     out, wt = [], {}
     for line in r.stdout.splitlines() + [""]:
         if line:
@@ -166,7 +200,8 @@ def worktree_lines(tasks, top, main):
                              and (run(*g, "log", "--oneline", f"origin/{branch}..HEAD") or st).stdout.strip() == "")
         merged = on_main or ok("gh", "pr", "list", "--head", branch, "--state", "merged", "--json", "number",
                                "--jq", "if length > 0 then 0 else error end", cwd=top)
-        why = ("task running" if os.path.realpath(path) in busy else
+        task = busy.get(os.path.realpath(path))
+        why = (task if task else
                "uncommitted" if st is None or st.returncode or st.stdout.strip() else
                "unpushed" if not pushed else "PR not merged" if not merged else None)
         out.append(f"not removable: {branch} ({why})" if why else f"candidate: {branch} {path}")
@@ -200,7 +235,7 @@ def question_gaps(line):
     return gaps
 
 
-def judge(t, text):
+def judge(t, text, repo="<repo>"):
     """Write a task's report into its register entry; return the lines that say what the lead does next."""
     lines, out = [], []
     for raw in filter(None, map(str.strip, text.splitlines())):
@@ -236,8 +271,11 @@ def judge(t, text):
         return out
     first = next((x for x in lines if re.match(r"(DONE|WAIT)\b", x)), "")
     if first.startswith("WAIT"):
+        if t.get("status") == "paused":  # a late or repeated report takes no slot back
+            return out + ["stays paused: before it goes on, `slots --take`"]
         t["status"] = "wait"
-        return out + ["waits by itself: no message"]
+        return out + ["waits by itself: no message. Only for a date or an event outside the task: "
+                      f"`set {repo} {t['phase']} --status paused`, it frees the slot"]
     if not first.startswith("DONE"):
         return out + [f"{send}: finish with `DONE` or `QUESTION`"]
     t["question"] = None
@@ -269,7 +307,7 @@ def merge_end(t, code, on_main, main):
         t["status"] = "closed"
         return [f"openbot.close_task {task}",
                 f"its link's server, if any: machine.py port free <port> --holder {t.get('branch')} --stop",
-                "clean-up: `lead-register.py worktrees`, then start a queued task (`list --open`, `slots`)",
+                "clean-up: `lead-register.py worktrees`, then start a queued task (`list --open`, `slots --take`)",
                 f"every phase of the milestone [x] or [—] on origin/{main}: a `milestone-end` task, \"append `Milestone End "
                 "pending: <milestone>` to STATE.md, then `/dev`\""]
     if code == 3:
@@ -328,6 +366,7 @@ def main():
     sl = sub.add_parser("slots")
     sl.add_argument("repo")
     sl.add_argument("--max", type=int, default=3)
+    sl.add_argument("--take", metavar="PHASE")
     wt = sub.add_parser("worktrees")
     wt.add_argument("repo")
     wt.add_argument("--path", required=True)
@@ -344,14 +383,16 @@ def main():
         print("merge-end: exit 0 needs the runner's --on-main yes|no (`runner.md`, \"Merge\")", file=sys.stderr)
         return 2
     try:
-        with locked(a.repo) as path:
+        with locked(a.repo, take=getattr(a, "take", None) is not None) as path:
             d = load(path, a.repo)
             if a.cmd in ("report", "merge-end"):
                 t = next((x for x in d["tasks"] if x["phase"] == a.phase), None)
                 if t is None:
                     print(f"no entry {a.phase} in {a.repo}: `set` it first", file=sys.stderr)
                     return 2
-                out = judge(t, text) if a.cmd == "report" else merge_end(t, a.code, a.on_main, a.main)
+                out = judge(t, text, a.repo) if a.cmd == "report" else merge_end(t, a.code, a.on_main, a.main)
+                if t.get("status") != "paused":  # a late report: the resume still needs its slot
+                    t.pop("reserved", None)
                 t["updated"] = now()
                 save(path, d)
                 print("\n".join(out))
@@ -359,9 +400,10 @@ def main():
             if a.cmd == "set":
                 t = next((x for x in d["tasks"] if x["phase"] == a.phase), None)
                 if t is None:
-                    t = {"phase": a.phase, "kind": kind_of(a.phase), "title": None, "taskId": None, "branch": None,
-                         "worktree": None, "pr": None, "status": "queued", "question": None, "note": None}
+                    t = new_entry(a.phase)
                     d["tasks"].append(t)
+                if a.status:
+                    t.pop("reserved", None)
                 for arg, key in FIELDS:
                     v = getattr(a, arg)
                     if v is not None:
@@ -379,21 +421,50 @@ def main():
                 print("\n".join(worktree_lines(tasks, a.path, a.main)))
                 return 0
             if a.cmd == "slots":
+                own = None
+                if a.take is not None:
+                    own = next((t for t in tasks if t["phase"] == a.take), None) or new_entry(a.take)
+                    if own["kind"] not in SLOT_KINDS:
+                        print(f"no slot needed: {a.take} is a {own['kind']} task")
+                        return 0
+                    if own["status"] in FINISHED:
+                        print(f"{a.take} is {own['status']}: a new task needs its own entry", file=sys.stderr)
+                        return 2
+                    if own["status"] in WORKING:
+                        print("\n".join([f"{a.take} holds its slot already ({own['status']})", *silent_lines([own])]))
+                        return 0
+                tasks = [t for t in tasks if t is not own]  # its own earlier reservation does not refuse it
                 n = sum(1 for t in tasks if working(t))
                 (total, per), cap = machine_working(path, tasks), machine.phase_max()
                 # Unused slots reserved for other repos: this repo may not take them (its own reserve is free to it).
                 held = {r: k - per.get(r, 0) for r, k in machine.phase_reserve().items() if r != a.repo.casefold() and k > per.get(r, 0)}
                 kept = f", {sum(held.values())} kept free for {', '.join(sorted(held))}" if held else ""
-                print(f"tasks working: {n} of {a.max} in {a.repo}, {total} of {cap} on the machine{kept}")
-                if n >= a.max or total >= cap - sum(held.values()):
+                free, mine = n < a.max and total < cap - sum(held.values()), 0
+                again = own is not None and reserved(own)
+                if free and own:
+                    own["reserved"] = own["updated"] = now()
+                    if all(t is not own for t in d["tasks"]):
+                        d["tasks"].append(own)
+                    save(path, d)
+                    mine = 1
+                print(f"tasks working: {n + mine} of {a.max} in {a.repo}, {total + mine} of {cap} on the machine{kept}")
+                for line in silent_lines(d["tasks"]):
+                    print(line)
+                if not free:
                     print("no free slot: " + ("project" if n >= a.max else "machine") + " cap reached")
                     return 5
+                if again:
+                    print(f"already reserved for {a.take}, renewed: start it only if you reserved it; else its start is under way")
+                elif own:
+                    print(f"slot reserved for {a.take} for {TAKE_TTL // 60} min: start the task, then `set --status running`")
                 return 0
             for t in tasks:
                 if a.open and t.get("status") in FINISHED:
                     continue
                 print(" | ".join(str(t.get(k) or "-") for k in
                                  ("phase", "kind", "status", "title", "taskId", "branch", "pr", "question")))
+            for line in silent_lines(tasks):
+                print(line)
             return 0
     except machine.Broken as e:
         print(str(e), file=sys.stderr)
