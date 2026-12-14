@@ -138,10 +138,10 @@ and rollback (step c). Merge only after the owner approved exactly this PR at th
 A dependency update counts as a hit only when its release notes say the new version changes the database itself
 on deploy (its own schema migrations, data rewrites at start-up). No hit → go on, unasked.
 
-**c) Rollback first.** Write into your answer, before merging: the live version now (`git rev-parse
-origin/$PROD_BRANCH`), the way back (a PR to `$PROD_BRANCH` reverting the promote merge commit,
-`git revert -m 1 <merge sha>`, merged the same way, or the project's own rollback if its AGENTS.md names one) and
-how long it takes.
+**c) Rollback first.** Before merging, as the dev skill's `$DEPS_DIR/../dev/ci.md`, "Live deploy" step 1 says
+(trigger, steps, time to restore). For a promote, today's live version is `git rev-parse origin/$PROD_BRANCH` and
+the way back a PR to `$PROD_BRANCH` reverting the promote merge commit (`git revert -m 1 <merge sha>`), merged the
+same way, unless the project's AGENTS.md names its own rollback.
 
 **d) Merge** with the dev skill's merge helper: it waits for green CI and a free runner pool, merges with exactly
 this method and only at the checked head, and with `--follow-deploy` waits for the deploy run that the merge starts:
@@ -161,10 +161,9 @@ python3 "$DEV_SCRIPTS/merge-when-green.py" --repo . --pr <N> --method merge --he
 Without the dev skill: the same checks by hand (pre-flight step 4 on `HEAD_SHA`, a pool with free runners), then
 `gh pr merge <N> --match-head-commit "$HEAD_SHA"` with the merge-commit flag, and watch the deploy run it starts.
 
-**e) Check live** as the project's AGENTS.md says; without such a rule: the live version is the merge commit (the
-deploy run's commit, or the version the site reports), the live URL answers, the core functions
-work (clicked through, not just a 200), tracking arrives, and the error tracker and logs show no new errors since
-the merge (`/sentry check` where the project has it). Red → roll back at once by step c, check again, and report
+**e) Check live** as `ci.md`, "Live deploy" steps 3 and 4 say, with the project's AGENTS.md first; for a promote
+the live version must also be the merge commit (the deploy run's commit, or the version the site reports), and
+`/sentry check` reads the errors where the project has it. Red → roll back by step c, check again, and report
 "promote rolled back: <why>". Green → report "promote <sha> live, checked", then step 5.
 
 If the project's written rules keep production merges manual, stop after step a and report the PR instead.
