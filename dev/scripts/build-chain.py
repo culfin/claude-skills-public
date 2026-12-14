@@ -26,7 +26,8 @@ Run from inside the task's clean worktree at --head; --out is a file outside it.
 `route: claude (<reasons>)`. Exit 0 = Codex or Kimi left the changes uncommitted in the worktree and --out holds
 the worker's report (`builder: codex` or `worker: opencode-task`): review it like any implementation. Exit 3 =
 Claude builds on the same worktree (the workers reset it; one that changed git state leaves it: inspect it
-first); --out holds the reasons. Exit 2 = usage error.
+first); --out holds the reasons. Exit 2 = usage error, or `not started: the worktree has uncommitted changes`:
+commit them, then run it again (no route was decided).
 
 A worker that hangs is stopped after --timeout-min plus 5 minutes (SIGTERM to its process group, time for its
 cleanup, then SIGKILL) and counts as failed. A Kimi run without the sandbox prints `kimi: sandbox: OFF - ...`.
@@ -121,6 +122,13 @@ def call(cmd, limit):
     return p.returncode, (lines[-1].strip() if lines else ""), off
 
 
+def changed():
+    """The worktree's uncommitted paths."""
+    out = subprocess.run(["git", "status", "--porcelain", "-uall"], capture_output=True, text=True,
+                         stdin=subprocess.DEVNULL).stdout
+    return [l[3:] for l in out.splitlines() if l.strip()]
+
+
 def cmd_run(a):
     if not os.path.isfile(a.brief):
         print("build-chain.py: no such --brief file", file=sys.stderr)
@@ -137,6 +145,13 @@ def cmd_run(a):
 
     chosen = builder(a.head, a.roadmap)
     codex_ok, untouched = chosen in (None, "codex"), False
+    dirty = changed() if codex_ok else []
+    if dirty:
+        # No worker takes a dirty worktree; "route: claude" here only hid a call that needs a commit first.
+        names = ", ".join(dirty[:3]) + (f" and {len(dirty) - 3} more" if len(dirty) > 3 else "")
+        step(f"not started: the worktree has uncommitted changes ({names}): commit them first, then run this "
+             "again with the new --head")
+        return 2
     if not codex_ok:
         reasons.append(f"defaults.builder: {chosen}")
         step(f"codex: skipped (the project sets defaults.builder: {chosen})")
@@ -173,8 +188,7 @@ def cmd_run(a):
     elif codex_ok and untouched:
         step("kimi: skipped (Codex left the worktree untouched: processes or git state; inspect it first, --out)")
         reasons.append("worktree left untouched by Codex")
-    elif subprocess.run(["git", "status", "--porcelain", "-uall"], capture_output=True, text=True,
-                        stdin=subprocess.DEVNULL).stdout.strip():
+    elif changed():
         step("kimi: skipped (the worktree is not clean: Codex's kept or untouched changes; inspect --out)")
         reasons.append("worktree not clean")
     else:

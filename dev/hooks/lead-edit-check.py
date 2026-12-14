@@ -23,6 +23,8 @@ What is checked:
   command undoes for that path (`cp` back, `rm`, `git checkout -- <path>`, `git restore <path>`, `git stash`)
   passes. Shell parsing is a guess, so a Bash call is denied once; the identical command repeated in the
   same session passes (state under $TMPDIR, `DEV_LEAD_EDIT_STATE`).
+- Bash, long test and build runs (`long_runs.py`): a run that took a minute or more the last time, or a Playwright run
+  with a ten-minute limit, is denied once and sent to a Shell runner (`runner.md`); same phase, session and repeat rules.
 - Passes: a merge, rebase, cherry-pick or revert in progress in that checkout (conflict resolution), and a
   ledger line `built inline — <reason>` (`execution-waves.md`) in a phase file (`.dev/phase-*.md` with
   `Branch: <branch>`) or this phase's SDD ledger (`.superpowers/sdd/<phase-N-…|@plan: stem>/progress.md`): revert or no-agent (no subagent
@@ -38,6 +40,8 @@ import re
 import subprocess
 import sys
 import tempfile
+
+import long_runs
 
 CODE_EXT = (".ts", ".tsx", ".js", ".jsx", ".mjs", ".cjs", ".svelte", ".vue", ".rs", ".py",
             ".go", ".swift", ".kt", ".kts", ".cs", ".sql", ".css", ".scss", ".php", ".module",
@@ -88,6 +92,11 @@ EDIT_REASON = ("DEV-LEAD-EDIT: `{file}` is product code of the active /dev phase
 BASH_REASON = EDIT_REASON + (" This Bash command looks like it writes that file. Not a write of product code "
                              "(a read, a log, a generator run)? Repeat this exact command unchanged; from then on it passes in this "
                              "session.")
+
+LONG_REASON = ("DEV-LONG-RUN: `{run}` is a long test or build run of the active /dev phase (`{phase}` on `{branch}`): "
+               "{why}. Hand it to a Shell runner (`runner.md`): an Agent call at the cheap tier, description "
+               "`Shell runner (<what>)`; you get verdict, failures and log path back. Short this time, or no runner "
+               "possible? Repeat this exact command unchanged; from then on it passes in this session.")
 
 
 def find_root(start):
@@ -398,6 +407,25 @@ def deny(reason):
     }}))
 
 
+def parse_runs(cmd, cwd):
+    return long_runs.runs(split_heredocs(cmd[:200000])[0], cwd, _resolve)
+
+
+def long_run_reason(data):
+    """The deny reason when the main session itself starts a long test or build run in an active phase."""
+    inp, transcript = data.get("tool_input"), data.get("transcript_path")
+    if not isinstance(inp, dict) or not isinstance(transcript, str):
+        return None
+    cwd = data.get("cwd") if isinstance(data.get("cwd"), str) else os.getcwd()
+    hit = long_runs.long_run(inp, cwd, transcript, parse_runs)
+    root = find_root(hit[0]) if hit else None
+    phase = active_phase(root) if root else None
+    if not phase or excepted(root, phase[1], root, phase[2]) or not dev_loaded(data) or not first_time(data, inp):
+        return None
+    run = hit[1] if len(hit[1]) <= 160 else hit[1][:157] + "..."
+    return LONG_REASON.format(run=run, why=hit[2], phase=phase[0], branch=phase[1])
+
+
 def check(data):
     """The deny reason for this call, or None."""
     if not isinstance(data, dict) or data.get("agent_id"):
@@ -411,7 +439,9 @@ def check(data):
         if phase and not excepted(root, phase[1], path, phase[2]):
             hit = (path, root, phase)
             break
-    if not hit or not dev_loaded(data):
+    if not hit:
+        return long_run_reason(data) if data.get("tool_name") == "Bash" else None
+    if not dev_loaded(data):
         return None
     path, root, (phase, branch, _) = hit
     fmt = {"file": os.path.relpath(path, root), "phase": phase, "branch": branch}

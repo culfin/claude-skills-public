@@ -48,7 +48,9 @@
 # - stdin is closed (`</dev/null`): `codex exec` otherwise waits for input appended to the prompt.
 # - macOS has no `timeout`: Codex runs in its own process group under a watchdog; the trap kills
 #   it and removes the temp dir on every catchable exit path. Temp dirs left by SIGKILL or a
-#   reboot are swept after a day.
+#   reboot are swept after a day. Codex sometimes does not end after its answer (minutes on a
+#   loaded machine) and writes `-o` only at its end: the finished turn in its session log counts, and
+#   Codex is stopped DEV_CODEX_END_SEC (10) later.
 # - Exit 0 is not success: codex-result.py rejects answers that read nothing, report tool
 #   failures ("tool attempts timed out") or cite files outside the checkout; see there.
 # - Every fallback names its concrete cause (Codex's own error line, the unreadable path, the
@@ -154,7 +156,8 @@ for d in "${bindirs[@]}"; do
     done
 done
 
-work= secret= pid= rc= timed_out=
+work= secret= pid= rc= timed_out= silent= watch=
+end_grace=${DEV_CODEX_END_SEC:-10} silent_min=${DEV_CODEX_SILENT_SEC:-120}
 cleanup() {
     if [[ -n "$pid" ]] && kill -0 "$pid" 2>/dev/null; then
         kill -TERM -- "-$pid" 2>/dev/null; sleep 1; kill -KILL -- "-$pid" 2>/dev/null
@@ -223,9 +226,12 @@ done
 [[ -d /System/Library/OpenSSL ]] && grant /System/Library/OpenSSL read
 fs+=', glob_scan_max_depth=3, "/"={"**/.env"="deny", "**/.env.*"="deny"}}'
 
-# run_codex <dir> <log> <codex exec args...>: sets rc and timed_out.
+answered() { [[ -n "$watch" ]] && python3 "$here/codex-result.py" finished --log "$1" --to "$watch" 2>/dev/null; }
+stop_codex() { kill -TERM -- "-$pid" 2>/dev/null; sleep 1; kill -KILL -- "-$pid" 2>/dev/null; }
+# run_codex <dir> <log> <codex exec args...>: sets rc and timed_out. With `watch` set to the answer
+# file, a finished turn ends the run (rc 0) when Codex is still there $end_grace s later or at the limit.
 run_codex() {
-    local dir=$1 log=$2; shift 2
+    local dir=$1 log=$2 seen= next=5; shift 2
     set -m      # own process group, so the watchdog and the trap reach every Codex child
     ( cd "$dir" && exec "$bin" exec --ignore-user-config --skip-git-repo-check --color never \
         -c 'default_permissions="dev-review"' -c "permissions.dev-review.filesystem=$fs" \
@@ -234,17 +240,27 @@ run_codex() {
         "$@" </dev/null >"$log" 2>&1 ) &
     pid=$!
     set +m
-    timed_out=
+    timed_out= silent=
     SECONDS=0
     while kill -0 "$pid" 2>/dev/null; do
+        if [[ -z "$seen" ]] && (( SECONDS >= next || SECONDS >= limit )); then
+            next=$((SECONDS + 5)); answered "$log" && seen=$SECONDS
+        fi
+        if [[ -n "$seen" ]] && (( SECONDS >= seen + end_grace || SECONDS >= limit )); then
+            echo "codex had answered but did not end: stopped" >&2
+            stop_codex; seen=stopped
+            break
+        fi
         if (( SECONDS >= limit )); then
             timed_out=1
-            kill -TERM -- "-$pid" 2>/dev/null; sleep 1; kill -KILL -- "-$pid" 2>/dev/null
+            silent=$(python3 -c 'import os,sys,time; print(int(time.time() - os.path.getmtime(sys.argv[1])))' "$log" 2>/dev/null)
+            stop_codex
             break
         fi
         sleep 0.5
     done
     wait "$pid"; rc=$?
+    [[ "$seen" == stopped ]] && rc=0
     pid=
 }
 errline() {         # Codex's last own error line (else its last line): the concrete reason
@@ -326,18 +342,20 @@ ${listed}Analyzer files (CONTRACT.md and the others): $work/analyzers/
 You are in a clean checkout of commit $commit (the repository root is the current directory).
 You can read the checkout and the files named here, write only in \$TMPDIR, and have no network. A test
 or tool you could not run is not a blocked review: say so in checked; blocked_reason is only for
-files the review needs that you could not read.
+files the review needs that you could not read. Use no skills: the analyzer files replace them.
 Your final answer is JSON matching the given schema. files_read = the number of files you actually
 opened and read (0 if none); blocked_reason = empty if you reviewed, otherwise why you could not.
 Every finding needs file (relative to the repository root), line, the quoted line(s) and the
 concrete failing input. No findings is a valid answer."
 
+watch="$work/answer.json"
 run_codex "$wt" "$work/codex.log" --output-schema "$work/schema.json" -o "$work/answer.json" "$text"
 ran=1 minutes=$(awk -v s="$SECONDS" 'BEGIN { printf "%.1f", s / 60 }') crc=$rc
 # Usage for the caller (stderr: stdout stays the one fallback line); the log goes with $work.
 tokens=$(awk 'f { print; exit } /^tokens used$/ { f = 1 }' "$work/codex.log" 2>/dev/null)
 [[ -n "$tokens" ]] && echo "tokens used: $tokens" >&2
-[[ -n "$timed_out" ]] && fallback "timeout after $limit s"
+quiet=; (( ${silent:-0} >= silent_min )) && quiet=" (no output from Codex for $silent s)"
+[[ -n "$timed_out" ]] && fallback "timeout after $limit s$quiet"
 (( rc == 0 )) || quota_or "$work/codex.log" "codex exit $rc"
 
 # Its exit 3 goes through fallback() too: the most frequent class ("could not check") was never logged.

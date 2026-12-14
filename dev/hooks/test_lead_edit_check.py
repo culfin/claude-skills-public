@@ -14,7 +14,7 @@ def sh(*args, cwd):
     subprocess.run(args, cwd=cwd, check=True, capture_output=True)
 
 
-class LeadEditCheck(unittest.TestCase):
+class HookCase(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self.tmp.cleanup)
@@ -47,6 +47,8 @@ class LeadEditCheck(unittest.TestCase):
         return self.run_hook("Edit", {"file_path": os.path.join(self.repo, rel), "old_string": "a",
                                       "new_string": "b"}, **extra)
 
+
+class LeadEditCheck(HookCase):
     def test_main_session_edit_of_code_in_gate_is_denied_every_time(self):
         for _ in range(2):
             r = self.edit("src/LineChart.tsx")
@@ -223,6 +225,123 @@ class LeadEditCheck(unittest.TestCase):
         out = subprocess.run([sys.executable, HOOK], input="not json", capture_output=True, text=True)
         self.assertEqual((out.returncode, out.stdout), (0, ""))
         self.assertIsNone(self.run_hook("Read", {"file_path": os.path.join(self.repo, "src/a.ts")}))
+
+
+class LongRunCheck(HookCase):
+    """Long test and build runs of the main session go to a Shell runner; short ones never stumble."""
+
+    def ran(self, cmd, seconds, at=0, **inp):
+        """Append a Bash call that took `seconds` to the transcript."""
+        with open(self.transcript) as fh:
+            n = sum(1 for _ in fh)
+        stamp = "2026-12-10T10:%02d:%02d.000Z"
+        ts = lambda t: stamp % divmod(at + t, 60)
+        use = {"type": "assistant", "timestamp": ts(0), "cwd": self.repo, "message": {"content": [
+            {"type": "tool_use", "id": f"t{n}", "name": "Bash", "input": {"command": cmd, **inp}}]}}
+        res = {"type": "user", "timestamp": ts(seconds), "cwd": self.repo, "message": {"content": [
+            {"type": "tool_result", "tool_use_id": f"t{n}", "content": "ok"}]}}
+        with open(self.transcript, "a") as fh:
+            fh.write(json.dumps(use) + "\n" + json.dumps(res) + "\n")
+
+    def bash(self, cmd, inp=None, **extra):
+        return self.run_hook("Bash", {"command": cmd, **(inp or {})}, **extra)
+
+    def test_run_that_was_long_goes_to_the_runner_once(self):
+        self.ran("npm run test:ci 2>&1 | tail -30", 126)
+        r = self.bash("CI=1 npm run test:ci > /tmp/t.log 2>&1; echo $?")
+        self.assertIn("DEV-LONG-RUN", r)
+        self.assertIn("126 s", r)
+        self.assertIn("npm run test:ci", r)
+        self.assertIn("runner.md", r)
+        self.assertIsNone(self.bash("CI=1 npm run test:ci > /tmp/t.log 2>&1; echo $?"))
+
+    def test_long_run_among_several_and_through_wrappers(self):
+        self.ran("pnpm exec tsc --noEmit", 90)
+        self.assertIsNotNone(self.bash("git status --short && npx tsc --noEmit | head"))
+
+    def test_first_run_short_run_and_other_run_pass(self):
+        self.assertIsNone(self.bash("pnpm test"))
+        self.ran("pnpm test", 59)
+        self.assertIsNone(self.bash("pnpm test | tail"))
+        self.ran("pnpm vitest run", 200)
+        self.assertIsNone(self.bash("pnpm vitest run src/a.test.ts"))
+        self.assertIsNone(self.bash("pnpm vitest run -t 'one case'"))
+
+    def test_last_duration_counts(self):
+        self.ran("cargo test", 200)
+        self.ran("cargo test", 6, at=300)
+        self.assertIsNone(self.bash("cargo test -q"))
+
+    def test_same_run_in_another_package_passes(self):
+        os.makedirs(os.path.join(self.repo, "b"))
+        self.ran("pnpm test", 200)
+        self.assertIsNone(self.bash("cd b && pnpm test"))
+
+    def test_run_named_by_a_variable_is_no_evidence(self):
+        # `vitest run $F` is another run each time
+        self.ran("F=src/a.test.ts; pnpm vitest run $F", 200)
+        self.assertIsNone(self.bash("F=src/b.test.ts; pnpm vitest run $F"))
+
+    def test_batch_says_nothing_about_one_run(self):
+        self.ran("pnpm lint; pnpm test", 200)
+        self.assertIsNone(self.bash("pnpm lint"))
+
+    def test_playwright_with_a_ten_minute_limit_goes_to_the_runner(self):
+        r = self.bash("pnpm exec playwright test tests/e2e/a.spec.ts", {"timeout": 600000})
+        self.assertIn("DEV-LONG-RUN", r)
+        self.assertIn("ten-minute", r)
+        for cmd, inp in (("pnpm exec playwright test tests/e2e/b.spec.ts", {"timeout": 300000}),
+                         ("pnpm exec playwright test tests/e2e/b.spec.ts", {}),
+                         ("pnpm exec playwright test --list", {"timeout": 600000}),
+                         ("npx playwright install chromium", {"timeout": 600000}),
+                         ("pnpm exec vitest run src/a.test.ts", {"timeout": 600000})):
+            with self.subTest(cmd=cmd, inp=inp):
+                self.assertIsNone(self.bash(cmd, inp))
+
+    def test_background_and_dev_helpers_pass(self):
+        self.ran("pnpm test", 200)
+        self.assertIsNone(self.bash("pnpm test > /tmp/a.log", {"run_in_background": True}))
+        for cmd in ('python3 "$DEV_DIR/scripts/machine.py" heavy run -- pnpm test',
+                    'python3 "$DEV_DIR/scripts/base-run.py" --cmd "pnpm test"; pnpm test',
+                    'python3 "$DEV_DIR/scripts/merge-when-green.py" --pr 3'):
+            with self.subTest(cmd=cmd):
+                self.assertIsNone(self.bash(cmd))
+
+    def test_background_run_is_no_evidence(self):
+        self.ran("pnpm test", 200, run_in_background=True)
+        self.assertIsNone(self.bash("pnpm test"))
+
+    def test_mentions_are_not_runs(self):
+        self.ran("pnpm test", 200)
+        for cmd in ("git commit -m 'Gate round 2\npnpm test\n'", "cat > .dev/b.md <<'EOF'\npnpm test\nEOF",
+                    "pgrep -f \"x.*(pnpm test|vitest)\"", "grep -rn 'pnpm test' docs", "echo pnpm test"):
+            with self.subTest(cmd=cmd):
+                self.assertIsNone(self.bash(cmd))
+
+    def test_subagent_no_dev_and_no_phase_pass(self):
+        self.ran("pnpm test", 200)
+        self.assertIsNone(self.bash("pnpm test", agent_id="a1", agent_type="general-purpose"))
+        self.roadmap("- [x] Phase 3 — Stats @type:ui")
+        self.assertIsNone(self.bash("pnpm test"))
+        self.roadmap("- [!] Phase 3 — Stats @type:ui @claim:phase-3@2026-12-10")
+        with open(self.transcript) as fh:
+            rest = fh.read().replace(DEV_LINE + "\n", "")
+        with open(self.transcript, "w") as fh:
+            fh.write(rest)
+        self.assertIsNone(self.bash("pnpm test"))
+
+    def test_host_without_subagents_passes(self):
+        self.ran("pnpm test", 200)
+        with open(os.path.join(self.repo, ".dev", "phase-3.md"), "a") as fh:
+            fh.write("Task 1: built inline — no-agent: no subagent tool\n")
+        self.assertIsNone(self.bash("pnpm test"))
+
+    def test_broken_transcript_lines_pass(self):
+        with open(self.transcript, "a") as fh:
+            fh.write('{"tool_use_id": broken\n')
+            fh.write(json.dumps({"message": {"content": [{"type": "tool_use", "name": "Bash", "id": "x"}]}}) + "\n")
+        self.ran("pnpm test", 200)
+        self.assertIsNotNone(self.bash("pnpm test"))
 
 
 if __name__ == "__main__":

@@ -1625,6 +1625,23 @@ class DevDocsTests(unittest.TestCase):
         setup_md = " ".join((DEV.parent / "SETUP.md").read_text().split())
         self.assertIn("build chain", setup_md.split("## `/dev` model hook")[1].split("## `/dev` UI question hook")[0])
 
+    def test_fix_review_checks_only_what_changed_since_its_last_review(self):
+        # v4.80.0: every fix round sent Security and the Spec checker over the whole fix diff since the wave again
+        # (one phase: 26 critical-tier dispatches). A rerun now starts at the state that analysis last reviewed, so
+        # nothing is read twice and nothing falls between two reruns. The first review stays complete.
+        gate = " ".join(text("gate.md").split())
+        step_a = gate.split("## Step A", 1)[1].split("## Step B", 1)[0]
+        step_b = gate.split("## Step B", 1)[1].split("## Step C", 1)[0]
+        for s in ("the analyses that had a critical finding or whose area the fix touches",
+                  "each only on the diff since the `@state` it last reviewed (unclear: the wave's)",
+                  "git diff <that @state> $(python3",
+                  "untracked files included",
+                  "Its prompt lists its open findings to confirm closed",
+                  "the Spec checker judges only their criteria and those the diff touches; its other verdicts stand"):
+            self.assertIn(s, step_b)
+        self.assertNotIn("against the wave's `@state`", step_b)
+        self.assertIn("It numbers the acceptance criteria (C1, C2, …) and returns a verdict table first", step_a)
+
     def test_word_budget(self):
         # Keep /dev lean: hot path read on every phase (models.md included since v4), whole skill not above v2.
         def words(f):

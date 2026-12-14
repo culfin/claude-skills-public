@@ -110,6 +110,23 @@ if kind == "check":
 else:
     answer = os.environ.get("STUB_ANSWER", "")
     print("tokens used\n12.345")
+if mode in ("linger", "unfinished", "failed-turn"):
+    # Codex 0.175: the session log has the finished turn at once, `-o` is written only after a shutdown
+    # that can hang for minutes on a loaded machine.
+    sid = "019f0000-0000-7000-8000-00000000abcd"
+    print("--------\nworkdir: " + cwd + "\nsession id: " + sid + "\n--------", file=sys.stderr, flush=True)
+    day = os.path.join(os.environ["DEV_CODEX_SESSIONS"], "2026", "12", "14")
+    os.makedirs(day, exist_ok=True)
+    events = [{"type": "session_meta", "payload": {"id": sid}},
+              {"type": "response_item", "payload": {"type": "message", "role": "assistant"}}]
+    if mode != "unfinished":
+        events.append({"type": "event_msg", "payload": {"type": "task_complete", "turn_id": "t",
+                       "last_agent_message": answer if mode == "linger" else None}})
+    for name, es in (("rollout-a-" + sid, events), ("rollout-b-019f0000-0000-7000-8000-00000000ffff", [
+            {"type": "event_msg", "payload": {"type": "task_complete", "last_agent_message": "another run"}}])):
+        with open(os.path.join(day, name + ".jsonl"), "w") as fh:
+            fh.write("".join(json.dumps(e) + "\n" for e in es))
+    time.sleep(float(os.environ.get("STUB_SLEEP", "30")))
 with open(out, "w") as fh:
     fh.write(answer)
 sys.exit(0)
@@ -424,6 +441,88 @@ class CodexReviewTests(unittest.TestCase):
                 self.assertEqual(rc, 3, out + err)
                 self.assertTrue(out.startswith("fallback: "), out)
         self.assert_clean()
+
+    def test_denied_tooling_keeps_a_finished_review(self):
+        # 12 finished reviews in five days were thrown away for such a remark (v4.80.0).
+        for note in ("The sandbox denied access to the global dev skill, so the review used the supplied analyzer files",
+                     "Vitest was unavailable in the checkout, and the sandbox denied access to the dev skill file",
+                     "The sandbox denied access to the review-changes skill and the optional design detector was not run",
+                     "Playwright dependencies were absent, standalone Chrome aborted at startup, and the sandbox "
+                     "denied access to the dev and web-design skill files",
+                     "Live end-to-end verification was unavailable because the sandbox denied access to the Docker daemon",
+                     "Vitest was unavailable because the checkout has no installed dependencies and the sandbox "
+                     "denied pnpm store access",
+                     "Vitest could not run because dependencies were absent and pnpm could not open its store lock",
+                     "Three unrelated old-prefix checks could not read .env.example",
+                     "The integration test left temporary directories when sandbox cleanup failed"):
+            with self.subTest(note):
+                rc, out, err = self.run_review(answer=json.dumps(dict(VALID, checked="Read the diff and calc.py. " + note
+                                                                      + ". Result: 1 critical, 1 notes")))
+                self.assertEqual(rc, 0, out + err)
+                lines = self.out.read_text().splitlines()
+                self.assertIn("Sandbox note: " + note, [l.rstrip(".") for l in lines])
+                self.assertIn("Result: 1 critical, 1 notes", lines)
+        rc, out, err = self.run_review()
+        self.assertEqual(rc, 0, out + err)
+        self.assertNotIn("Sandbox note", self.out.read_text())
+
+    def test_denied_review_material_stays_a_fallback(self):
+        for note in ("The sandbox denied access to gate-context.md and the original fix briefs",
+                     "The sandbox denied access to the dev skill and the phase diff",
+                     "The sandbox denied access to the dev skill, gate-context.md and input-1-fix.diff",
+                     "The sandbox denied access to the dev skill, so the requirement was used from memory; "
+                     "could not read calc.py",
+                     "The sandbox denied access to the dev skill file. Unable to open the source files",
+                     "pnpm could not open its store and the sandbox blocked reading calc.py",
+                     "The sandbox denied access to the skill and everything else",
+                     "The sandbox denied access to src/skills/store.ts",
+                     "The sandbox denied access to the repository's skill registry code",
+                     "could not open the browser tests under review",
+                     "could not read the dependencies of calc.py"):
+            with self.subTest(note):
+                rc, out, err = self.run_review(answer=json.dumps(dict(VALID, checked=note)))
+                self.assertEqual(rc, 3, out + err)
+                self.assertTrue(out.startswith("fallback: codex could not check"), out)
+                self.assertFalse(self.out.exists())
+        # Harmless words never rescue an answer that read nothing or names a blocked review.
+        note = "The sandbox denied access to the dev skill file"
+        for extra in ({"files_read": 0}, {"blocked_reason": "fix1.md unreadable"}):
+            rc, out, err = self.run_review(answer=json.dumps(dict(VALID, checked=note, **extra)))
+            self.assertEqual(rc, 3, out + err)
+
+    def test_prompt_says_the_analyzers_replace_skill_files(self):
+        rc, out, err = self.run_review()
+        self.assertEqual(rc, 0, out + err)
+        call = [c for c in self.calls() if c["kind"] == "review"][0]
+        self.assertIn("Use no skills", call["prompt"])
+
+    def test_finished_answer_counts_when_codex_does_not_end(self):
+        # 6 of 14 timeouts had their answer minutes before the limit; Codex only did not exit.
+        start = time.monotonic()
+        rc, out, err = self.run_review(mode="linger", DEV_CODEX_END_SEC="1")
+        self.assertEqual(rc, 0, out + err)
+        self.assertLess(time.monotonic() - start, 20)
+        self.assertIn("Result: 1 critical, 1 notes", self.out.read_text())
+        pid = [c for c in self.calls() if c["kind"] == "review"][0]["pid"]
+        with self.assertRaises(ProcessLookupError):
+            os.kill(pid, 0)
+        self.assert_clean()
+
+    def test_finished_answer_counts_at_the_limit(self):
+        rc, out, err = self.run_review(mode="linger", DEV_CODEX_END_SEC="60", DEV_CODEX_TIMEOUT_SEC="4")
+        self.assertEqual(rc, 0, out + err)
+
+    def test_unfinished_turn_still_times_out(self):
+        for mode in ("unfinished", "failed-turn"):
+            with self.subTest(mode):
+                rc, out, err = self.run_review(mode=mode, DEV_CODEX_END_SEC="1", DEV_CODEX_TIMEOUT_SEC="4")
+                self.assertEqual((rc, out.strip()), (3, "fallback: timeout after 4 s"), err)
+
+    def test_timeout_names_a_silent_codex(self):
+        # 8 of 14 timeouts: the service sent nothing for over five minutes at a time.
+        rc, out, err = self.run_review(mode="sleep", DEV_CODEX_TIMEOUT_SEC="4", DEV_CODEX_SILENT_SEC="2")
+        self.assertEqual(rc, 3, out + err)
+        self.assertRegex(out.strip(), r"^fallback: timeout after 4 s \(no output from Codex for [2-5] s\)$")
 
     def test_timeout_is_fallback(self):
         start = time.monotonic()

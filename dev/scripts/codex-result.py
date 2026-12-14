@@ -7,6 +7,7 @@
     codex-result.py localize-prompt --prompt <file> --analyzers <dir> --to <dir> [--top <repo>
                           --checkout <clone> --files <dir> --input ORIG COPY… --home <dir>
                           --root <dir>… --deny <dir>…]
+    codex-result.py finished --log <codex log> --to <file>
 
 `check`: exit 0 = the answer is a usable review; --out then holds the findings table, a
 `reviewer: codex` line and the `Result:` line of analyzers/CONTRACT.md. Exit 3 = unusable; one line
@@ -30,6 +31,9 @@ nothing. `file:12` counts as `file`. Never copied: files git ignores (local secr
 credential names (`.env*`, `.npmrc`, keys, `*secret*` …) and folders (`.ssh`, `.config` … at any
 depth), --deny, $HOME or a root itself, a target behind a symlinked parent, files over 2 MB, trees
 over 200 files or 5 MB; those are listed at the end as "not available here".
+`finished`: exit 0 = the turn of the run behind --log is complete in Codex's session log (its id is in
+the log's header; DEV_CODEX_SESSIONS or $CODEX_HOME/sessions) and its answer is now in --to; exit 1 = not
+yet. Codex writes `-o` only after a shutdown that can hang for minutes.
 `model-schema`: prints the schema for Codex's --output-schema without `minimum`/`minLength`, so the
 model can still answer `files_read: 0` honestly instead of being forced into a made-up number; the
 bounds are checked here.
@@ -39,8 +43,11 @@ nothing. Read as text, that looks like "no findings" and would pass a gate item 
 checked. Here an answer counts only if it matches the schema, read at least one file, names no
 blocking reason and carries evidence (file, line, quote, failing input) for every finding. The
 `Result:` line is computed from the findings, not copied from the model.
+A finished review that only could not reach tooling (a skill file, the pnpm store, Docker) counts and
+shows the sentence as `Sandbox note:`; a refusal of anything else stays a fallback.
 """
 import argparse
+import glob
 import json
 import os
 import re
@@ -60,6 +67,25 @@ UNVERIFIED = re.compile(
     r"|nothing (?:was )?(?:read|checked)|no files? (?:were |was )?read"
     # The sandbox blocking a test run or network is normal; only blocked reads mean nothing was checked.
     r"|sandbox (?:denied|blocked)(?: \w+){0,2} (?:reads?|reading|files?|access|opening)", re.I)
+# A refusal that says nothing about the review: the refused thing is tooling Codex does not need (its
+# skills are replaced by the analyzer files, tests may stay unrun). Anything unnamed or unknown counts
+# as review material, so a new wording ends as a fallback, never as a pass.
+REFUSAL = re.compile(r"(?i)^(?:could|unable|not able|sandbox (?:denied|blocked|cleanup failed))")
+TOOLING = re.compile(
+    r"(?i)\bskills?\b|\b(?:pnpm|npm|yarn|cargo|uv|pip)\b|\bnode_modules\b|\bdependenc(?:y|ies)\b|\bdocker\b|\bdaemon\b"
+    r"|\b(?:browser|playwright|chrome|chromium|simulator)\b|\bnetwork\b|\bcache\b|\bcleanup\b|(?<!\S)\.env\b")
+MATERIAL = re.compile(
+    r"(?i)\b(?:diffs?|patch(?:es)?|briefs?|context|requirements?|inputs?|specs?|criteria|criterion|plans?|roadmap"
+    r"|checkout|clone|sources?|repo(?:sitory)?|code|commits?|phase|reports?|docs?|documentation|analyzers?|prompt"
+    r"|everything|anything|every|all|any|both|rest|others?|remaining|most|several)\b")
+# Only next to the refused thing itself; in the consequence ("so the tests did not run") they are normal.
+CODE_PARTS = re.compile(
+    r"(?i)\b(?:tests?|modules?|components?|functions?|class(?:es)?|migrations?|schemas?|handlers?|routes?|configs?"
+    r"|configuration|scripts?|lockfile|manifest|under review)\b")
+# A file name or a path inside the repository; `.env*` and an installed skill (absolute path) are tooling.
+FILE_NAME = re.compile(r"(?<![\w./~-])(?!\.env\b)(?![~/]\S*/skills/)[\w.~/-]*(?:\w\.[A-Za-z]\w{0,5}\b|\w/\w)")
+CONSEQUENCE = re.compile(r"(?i),? (?:so|because|which|but)\b|, (?:and|while) ")
+NEGATED = re.compile(r"(?i)\b(?:not|no|never|without|skipped|unread|unreviewed|unchecked|nothing|partly|only)\b|n't\b")
 
 
 def errors(value, schema, path="$"):
@@ -289,13 +315,15 @@ def inside(path, checkout):
     return None if path == ".." or path.startswith(".." + os.sep) else path
 
 
-def report(answer, role):
+def report(answer, role, notes=()):
     findings = answer["findings"]
     crit = sum(f["severity"] == "critical" for f in findings)
     result = f"{crit} critical, {len(findings) - crit} notes" if findings else "no findings"
     mode = "fix" if role == "fix" else "phase"
     lines = [f"### {TITLES[role]} (Codex) — {mode}", "", "reviewer: codex", "",
              f"Checked: {cell(answer['checked'])} (files read: {answer['files_read']})", ""]
+    for note in notes:
+        lines += [f"Sandbox note: {note}", ""]
     if findings:
         lines += ["| # | Severity | Where | Finding | Evidence | Fix |", "|---|---|---|---|---|---|"]
         for i, f in enumerate(sorted(findings, key=lambda f: f["severity"] != "critical"), 1):
@@ -317,12 +345,35 @@ def last_error(log):
     return cell((errs or lines[-1:] or [""])[-1])[:160]
 
 
-def sentence(text, hit):
-    """The sentence of `text` around the match: the concrete reason, not the summary's first words."""
+def bounds(text, hit):
     start = max(text.rfind(". ", 0, hit.start()), text.rfind("; ", 0, hit.start()))
     start = 0 if start < 0 else start + 2
     end = min([i for i in (text.find(". ", hit.end()), text.find("; ", hit.end())) if i >= 0] or [len(text)])
+    return start, end
+
+
+def sentence(text, hit):
+    """The sentence of `text` around the match: the concrete reason, not the summary's first words."""
+    start, end = bounds(text, hit)
     return cell(text[start:end])[:200]
+
+
+def only_tooling(text, hit):
+    """True if the match is a refusal of tooling and its sentence names nothing that was to be reviewed."""
+    if not REFUSAL.match(hit.group(0)):
+        return False
+    start, end = bounds(text, hit)
+    rest = text[hit.end():end]
+    cut = CONSEQUENCE.search(rest)
+    refused, after = (rest[:cut.start()], rest[cut.start():]) if cut else (rest, "")
+    refused = hit.group(0) + refused
+    # "pnpm could not open its store": the subject says whose.
+    owner = " ".join(text[start:hit.start()].split()[-3:]) if re.search(r"(?i)\bits\b", refused) else ""
+    if not TOOLING.search(refused + " " + owner):
+        return False
+    if MATERIAL.search(refused) or CODE_PARTS.search(refused) or FILE_NAME.search(refused):
+        return False
+    return not (NEGATED.search(after) and (MATERIAL.search(after) or FILE_NAME.search(after)))
 
 
 def check(args):
@@ -341,12 +392,15 @@ def check(args):
         hit = UNVERIFIED.search(text)
         return (f"answer is not JSON: {cell(text)[:80]}" + (f' (says it could not check: "{hit.group(0)}")' if hit else "")
                 + tail)
+    notes = []
     if isinstance(answer, dict):
         if str(answer.get("blocked_reason", "")).strip():
             return "codex could not check: " + cell(answer["blocked_reason"])[:200]
-        hit = UNVERIFIED.search(answer["checked"]) if isinstance(answer.get("checked"), str) else None
-        if hit:
-            return f'codex could not check ("{hit.group(0)}"): ' + sentence(answer["checked"], hit)
+        said = " ".join(answer["checked"].split()) if isinstance(answer.get("checked"), str) else ""
+        for hit in UNVERIFIED.finditer(said):
+            if not only_tooling(said, hit):
+                return f'codex could not check ("{hit.group(0)}"): ' + sentence(said, hit)
+            notes.append(sentence(said, hit))
         if answer.get("files_read") == 0:
             return "codex read no files"
     problems = errors(answer, schema)
@@ -357,10 +411,36 @@ def check(args):
         if rel is None:
             return "finding outside checkout: " + cell(f["file"])[:120]
         f["file"] = rel
-    text = report(answer, args.role)
+    text = report(answer, args.role, list(dict.fromkeys(notes)))
     with open(args.out, "w", encoding="utf-8") as fh:
         fh.write(text)
     return None
+
+
+def finished(log):
+    """The final answer of the run that wrote `log`, or None while its turn is not complete."""
+    try:
+        with open(log, encoding="utf-8", errors="replace") as fh:
+            m = re.search(r"(?m)^session id: ([0-9a-f-]{36})\s*$", fh.read(20000))    # the header: before any reviewed text
+    except OSError:
+        return None
+    if not m:
+        return None
+    sessions = os.environ.get("DEV_CODEX_SESSIONS") or os.path.join(
+        os.environ.get("CODEX_HOME") or os.path.expanduser("~/.codex"), "sessions")
+    answer = None
+    for path in glob.glob(os.path.join(sessions, "*", "*", "*", f"rollout-*{m.group(1)}.jsonl")):
+        with open(path, encoding="utf-8", errors="replace") as fh:
+            for line in fh:
+                if '"task_complete"' not in line:
+                    continue
+                try:
+                    event = json.loads(line)["payload"]
+                except (ValueError, KeyError, TypeError):
+                    continue
+                if isinstance(event, dict) and event.get("type") == "task_complete":
+                    answer = event.get("last_agent_message")
+    return answer if isinstance(answer, str) and answer.strip() else None
 
 
 def main():
@@ -387,7 +467,17 @@ def main():
     lp.add_argument("--home")
     lp.add_argument("--deny", action="append", default=[], help="never copied from here")
     lp.add_argument("--root", action="append", default=[], help="copied from here besides $HOME")
+    fi = sub.add_parser("finished")
+    fi.add_argument("--log", required=True)
+    fi.add_argument("--to", required=True)
     args = p.parse_args()
+    if args.cmd == "finished":
+        answer = finished(args.log)
+        if answer is None:
+            return 1
+        with open(args.to, "w", encoding="utf-8") as fh:
+            fh.write(answer)
+        return 0
     if args.cmd == "localize-prompt":
         sys.stdout.write(localize_prompt(
             open(args.prompt, encoding="utf-8").read(), args.analyzers, args.to, top=args.top,
