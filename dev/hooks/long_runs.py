@@ -106,7 +106,8 @@ def _run(words, exported):
         ok = tool in TOOLS or name in PACKAGE and SCRIPT.search(tool)
     if not ok:
         return None
-    env = sorted({e for e in exported + env if not SAME_RUN.match(e)})
+    last = {e.split("=")[0]: e for e in exported + env if not SAME_RUN.match(e)}
+    env = [last[k] for k in sorted(last)]
     return env + [name] + [a for a in args if not OUTPUT_FLAG.match(a)]
 
 
@@ -147,9 +148,10 @@ def runs(cmd, cwd, resolve):
             if words[0] in UNSURE or words[0] == "set" and re.search(r"\s-\w*a", segment):
                 raise Unsure
             if words[0] == "cd":
-                target = segment.split(None, 1)[1:]
-                # An unknown directory is marked with `$`: no evidence, see long_run.
-                base = target and resolve(target[0].strip(), base) or os.path.join(base, "$")
+                # An unknown directory is marked with `$`, until the next absolute one: no evidence, see long_run.
+                target = (segment.split(None, 1) + [""])[1].strip()
+                if "$" not in base or target.strip("\"'")[:1] in ("/", "~"):
+                    base = resolve(target, base) or os.path.join(base, "$")
                 continue
             if words[0] == "export":
                 if not all(ASSIGN.match(w) for w in words[1:]):

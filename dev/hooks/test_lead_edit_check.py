@@ -283,6 +283,7 @@ class LongRunCheck(HookCase):
         self.ran("pnpm test", 5)
         self.ran("cd $(git rev-parse --show-toplevel) && pnpm test", 200)
         self.ran("cd \"$ROOT\" && pnpm test", 200)
+        self.ran("cd \"$PACKAGE\" && cd .. && pnpm test", 200)
         self.assertIsNone(self.bash("pnpm test"))
 
     def test_run_named_by_a_variable_is_no_evidence(self):
@@ -372,6 +373,8 @@ class LongRunCheck(HookCase):
             with self.subTest(change):
                 self.assertIsNone(self.bash(f"export TEST_SUITE=full; {change}; pnpm test"))
         self.assertIsNotNone(self.bash("export TEST_SUITE=full; CI=1 pnpm test"))
+        self.ran("export TEST_SUITE=a; export TEST_SUITE=b; pnpm e2e", 200)
+        self.assertIsNone(self.bash("export TEST_SUITE=b; export TEST_SUITE=a; pnpm e2e"))
         self.ran("TEST_SUPPORT=full pnpm e2e", 200)
         self.assertIsNone(self.bash("TEST_SUPPORT=small pnpm e2e"))
 

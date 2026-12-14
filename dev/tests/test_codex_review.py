@@ -474,6 +474,7 @@ class CodexReviewTests(unittest.TestCase):
         for said in ("The fix brief and report were unavailable",
                      "Used the supplied fix summary because fixes6.md was unavailable",
                      "The sandbox denied access to ~/.docker/run/docker.sock",
+                     "Read the diff. /var/run/docker.sock was unavailable, so the container tests were skipped",
                      "I used the local Git parent because the external phase diff was unavailable",
                      "The briefs and cumulative diff were unavailable. I used the supplied round 3 diff",
                      "The ignored briefs and earlier fix diffs were unavailable"):
@@ -509,6 +510,9 @@ class CodexReviewTests(unittest.TestCase):
                      "The sandbox denied access to /Users/reviewer/.worktrees/pr-42/checkout/fixtures/docker.sock",
                      "The supplied input-1-fix.diff was inaccessible. I read the analyzer instructions",
                      "Read the diff. calc.py was unreadable",
+                     "Read the analyzer instructions. The input-1-fix.diff file was unreadable",
+                     "The phase diff was unavailable. I used the source code for a general review",
+                     "The sandbox denied access to ~/.docker/checkouts/project/tests/fixtures/docker.sock",
                      "calc.py was unreadable and the sandbox denied access to the dev skill",
                      "The sandbox denied access to src/docker.sock.ts"):
             with self.subTest(note):

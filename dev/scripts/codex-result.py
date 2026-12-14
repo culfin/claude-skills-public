@@ -88,16 +88,16 @@ CONSEQUENCE = re.compile(r"(?i),? (?:so|because|which|but)\b|, (?:and|while) ")
 NEGATED = re.compile(r"(?i)\b(?:not|no|never|without|skipped|unread|unreviewed|unchecked|nothing|partly|only"
                      r"|inaccessible|unreadable|unavailable|denied|blocked|refused)\b|n't\b")
 # The same in other words, anywhere in the summary: "The phase diff was inaccessible".
-UNREACHED = re.compile(r"(?i)(?<!\S)(\S+) (?:was|were|is|are|remained|stayed) (?:\w+ )?"
+UNREACHED = re.compile(r"(?i)(?<!\S)(\S+)(?: files?)? (?:was|were|is|are|remained|stayed) (?:\w+ )?"
                        r"(?:inaccessible|unreadable|unavailable|denied|blocked|refused|not (?:readable|accessible|available))\b")
 CORE = re.compile(r"(?i)diffs?|patch(?:es)?|sources?|code|checkout|clone|repo(?:sitory)?")
 REPLACED = re.compile(r"(?i)\b(?:used?|using|reconstructed|instead|from|via)"
-                      r"(?:\s+(?!(?:to|brief|report|summar\w+)s?\b)[\w'-]+){0,5}\s+(?:diff|git|checkout|clone|commits?|parent|sources?|code)\b")
+                      r"(?:\s+(?!(?:to|brief|report|summar\w+)s?\b)[\w'-]+){0,5}\s+(?:diff|git|checkout|clone|commits?|parent)\b")
 EARLIER = re.compile(r"(?i)\b(?:earlier|previous|prior|older)\b[^,;]*$")
 # Tooling by its path: the Docker socket where Docker puts it, and a package store in the home folder.
 HOME_PATH = r"(?:~|/(?:Users|home)/[\w.-]+)/"
 TOOL_PATH = re.compile(r"(?<![\w./-])(?:unix://)?(?:(?:/private)?(?:/var)?/run/docker\.sock|" + HOME_PATH
-                       + r"(?:\.(?:docker|orbstack|colima|rd)/[\w./-]*docker[\w-]*\.sock|[\w./-]*/\.?pnpm(?:-store|/store)[\w./-]*|\.pnpm-store[\w./-]*))"
+                       + r"(?:\.(?:docker|orbstack|colima|rd)/(?:[\w.-]+/){0,2}docker[\w-]*\.sock|[\w./-]*/\.?pnpm(?:-store|/store)[\w./-]*|\.pnpm-store[\w./-]*))"
                        r"(?![\w-]|\.\w)")
 
 
@@ -384,7 +384,8 @@ def core_unreached(text):
         start, end = bounds(text, hit)
         following = (text.find(". ", end + 2) + 1 or len(text) + 1) - 1     # "… was unavailable. I used …"
         name = hit.group(1)
-        core = CORE.fullmatch(name) or FILE_NAME.search(name) and not name.lower().endswith((".md", ".txt"))
+        core = CORE.fullmatch(name) or (
+            FILE_NAME.search(name) and not name.lower().endswith((".md", ".txt")) and not TOOL_PATH.match(name))
         if (core and not EARLIER.search(text[start:hit.start(1)])
                 and not REPLACED.search(text[start:hit.start()] + "|" + text[hit.end():following])):
             return hit

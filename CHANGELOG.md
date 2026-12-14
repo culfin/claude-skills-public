@@ -15,7 +15,7 @@ Why things changed, not just what. Rules in the skills stay free of history; it 
 
 Word budget: unchanged (hot path 7300, total 40700).
 
-**Tests** — script, hook and document tests, each red first. 786 stored Codex answers replayed: the 13 with a sandbox remark now count, nothing else changed. The hook replayed on 138 phase sessions: 534 test and build runs it can read for certain, 14 denied, 13 of them ran half a minute or more and none under ten seconds. Same tasks with the old and the new skill, 3 runs each (opus):
+**Tests** — script, hook and document tests, each red first. 788 stored Codex answers replayed: the 13 with a sandbox remark now count, nothing else changed. The hook replayed on 138 phase sessions: 534 test and build runs it can read for certain, 14 denied, 13 of them ran half a minute or more and none under ten seconds. Same tasks with the old and the new skill, 3 runs each (opus):
 
 | Task | v4.79.0 | v4.81.0 |
 |---|---|---|
