@@ -432,6 +432,42 @@ class BuildChainFirst(unittest.TestCase):
         self.assertIn("Fable", self.reason(d + "; chain: claude", "fable"))
         self.assertIsNone(self.reason("Pre-release Security review (root cause from Fix agent)", "fable"))
 
+    def test_a_ui_mark_lifts_the_chain_only_for_the_implementer(self):
+        # v4.86.0 (owner 2026-12-14, "Mehr an Codex/Kimi"): lean UI phases sent every fix round to Claude with `(ui)`
+        # (weak tests, flaky tests, title size; rounds up to 9). The UI Implementer stays Claude; its fixes go to the chain.
+        self.assertIsNone(self.reason("Implement Phase 5 (ui)"))
+        for d in ("Fix agent (attempt 1: F2; ui)", "Fix agent (ui, attempt 1: weak tests)", "Fix round 4 (ui)",
+                  "Fix agent (attempt 2: title size) (ui)", "Implementer fix round 1 (ui)"):
+            got = self.reason(d, "opus" if "attempt 2" in d else "sonnet")
+            self.assertIsNotNone(got, d)
+            self.assertIn("build-chain.py", got)
+
+    def test_a_fix_is_sensitive_by_its_finding_not_by_the_phase(self):
+        # v4.86.0: fixes in a sign-in phase for toast wrap or a breakpoint carried "sensitive: sign-in files in phase".
+        for d in ("Fix agent (attempt 1: toast wrap; sensitive: sign-in files in phase)",
+                  "Fix agent (attempt 1, sensitive: phase is auth)", "Fix round 2 (sensitive phase: login)",
+                  "Fix agent (attempt 1: F2, sensitive: E2E test for the whole-day break)",
+                  "Fix agent (cause: F1; sensitive: layout in the payments phase)"):
+            got = self.reason(d)
+            self.assertIsNotNone(got, d)
+            self.assertIn("finding", got)
+        for d in ("Fix agent (attempt 1, sensitive: SQL: F2)", "Fix agent (attempt 1: F4; sensitive: session cookie flags)",
+                  "Fix agent (attempt 2, sensitive: password reset token)", "Fix agent (attempt 1, sensibel: Gesundheitsdaten)",
+                  "Fix agent (cause, sensitive: sign-in: F1)"):
+            self.assertIsNone(self.reason(d, "opus" if "attempt 2" in d or "cause" in d else "sonnet"), d)
+        # the Implementer of a sensitive phase keeps any subject (lean.md)
+        self.assertIsNone(self.reason("Implement Phase 4 (sensitive: working time rules in phase)", "opus"))
+
+    def test_a_sensitive_finding_keeps_claude_however_it_is_worded(self):
+        # Codex review of v4.86.0: web security subjects, a numbered phase, and the subject ends at the next field.
+        for d in ("Fix agent (attempt 1, sensitive: XSS in comment renderer)", "Fix agent (attempt 1, sensitive: CSRF on invite flow)",
+                  "Fix agent (attempt 1, sensitive: OAuth callback in phase 4)", "Fix agent (attempt 1, sensitive: passkey check)",
+                  "Fix agent (attempt 1, sensitive: SQL injection, F2)"):
+            self.assertIsNone(self.reason(d), d)
+        for d in ("Fix agent (attempt 1, sensitive: toast color, attempt 1: payment fixture label)",
+                  "Fix agent (cause: F1, critical: root cause in the auth phase)"):
+            self.assertIsNotNone(self.reason(d, "opus" if "cause" in d else "sonnet"), d)
+
     def test_chain_route_wording(self):
         self.assertIsNone(self.reason("Fix agent (attempt 1: F2; build chain route: claude)"))
 

@@ -8,7 +8,8 @@ phase through Bash heredocs, `sed -i` and Edit, then ran seven fix rounds of its
 no build chain); the other built inline before the gate and sent its gate fix straight to a Claude agent.
 
 What is checked:
-- Only the main session: a call that carries `agent_id` comes from a subagent and passes.
+- Only the main session: a call that carries `agent_id` comes from a subagent and passes, unless that helper of a
+  /dev session is at its answer cap (`helper_cap.py`, v4.86.0): then denied with the interim-report order, and ended.
 - Only product code: a file with a code extension (gate-check.py's list, .html and .sh included) under a
   checkout with ROADMAP.md, outside the top-level docs/, .dev/, .claude/, .scratch/, .superpowers/,
   .worktrees/ and any node_modules/ or .git/. Markdown, ROADMAP/STATE, phase files, briefs and logs pass.
@@ -41,6 +42,7 @@ import subprocess
 import sys
 import tempfile
 
+import helper_cap
 import long_runs
 
 CODE_EXT = (".ts", ".tsx", ".js", ".jsx", ".mjs", ".cjs", ".svelte", ".vue", ".rs", ".py",
@@ -452,7 +454,16 @@ def check(data):
 
 def main():
     try:
-        reason = check(json.load(sys.stdin))
+        data = json.load(sys.stdin)
+        if isinstance(data, dict) and data.get("agent_id"):
+            cap = helper_cap.verdict(data, dev_loaded)
+            if cap:
+                # `continue: false` alone lets this call run; the deny blocks it (probe, Claude Code 2.1.330)
+                print(json.dumps({**({"continue": False, "stopReason": cap[0]} if cap[1] else {}),
+                                  "hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": "deny",
+                                                         "permissionDecisionReason": cap[0]}}))
+            return
+        reason = check(data)
         if reason:
             deny(reason)
     except Exception:

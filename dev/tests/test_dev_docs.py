@@ -1443,7 +1443,7 @@ class DevDocsTests(unittest.TestCase):
         r = " ".join(text("runtime.md").split())
         self.assertIn("| Build chain: Codex, Kimi (OpenCode Go) | Implementer, Fix agent attempts 1, 2, cause, not "
                       "sensitive: first `scripts/build-chain.py`, `runtime.md` |", m)
-        # Owner 2026-12-14: the second attempt at a finding is Codex's while it has room, then Claude (not Kimi).
+        # Owner 2026-12-14: the second attempt at a finding is Codex's while it has room, then Kimi (v4.86.0), then Claude.
         self.assertIn("**Only the Implementer and the Fix agent** (attempts 1, 2, cause)", r)
         self.assertIn("--out <file> --attempt <1|2|cause>`", r)
         self.assertIn("## Build chain: Codex, Kimi, Claude", r)
@@ -1500,7 +1500,7 @@ class DevDocsTests(unittest.TestCase):
         # rounds, no Fix agent, no build chain). Owner: dispatch, build chain first; a hook enforces it.
         g = " ".join(text("gate.md").split())
         self.assertIn("Never the main session's own edits, not even one line (`hooks/lead-edit-check.py` denies them).", g)
-        self.assertIn("attempts 1 and 2 not sensitive: `build-chain.py --attempt <1/2>` first", g)
+        self.assertIn("attempts 1 and 2 of a non-sensitive finding: `build-chain.py --attempt <1/2>` first", g)   # v4.86.0: not the phase
         self.assertIn("writes no product code until the gate commit", " ".join(text("execution.md").split()))
         # review C1: the debug flow inside a phase dispatches too (the hook would deny its own fix)
         self.assertIn("the debugger flow to one subagent with `debugger.md` as its brief",
@@ -1672,6 +1672,25 @@ class DevDocsTests(unittest.TestCase):
         self.assertIn("`--attempt cause` for the fix at the cause: Codex, Kimi, then Claude", r)
         # health or payroll data in a `ui` task is sensitive too (Codex review): the builder rule names them
         self.assertIn("SQL, server, deploy files, secrets, a critical Security subject in `models.md`) use the chain", r)
+
+    def test_more_builds_and_fixes_go_to_codex_and_kimi(self):
+        # v4.86.0 (owner 2026-12-14, "Mehr an Codex/Kimi"): a second attempt goes Codex, Kimi, Claude; a lean UI
+        # phase's fixes and a fix only "sensitive" by its phase use the chain (`agent-model-check.py`).
+        r = " ".join(text("runtime.md").split())
+        self.assertIn("`--attempt 2` for a finding's second attempt (brief: why the first failed) and `--attempt cause` "
+                      "for the fix at the cause: Codex, Kimi, then Claude.", r)
+        self.assertNotIn("Codex, else Claude", r)
+        self.assertIn("use the chain, lean UI fixes too; a fix is sensitive by its finding, not its phase;", r)
+
+    def test_helpers_stop_at_their_answer_cap(self):
+        # v4.86.0: one fable root-cause pass ran 682 answers (11 % of a day's Claude use); `hooks/helper_cap.py` stops
+        # a /dev helper at 200 answers, fable 120; the lead continues from its interim report.
+        r = " ".join(text("runtime.md").split())
+        self.assertIn("**Helper cap** (`hooks/helper_cap.py`): a /dev helper stops at 200 answers (fable 120) with an "
+                      "interim report; continue from it with a fresh helper or the chain.", r)
+        cap = (DEV / "hooks" / "helper_cap.py").read_text()
+        self.assertIn("CAP, CAP_FABLE, GRACE = 200, 120, 10", cap)
+        self.assertIn('runtime.md \\"Helper cap\\"', cap)
 
     def test_word_budget(self):
         # Keep /dev lean: hot path read on every phase (models.md included since v4), whole skill not above v2.

@@ -235,14 +235,21 @@ class BuildChainTests(unittest.TestCase):
         self.run_chain("--attempt", "1", DEV_CODEX_EFFORT="")
         self.assertEqual(self.efforts(), ["xhigh", ""])
 
-    def test_second_attempt_goes_from_codex_to_claude_not_kimi(self):
+    def test_second_attempt_goes_codex_then_kimi_then_claude(self):
+        # v4.86.0 (owner 2026-12-14, "Mehr an Codex/Kimi"): fix rounds 1-2 go to Codex, then Kimi; Claude only after both.
         rc, out, err = self.run_chain("--attempt", "2", FAKE_codex_build="codex quota tight")
+        self.assertEqual(rc, 0, out + err)
+        self.assertNotIn("kimi: skipped", out)
+        self.assertEqual(self.calls(), [("codex", "build"), ("kimi", "quota"), ("kimi", "run")])
+        self.assertEqual(self.last_line(out), "route: kimi")
+        self.log.unlink()
+        rc, out, err = self.run_chain("--attempt", "2", FAKE_codex_build="crash", FAKE_kimi_run="timeout")
         self.assertEqual(rc, 3, out + err)
-        self.assertIn("kimi: skipped (second attempt", out)
-        self.assertIn("route: claude (codex codex quota tight", self.last_line(out))
-        self.assertEqual(self.calls(), [("codex", "build")])
-        self.run_chain("--attempt", "2", "--claude-limit", FAKE_codex_build="codex exit 1")
-        self.assertEqual(self.calls()[-1], ("kimi", "run"))              # Claude cannot: Kimi may
+        self.assertIn("route: claude (codex crash", self.last_line(out))
+        self.assertEqual(self.calls(), [("codex", "build"), ("kimi", "quota"), ("kimi", "run")])   # Kimi tried, failed
+        self.assertIn("kimi", self.last_line(out).split("codex crash", 1)[1])
+        rc, out, err = self.run_chain("--attempt", "2", "--owner-waits", FAKE_codex_build="crash")
+        self.assertIn("kimi: skipped (the owner waits", out)             # an owner who waits still skips Kimi
 
     def test_the_fix_at_the_cause_runs_codex_high_then_kimi_then_claude(self):
         # v4.85.0 (owner 2026-12-14): after the root-cause pass the one fix at the cause goes Codex, Kimi, then Claude.
