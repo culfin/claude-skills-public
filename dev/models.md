@@ -7,10 +7,10 @@
 | Implementer | **cheap** when the plan gives every change in full (new files, exact edits, tests, commands); else **standard**; sensitive: **capable** allowed |
 | Task review, Diff review, Spec checker, Performance review, Tech-Stack Review, Accessibility review, UX review, Polish review, other design reviews and subagents (`/dev ui`, design pass, taste), Explore and research, configured skills unless they say otherwise; Fix review and Similar-bugs scan in every round | **standard** |
 | Security review | **capable**; **critical** if the phase touches sign-in, permissions, payments, crypto, secrets, health or personal data, or shared-data migrations, and in pre-release full scans |
-| Fix agent (gate) | by attempt at the same finding (`gate.md`): 1 **standard**, 2 and 3 **capable**, sensitive 3 **critical** (`sensitive: <subject>` in `description`); a round takes its highest |
+| Fix agent (gate) | by attempt at the same finding (`gate.md`): 1 **standard**, 2 and 3 **capable**, sensitive 3 **critical** (`sensitive: <subject>` in `description`); a round takes its highest; at the cause (`Fix agent (cause: <finding>)`) **capable**, sensitive **critical** |
 | Spec checker with `Domain model:`; `/dev debug` with the cause unproven after a capable pass | **critical** |
 | Rule-decided work: triage or sorting by given rules; one edit across many files (translations, locators, renames) | Codex installed: `scripts/codex-task.sh`, then Claude's Diff review; never auth, secrets, migrations, data. Else, and a pure lookup: **cheap**; triage weighing content: **standard** |
 | Shell runner (`runner.md`: given commands, a verdict back) | **cheap**; **Log triage** of a CI run or long log (it judges relevance): **standard** |
 | Codex scripts | model, effort: `scripts/codex-config.py` |
-| Build chain: Codex, Kimi (OpenCode Go) | Implementer, Fix agent attempts 1 and 2, not sensitive: first `scripts/build-chain.py`, `runtime.md` |
+| Build chain: Codex, Kimi (OpenCode Go) | Implementer, Fix agent attempts 1, 2, cause, not sensitive: first `scripts/build-chain.py`, `runtime.md` |
 | Milestone End and pre-release full scans | **capable** |

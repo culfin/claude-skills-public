@@ -364,7 +364,7 @@ class BuildChainFirst(unittest.TestCase):
             for m in ("sonnet", "opus"):
                 got = self.reason(d, m)
                 self.assertIsNotNone(got, (d, m))
-                self.assertIn("--attempt <1|2>", got)
+                self.assertIn("--attempt <1|2|cause>", got)
 
     def test_other_roles_need_no_reason(self):
         for d in ("Fix review round 2", "Fix-Review Runde 3", "Similar-bugs scan round 3", "Diff review fix round 9",
@@ -400,6 +400,37 @@ class BuildChainFirst(unittest.TestCase):
                   "Fix agent (attempt 1: F9; 3rd attempt: F3)", "Fix agent (third attempt: F3)"):
             self.assertIsNone(self.reason(d, "opus"), d)
         self.assertIn("(attempt 3: <finding>)", self.reason("Fix agent (F3)"))
+
+    def test_the_fix_at_the_cause_goes_to_the_chain_first(self):
+        # v4.85.0 (owner 2026-12-14: "Fable sucht, Codex repariert"): the root-cause pass only searches and writes the
+        # brief; the one fix at the cause goes to the build chain first, whatever attempt number it carries. Real
+        # descriptions of 13.12.2026 put pass and fix into one fable dispatch.
+        for d in ("Fix agent (cause: F1)", "Fix agent (attempt 4: guard gap F1), root-cause pass",
+                  "Fix agent (critical: root cause, domain guard without heuristics)",
+                  "Fix agent (attempt 4: host names missed, root cause)", "Gate fix agent (Ursache: F2)",
+                  "Fix agent (root-cause fix: K1, K2)"):
+            for m in ("sonnet", "opus", "fable"):
+                got = self.reason(d, m)
+                self.assertIsNotNone(got, (d, m))
+                self.assertIn("--attempt <1|2|cause>", got)
+
+    def test_the_fix_at_the_cause_after_the_chain_or_sensitive(self):
+        for d in ("Fix agent (cause: F1; chain: claude, codex fallback)", "Fix agent (cause: F1; finish: two red tests)"):
+            for m in ("sonnet", "opus"):
+                self.assertIsNone(self.reason(d, m), (d, m))
+            self.assertIn("Fable", self.reason(d, "fable"))            # not sensitive: capable (opus) at most
+        for d in ("Fix agent (cause, sensitive: sign-in: F1)", "Fix agent (root cause: F1, critical: payments)",
+                  "Fix agent (Ursache, sensibel: Gesundheitsdaten: F1)"):
+            for m in ("opus", "fable"):
+                self.assertIsNone(self.reason(d, m), (d, m))
+        # the pass itself searches only: no build, stays critical
+        for d in ("Root-cause pass (critical: F3 open after 3 attempts)", "Root-cause pass on hint tap areas (critical: third round, same kind)"):
+            self.assertIsNone(self.reason(d, "fable"), d)
+        # Codex review: a negated mark is not sensitive; a review that mentions the fixer is no fix
+        d = "Fix agent (cause: tooltip; non-critical: payment fixture name)"
+        self.assertIn("--attempt", self.reason(d, "sonnet"))
+        self.assertIn("Fable", self.reason(d + "; chain: claude", "fable"))
+        self.assertIsNone(self.reason("Pre-release Security review (root cause from Fix agent)", "fable"))
 
     def test_chain_route_wording(self):
         self.assertIsNone(self.reason("Fix agent (attempt 1: F2; build chain route: claude)"))

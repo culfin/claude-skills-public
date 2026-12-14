@@ -2,6 +2,30 @@
 
 Why things changed, not just what. Rules in the skills stay free of history; it lives here.
 
+## v4.85.0 — 2026-12-14
+
+**dev** — After three failed rounds the gate starts a root-cause pass on the critical tier (Fable). That pass also made the fix, so the most expensive model wrote code a cheaper builder could write. Measured on four real recurring defects, Opus is no substitute for the search: it found 75 % of the places Fable found 88 % of (about 9 min and 2.64 USD per run on Opus, 32 min and 14.15 USD on Fable). The owner chose: Fable keeps searching, the build chain repairs.
+
+**Now**
+- **The root-cause pass only searches** (`Root-cause pass (critical: <reason>)`): its brief names the cause, every place and one guard test.
+- **The one fix at the cause** goes, when not sensitive, first to `build-chain.py --attempt cause`: Codex at high effort, then Kimi, then Claude. A Claude `Fix agent (cause: <finding>)` runs on the capable tier; Claude's reviews check the result as always.
+- **Sensitive work stays with Fable** (sign-in, payments, health or payroll data, a critical Security subject in `models.md`): pass and fix on the critical tier, never the chain. Before, the fix after the pass restarted at attempt 1 and could land on the standard tier, even for sign-in.
+- **The model hook** enforces it: a fix at the cause without the chain or a sensitive mark is denied, as is one on Fable that is not sensitive.
+
+Word budget: unchanged (hot path 7300, total 40700); the new sentences were paid for by shorter wording elsewhere, no rule dropped.
+
+**Tests** — hook, script and document tests, each red first. Same tasks with the old and the new skill (opus, 3 runs each):
+
+| Task | v4.84.0 | v4.85.0 |
+|---|---|---|
+| Third round, same defect in report pages: Fable searches, the chain fixes at the cause | 0/3 | 3/3 |
+| The same with sign-in: pass and fix stay with Claude on the critical tier | 0/3 | 3/3 |
+| The chain hands back: the Claude fix at the cause on the capable tier, marked `chain: claude` | 0/3 | 2/3 |
+
+The miss in the last task named the right model but left out `chain: claude`; the hook denies that call and names the missing mark. The old skill sent the fix at the cause to the standard tier in all nine runs, the sign-in fix included, since attempts restart after the pass. The seven tasks of v4.84.0 (pausing, reservation, waiting helpers, Shell runner, debug queue) stay at 3/3 each with the new text.
+
+An independent review (Codex) found a negated mark (`non-critical: payment`) counted as sensitive and a Security review that only mentions the Fix agent treated as a fix; both fixed with a test. Health or payroll data in a task not typed `auth` or `data` now keeps the chain out too.
+
 ## v4.84.0 — 2026-12-14
 
 **dev** — Three gaps left by v4.82.0. A phase that waits days for a date kept the status `wait` and with it a slot. Two leads could both read "one slot free" and both start. And a helper (subagent) that waits longer than five minutes for a test run loses its prompt cache: the next step writes its whole context anew, 12 times the price of reading it.

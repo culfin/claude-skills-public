@@ -2,7 +2,7 @@
 """build-chain.py — routes one non-sensitive Implementer or Fix agent task: Codex (Sol), then Kimi, then Claude.
 
   build-chain.py run --brief <file> --head <sha> --out <file> [--roadmap <path>] [--owner-waits]
-                     [--claude-limit] [--keep-partial] [--attempt 1|2] [--timeout-min 60]
+                     [--claude-limit] [--keep-partial] [--attempt 1|2|cause] [--timeout-min 60]
 
 Owner's rule (09.12.2026), for the Implementer and the Fix agent (attempts 1 and 2) of a non-sensitive task:
   1. Codex (codex-build.sh, model Sol) builds, unless the project sets `defaults.builder` to another value than codex
@@ -18,6 +18,8 @@ Owner's rule (09.12.2026), for the Implementer and the Fix agent (attempts 1 and
   3. Otherwise exit 3: Claude does the task at its usual tier (`models.md`).
 --attempt 2 (owner, 14.12.2026), a fix round with a second attempt at the same finding: Codex at high effort
 (DEV_CODEX_EFFORT, when set, wins), then Claude; Kimi only with --claude-limit. A third attempt is Claude's alone.
+--attempt cause (owner, 14.12.2026, v4.85.0), the one fix at the cause after a root-cause pass (its brief: the cause,
+every place, the guard test): Codex at high effort, then Kimi, then Claude.
 Never through this chain: sensitive task types (`gate.md`), reviews, gate verdicts, the Security review, Spec
 checks, debug, decisions and the Shell runner; they stay on Claude. The caller decides that before calling.
 
@@ -133,7 +135,7 @@ def cmd_run(a):
     if not os.path.isfile(a.brief):
         print("build-chain.py: no such --brief file", file=sys.stderr)
         return 2
-    if a.attempt == 2 and not os.environ.get("DEV_CODEX_EFFORT"):
+    if a.attempt in ("2", "cause") and not os.environ.get("DEV_CODEX_EFFORT"):
         os.environ["DEV_CODEX_EFFORT"] = "high"           # the same effort would repeat the failed fix
     limit = int(os.environ.get("DEV_CHAIN_TIMEOUT_SEC") or a.timeout_min * 60)
     hard = limit + int(os.environ.get("DEV_CHAIN_GRACE_SEC") or 300)
@@ -176,7 +178,7 @@ def cmd_run(a):
     kimi = worker("DEV_CHAIN_OPENCODE", "opencode-task.py")
     if a.owner_waits and not a.claude_limit:
         step("kimi: skipped (the owner waits for this task; Kimi is slower)")
-    elif a.attempt == 2 and not a.claude_limit:
+    elif a.attempt == "2" and not a.claude_limit:
         step("kimi: skipped (second attempt at a finding: Codex, then Claude)")
     elif not codex_ok and not a.claude_limit:
         step("kimi: skipped (the project chose its builder)")
@@ -229,7 +231,7 @@ def main(argv=None):
     r.add_argument("--owner-waits", action="store_true")
     r.add_argument("--claude-limit", action="store_true")
     r.add_argument("--keep-partial", action="store_true")
-    r.add_argument("--attempt", type=int, choices=(1, 2), default=1)
+    r.add_argument("--attempt", choices=("1", "2", "cause"), default="1")
     r.add_argument("--timeout-min", type=int, default=60)
     a = ap.parse_args(argv)
     return cmd_run(a)

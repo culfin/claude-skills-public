@@ -15,7 +15,7 @@ Maps the skill's words to host tools; workflow and gate stay the same.
   `skipped: <reason>`. Exit 3 of `codex-review.sh` stays `skipped: codex failed — …`, never a substitute.
 - **Models:** a model per subagent only where the host supports it (`models.md`). `effort` likewise: only where the tool has it, else omitted. **Model hook** (`hooks/agent-model-check.py`, `SETUP.md`): denies a Claude Code
   `Agent` call without `model` (except `fork`), and opus/fable for a cheap or standard role named in `description`
-  (`models.md`, the Shell runner too, even if it also says security or spec) or for `subagent_type: Explore`, an Implementer or Fix agent (attempts 1 and 2) without its reason to skip the build chain (`execution.md`), and fable without its reason in `description` (`models.md`); denied → do what it says (no fable reason: `opus`).
+  (`models.md`, the Shell runner too) or for `subagent_type: Explore`, an Implementer or Fix agent (attempts 1, 2, cause) without its reason to skip the build chain (`execution.md`), and fable without its reason in `description` (`models.md`); denied → do what it says (no fable reason: `opus`).
 - **Superpowers install:** the active one (`execution.md`, "Setup"), never "the newest directory in the
   cache"; check it statically with the `check-superpowers.py` call there before the first phase step. `blocked` → name what is
   missing; the steps that need it are blocked, not skipped. Its output names what it did not check — never "up to date". A newer install counts from the next phase boundary (O3); updates only on request.
@@ -27,9 +27,9 @@ Maps the skill's words to host tools; workflow and gate stay the same.
 
 ## Build chain: Codex, Kimi, Claude
 
-**Only the Implementer and the Fix agent** (attempts 1 and 2) of a non-sensitive task (not `@type:` `auth`, `security`, `migration`, `data`, SQL, server, deploy files, secrets) use the chain; reviews, gate verdicts, the Security review, Spec checks, debug, decisions and the Shell runner never do.
+**Only the Implementer and the Fix agent** (attempts 1, 2, cause) of a non-sensitive task (not `@type:` `auth`, `security`, `migration`, `data`, SQL, server, deploy files, secrets, a critical Security subject in `models.md`) use the chain; reviews, gate verdicts, the Security review, Spec checks, debug, decisions and the Shell runner never do.
 
-In the clean task worktree (`--brief`, `--out` outside it), in the background: `python3 "$DEV_DIR/scripts/build-chain.py" run --brief <file> --head <sha> --out <file> --attempt <1|2>` (monorepo: `--roadmap <path>`). Codex builds while its Sol quota allows; else, or failed, Kimi, sandboxed, only if `opencode-task.py quota` prints `free`. `--attempt 2` for a finding's second attempt (brief: why the first failed): Codex, else Claude. `--owner-waits` for a task the owner waits for: no Kimi (slower). `--claude-limit` after an `Agent` call hit the usage limit (a 429, overload or timeout is not one: retry as before): Kimi builds anyway, Hy4 only when Kimi reports its Go limit. A project's `defaults.builder: claude`: neither, but Kimi at a Claude limit.
+In the clean task worktree (`--brief`, `--out` outside it), in the background: `python3 "$DEV_DIR/scripts/build-chain.py" run --brief <file> --head <sha> --out <file> --attempt <1|2|cause>` (monorepo: `--roadmap <path>`). Codex builds while its Sol quota allows; else, or failed, Kimi, sandboxed, only if `opencode-task.py quota` prints `free`. `--attempt 2` for a finding's second attempt (brief: why the first failed): Codex, else Claude. `--attempt cause` for the fix at the cause: Codex, Kimi, then Claude. `--owner-waits` for a task the owner waits for: no Kimi (slower). `--claude-limit` after an `Agent` call hit the usage limit (a 429, overload or timeout is not one: retry as before): Kimi builds anyway, Hy4 only when Kimi reports its Go limit. A project's `defaults.builder: claude`: neither, but Kimi at a Claude limit.
 
 A chain task counts against the task caps. Exit 0 (`route: codex` or `kimi`): changes uncommitted; Codex runs the tests in its sandbox and lists `tests:` and `red-proof:` (re-run them once, after an install if the worktree has no `node_modules`: green with a red proof per new test needs no finisher, else finish only the gaps); `open:`, `Assumptions:`, `review-attention:` go to review and gate, never merged unreviewed. Exit 3: Claude does the task at its tier (at its limit: wait). Exit 2 (`call error:`): correct the call, run it again. A `codex-hang` (any Codex script) or `sandbox: OFF` line: verbatim as a `Warning:` line in your report.
 
@@ -59,12 +59,11 @@ share the agent's working directory: one phase = one branch = one git worktree =
 name, only where a step creates a new branch (`phase-<N>-<slug>`; a claim never renames one and adds one only off `<main>`, `SKILL.md` Pre-Phase step 2): the phase name without `Phase <N>:` in lower case; ä→ae, ö→oe,
 ü→ue, ß→ss; every run of other characters outside `[a-z0-9]` becomes one `-`, none at either end;
 over 30 characters → keep the whole words (between `-`) that fit in 30 (a first word longer than 30:
-its first 30 characters). `Phase 7: Export für Prüfberichte und Lieferscheine` → `export-fuer-pruefberichte-und`.
+its first 30 characters).
 
 - **Waiting in a task:** each turn end is a task report to the starter; a background run's end starts
   the next turn. So end a turn only with `DONE` or `QUESTION` and wait inside it: subagents in the
-  foreground (parallel ones in one message), commands in the foreground with Bash `timeout` up to 600000
-  (two at once: `a & b & wait`). A longer wait with nothing else to do (heavy run, long build): in the
+  foreground (parallel ones in one message), commands in the foreground with Bash `timeout` up to 600000. A longer wait with nothing else to do (heavy run, long build): in the
   background, `timeout` above its limit, the turn ends with `WAIT <what>, ~<min> min`. Never a `sleep` or
   polling loop or `openbot.await_event` in a task. Subagents wait as `dispatch-footer.md` says.
 - **CI after the push** is the merger's wait: `DONE` right after the push, with `CI <sha> pending`; a
@@ -95,7 +94,7 @@ whoever started it, never the user and never a session by name:
 
 - **Task** (started with `openbot.start_task`): the user does not read it, even though AskUserQuestion
   exists there. End your turn with all open questions (`befragung.md`, "Who decides"), one line each, never a block (`/dev questions`: up to 4): `QUESTION <id>: <phase name — area>: <background>. <question>; options <a (recommended): effect, reason | b: effect | …>; owner: <product | rule | beyond dev | access>, <why>`
-  (a screen: `Screen: <page path>`). It must stand alone for someone back after hours: phase name and
+  (a screen: `Screen: <page path>`). It must stand alone: phase name and
   area in words, not the number; background: 2–3 plain sentences, no jargon; per option what it does; no `;` or `|` inside background or effects. The starter asks the user, replies via `openbot.message_task`.
 - **Agent started by another agent's message:** your turn's final answer is the reply to it — end the
   turn with the same `QUESTION` line, no extra message, then wait for the answer.
