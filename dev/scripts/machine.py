@@ -211,7 +211,7 @@ def limits():
 
 
 def phase_max() -> int:
-    """Phase tasks running at once on the machine (`lead-register.py slots`): $DEV_PHASE_MAX, else config.json, else 6."""
+    """Phase, debug and ui tasks running at once on the machine (`lead-register.py slots`): $DEV_PHASE_MAX, else config.json, else 6."""
     try:
         return int(os.environ.get("DEV_PHASE_MAX") or config().get("phase_max", 6))
     except (TypeError, ValueError) as exc:

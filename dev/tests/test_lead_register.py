@@ -54,7 +54,8 @@ def test_slots_count_the_tasks_that_work(tmp_path):
     reg(tmp_path, "set", "shop", "6", "--status", "repair")
     r = reg(tmp_path, "slots", "shop")
     assert r.returncode == 5 and "3 of 3" in r.stdout
-    assert reg(tmp_path, "slots", "other").returncode == 0  # no file yet: all free
+    r = reg(tmp_path, "slots", "other")
+    assert r.returncode == 0 and "3 of 6" in r.stdout  # no file yet: all free; `wait` counts on the machine too
 
 
 def test_debug_and_ui_tasks_take_a_slot_like_a_phase(tmp_path):
@@ -69,6 +70,16 @@ def test_debug_and_ui_tasks_take_a_slot_like_a_phase(tmp_path):
     assert r.returncode == 0 and "3 of 6" in r.stdout
     reg(tmp_path, "set", "a", "ui-nav", "--status", "question")
     assert reg(tmp_path, "slots", "a").returncode == 0
+
+
+def test_kind_of_a_new_branch_entry_comes_from_its_name(tmp_path):
+    # Branches are `<kind>-<slug>`; a forgotten --kind must not book a check as a phase.
+    for key, kind in (("14", "phase"), ("ui-nav", "ui"), ("debug-login", "debug"), ("check-login", "check"),
+                      ("milestone-end-2", "milestone-end"), ("uiux", "phase")):
+        reg(tmp_path, "set", "shop", key, "--status", "queued")
+        assert data(tmp_path)["tasks"][-1]["kind"] == kind, key
+    reg(tmp_path, "set", "shop", "check-2", "--kind", "debug")
+    assert data(tmp_path)["tasks"][-1]["kind"] == "debug"
 
 
 def running(tmp_path, repo, n, status="running"):

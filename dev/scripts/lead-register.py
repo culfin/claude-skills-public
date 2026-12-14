@@ -27,7 +27,8 @@ told to take its recommended option itself and to name it as its own call. A sec
 The owner's answer clears it: `set … --status running --no-question`. `ownCalls` collects [{"at", "text"}] for the
 morning report.
 
-kind: phase | roadmap (add, skip, reorder, init, archive) | milestone-end | debug | ui | check | other.
+kind: phase | roadmap (add, skip, reorder, init, archive) | milestone-end | debug | ui | check | other; a new entry
+without --kind takes it from its name (`ui-nav` = ui), else phase.
 status: queued | running | question | wait | done (DONE, merge pending) | merging | repair | merged |
 deploy-red | closed | dropped. `slots` counts phase, debug and ui tasks in running, wait or repair; exit 5 when
 --max (default 3) of them work at once in <repo>, or when phase_max (machine.py: $DEV_PHASE_MAX, else
@@ -93,6 +94,11 @@ def save(path, d):
     tmp = path.with_suffix(".tmp")
     tmp.write_text(json.dumps(d, indent=1, ensure_ascii=False) + "\n")
     os.replace(tmp, path)
+
+
+def kind_of(key):
+    """Kind of a new entry without --kind: a branch is named `<kind>-<slug>`, anything else is a phase."""
+    return next((k for k in KINDS if k != "phase" and key.startswith(k + "-")), "phase")
 
 
 def working(t):
@@ -353,7 +359,7 @@ def main():
             if a.cmd == "set":
                 t = next((x for x in d["tasks"] if x["phase"] == a.phase), None)
                 if t is None:
-                    t = {"phase": a.phase, "kind": "phase", "title": None, "taskId": None, "branch": None,
+                    t = {"phase": a.phase, "kind": kind_of(a.phase), "title": None, "taskId": None, "branch": None,
                          "worktree": None, "pr": None, "status": "queued", "question": None, "note": None}
                     d["tasks"].append(t)
                 for arg, key in FIELDS:

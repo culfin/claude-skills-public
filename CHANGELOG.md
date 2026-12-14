@@ -7,7 +7,7 @@ Why things changed, not just what. Rules in the skills stay free of history; it 
 **dev** — Eleven tasks worked at once on a machine meant for six: the limit counted phases only, so debug and UI work came on top, while a phase that only waited for an answer kept a place it did not use. Owner decision 2026-12-14: count what works.
 
 **Now**
-- **`lead-register.py slots` counts phase, `debug` and `ui` tasks** in `running`, `wait` or `repair`, per project (3) and per machine (6). Both numbers stay. New kind `ui`; such tasks used to be registered as `other`, which is never counted.
+- **`lead-register.py slots` counts phase, `debug` and `ui` tasks** in `running`, `wait` or `repair`, per project (3) and per machine (6). Both numbers stay. New kind `ui`; such tasks used to be registered as `other`, which is never counted; entries already in a register keep their kind. A new entry without `--kind` takes it from its branch name (`ui-nav`, `debug-login`).
 - **A task waiting for the owner holds no slot**, in its project either (so far only on the machine). Its answer resumes it, even above the limit.
 - **A production outage never waits** for a slot.
 
