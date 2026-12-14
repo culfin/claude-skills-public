@@ -210,9 +210,10 @@ substitute counts (same analyzer in another subagent, or an equivalent tool), ne
 - **Rounds run until nothing critical is open: no limit, halt or question about going on.** None of it goes to the
   register, however late or small. Two analyses, or finder and fixer, disagree → the requirement's wording decides,
   else ask the user (once per run).
-- **New approach, not another patch:** a finding or its fix's regression still open after 3 attempts, or the third round
-  with the same kind of defect in new places → a critical-tier root-cause pass (`superpowers:systematic-debugging`,
-  `Root-cause pass (critical: <reason>)`) only searches; its brief names the cause, every place, one guard test;
+- **New approach, not another patch:** a finding or its fix's regression still open after 3 attempts, or a third place
+  with the same kind of defect (`kind: <mechanism>` in each fix dispatch's
+  `description`, across rounds) → a root-cause pass (`superpowers:systematic-debugging`, `Root-cause pass (kind: <mechanism>)`)
+  only searches, 45 minutes at most, then an interim report; its brief names the cause, every place, one guard test;
   one dispatch fixes all at the cause (shared part, redesign, removal), not sensitive: `build-chain.py --attempt cause`
   first; attempts restart. A cause that needs a product choice → `QUESTION` about that choice, never about the rounds.
 

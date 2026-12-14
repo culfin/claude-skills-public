@@ -39,6 +39,12 @@ trusts the reason and does not look for the chain run. An Implementer marked `(s
 It names each tier's `effort` in its reason but never requires `effort`: the hook input has no tool schema or
 Claude Code version, and hosts without the parameter (Claude Code before 2.1.292, Codex) could not satisfy it.
 
+Since v4.86.0 it also denies `effort: max`, `xhigh` outside a Security review of a sensitive subject, fable without
+a sensitive subject in `description` (health, payroll or personnel data, sign-in/auth, permissions, payments, secrets,
+crypto; UI, layout and test-guard work never counts), and in a `/dev` session the third fix dispatch of one
+`kind: <mechanism>` before a `Root-cause pass (kind: …)`. Its count per session is a small JSON file in
+`$TMPDIR/dev-fix-kinds/` (`DEV_FIX_KINDS_STATE`); deleting it is safe.
+
 Hooks load from the settings of the session's config directory: `~/.claude/settings.json`, or
 `$CLAUDE_CONFIG_DIR/settings.json` when the host sets that variable (agent apps may run one config
 directory per account; those sessions do **not** read `~/.claude/settings.json`). Register it in each
@@ -133,6 +139,11 @@ Measured on 945 recent `/dev` transcripts: 2,818 main-session writes of product 
 (red-proof mutations, a probe file), 5 of which the put-back rule now passes; none was an Edit or Write.
 Long runs, replayed on 138 phase sessions: 488 readable runs, 8 denied in 5 sessions; all of them ran
 half a minute or more. A command it cannot read for certain (`&`, escapes, a `cd` in a subshell, …) passes.
+
+Since v4.86.0 it also times subagents of a `/dev` session (`hooks/helper_clock.py`): a fable helper or a root-cause
+pass that has run 45 minutes (`DEV_HELPER_MINUTES`) gets every further Bash, Edit or Write call denied with the order
+to write its interim report; 5 minutes later (`DEV_HELPER_GRACE_MINUTES`) the deny also carries `continue: false`.
+Start is the first timestamp of the subagent's transcript; anything it cannot read passes.
 
 Register it like the other hooks, in each settings file (same backup; each account config directory too):
 
