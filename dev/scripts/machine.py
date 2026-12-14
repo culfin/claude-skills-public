@@ -17,7 +17,7 @@ A heavy run is a full test suite, a release build, a container build, a base run
 project and heavy_max per machine (default 2), and none starts while the 1-minute load average is above
 heavy_load (default 2.5 x cores). Both come from $DEV_HEAVY_MAX / $DEV_HEAVY_LOAD, else from
 $DEV_MACHINE_HOME/config.json ({"heavy_max": 2, "heavy_load": 25}), else the defaults. The same file holds
-`phase_max` ($DEV_PHASE_MAX, default 6): phase tasks working at once across all projects, and
+`phase_max` ($DEV_PHASE_MAX, default 6): phase, debug and ui tasks working at once across all projects, and
 `phase_reserve` ($DEV_PHASE_RESERVE, `{"<repo>": 1}` or `repo=1,other=2`): machine slots kept free for that repo,
 which lead-register.py `slots` checks (it keeps no entry here: the register already knows each task's state).
 `heavy run` takes the slot, runs the command, frees the slot when it ends (also on SIGTERM/SIGHUP/SIGINT, passed
@@ -211,7 +211,7 @@ def limits():
 
 
 def phase_max() -> int:
-    """Phase tasks running at once on the machine (`lead-register.py slots`): $DEV_PHASE_MAX, else config.json, else 6."""
+    """Phase, debug and ui tasks running at once on the machine (`lead-register.py slots`): $DEV_PHASE_MAX, else config.json, else 6."""
     try:
         return int(os.environ.get("DEV_PHASE_MAX") or config().get("phase_max", 6))
     except (TypeError, ValueError) as exc:

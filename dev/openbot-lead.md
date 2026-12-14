@@ -21,9 +21,9 @@ STATE.md edit, branch deletion, own fix) — only `git fetch`, `git worktree add
 
 ## Tasks
 
-At most **3 phase tasks** per project and the machine's `phase_max` (default 6, less other repos' unused `phase_reserve`; `<reg> slots <repo>` checks both; exit 5 →
-`--status queued`, no message to the owner). A `question` phase holds a project slot, not a machine slot; its
-answer resumes it even above the cap. Another project's `DONE` frees a slot unseen, so retry queued phases (`<reg> list
+At most **3 working tasks** (phase, `debug`, `ui`) per project and the machine's `phase_max` (default 6, less other repos' unused `phase_reserve`; `<reg> slots <repo>` checks both; exit 5 →
+`--status queued`, no message to the owner). A `question` holds no slot; its
+answer resumes it even above the cap. A production outage never waits. Another project's `DONE` frees a slot unseen, so retry queued tasks (`<reg> list
 <repo> --open`, `slots`, oldest first, one per exit 0) at every task report, `/dev` and routine run. Per task:
 `git fetch -q && git worktree add <path> -b <branch> --no-track origin/<main>` (`<path>` beside the repo; `<branch>` = `phase-<N>-<slug>`, slug per `runtime.md`, else `<kind>-<slug>`),
 `openbot.start_task` titled `<branch>` with this brief (ROADMAP.md not at the repo root: `cd <its
@@ -55,7 +55,7 @@ On each of those messages, without being told to: first the `QUESTION`s tasks wa
 --root <ROADMAP.md's folder> list --questions --ref origin/<main>`, P1 first.
 
 1. **Check each** against `origin/<main>` (`git show`, `git grep`): the code at its location, `Decisions:` lines, ADRs. Settled → one line with the source, not asked.
-2. **Prepare:** `ui`, `incomplete` and settled ones go to one task, brief `/dev questions <ids>` (branch `questions-<date>`, `--kind other --title "questions <ids>"`; no phase
+2. **Prepare:** `ui`, `incomplete` and settled ones go to one task, brief `/dev questions <ids>` (branch `questions-<date>`, `--kind other --title "questions <ids>"`; no
    slot; one already open → `openbot.message_task`). It completes them, builds and clicks through the Visual Companion pages and returns up to 4 `QUESTION` lines per report: all on one card and all in `--question`. Say so in one line. Ids in its `--title` (more sent: add them) stay with it: not asked or given out again.
 3. **Ask** the others now, by card as above: P1 first, at most 4 per card, then the next card. Background, effects and reason come from the entry, in the owner's language.
 4. **Answers** go verbatim with date to that task (none open: start it); it records them.

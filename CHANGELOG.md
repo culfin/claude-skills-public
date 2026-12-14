@@ -2,6 +2,28 @@
 
 Why things changed, not just what. Rules in the skills stay free of history; it lives here.
 
+## v4.82.0 — 2026-12-14
+
+**dev** — Eleven tasks worked at once on a machine meant for six: the limit counted phases only, so debug and UI work came on top, while a phase that only waited for an answer kept a place it did not use. Owner decision 2026-12-14: count what works.
+
+**Now**
+- **`lead-register.py slots` counts phase, `debug` and `ui` tasks** in `running`, `wait` or `repair`, per project (3) and per machine (6). Both numbers stay. New kind `ui`; such tasks used to be registered as `other`, which is never counted; entries already in a register keep their kind. A new entry without `--kind` takes it from its branch name (`ui-nav`, `debug-login`).
+- **A task waiting for the owner holds no slot**, in its project either (so far only on the machine). Its answer resumes it, even above the limit.
+- **A production outage never waits** for a slot.
+
+Word budget: unchanged (hot path 7300, total 40700).
+
+**Tests** — script and document tests, each red first. Same tasks with the old and the new skill (opus; 3 runs each, the first task 12 with the new one because its first three runs scored 1/3):
+
+| Task | v4.81.0 | v4.82.0 |
+|---|---|---|
+| Three phases work, `/dev debug` for the test environment: queued | 0/3 | 9/12 |
+| `/dev ui`: slot checked, registered as `ui` | 1/3 | 3/3 |
+| One of three phases waits for the owner: the next one starts | 0/3 | 3/3 |
+| Production outage with all slots taken: starts at once | 3/3 | 3/3 |
+
+Of the three misses two were not kept for reading; the third queued the task correctly but offered to pause a phase for it.
+
 ## v4.81.0 — 2026-12-14
 
 **dev** — Five days of real runs, measured. Three leaks, each with its own cause: finished Codex reviews thrown away, long test runs watched by the expensive main session, and fix rounds that sent the security review and the Spec checker over everything again. Owner decision 2026-12-14.
