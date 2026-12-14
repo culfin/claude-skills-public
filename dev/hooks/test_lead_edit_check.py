@@ -295,6 +295,8 @@ class LongRunCheck(HookCase):
                          ("pnpm exec playwright test tests/e2e/b.spec.ts", {}),
                          ("pnpm exec playwright test --list", {"timeout": 600000}),
                          ("npx playwright install chromium", {"timeout": 600000}),
+                         ("TEST_LABEL=run\\ playwright test x", {"timeout": 600000}),
+                         ("pnpm --filter test playwright install chromium", {"timeout": 600000}),
                          ("TEST_LABEL='run playwright test' pnpm test smoke", {"timeout": 600000}),
                          ("pnpm exec vitest run src/a.test.ts", {"timeout": 600000})):
             with self.subTest(cmd=cmd, inp=inp):
@@ -318,11 +320,12 @@ class LongRunCheck(HookCase):
         for cmd in ("pnpm test > /tmp/a.log 2>&1 &", "cd . && pnpm test | tee /tmp/a.log & echo started",
                     "(pnpm test; echo $? > /tmp/rc) > /tmp/a.log 2>&1 &", "( (pnpm test); : ) &",
                     "{ pnpm test; } &", "for i in 1 2; do pnpm test; done &", "cd . &&\n  pnpm test &",
-                    "if true; then pnpm test; fi > /tmp/a.log &"):
+                    "if true; then pnpm test; fi > /tmp/a.log &", "( case x in x) pnpm test ;; esac ) &",
+                    "if : && pnpm test; then :; fi &"):
             with self.subTest(cmd=cmd):
                 self.assertIsNone(self.bash(cmd))
         self.assertIsNone(self.bash("npx playwright test &", {"timeout": 600000}))
-        self.assertIsNotNone(self.bash("pnpm dev > /tmp/dev.log 2>&1 & pnpm test 2>&1 | tail"))
+        self.assertIsNotNone(self.bash("cd . && pnpm test &> /tmp/a.log 2>&1 | tail"))
 
     def test_comment_is_no_run(self):
         self.ran("pnpm test", 200)
@@ -333,7 +336,9 @@ class LongRunCheck(HookCase):
     def test_time_of_other_work_in_the_call_is_no_evidence(self):
         for other in ("sleep 65; pnpm test", "docker compose up -d --wait && pnpm test", "pnpm test; pnpm test",
                       "for i in 1 2 3; do pnpm test; done", "echo \"$(sleep 65)\"; pnpm test",
-                      "python3 - <<'PY'\nimport time; time.sleep(65)\nPY\npnpm test", ". ./wait.sh; pnpm test"):
+                      "python3 - <<'PY'\nimport time; time.sleep(65)\nPY\npnpm test", ". ./wait.sh; pnpm test",
+                      "cd \"$(. ./wait.sh; printf .)\"; pnpm test", "pnpm test --reporter=\"$(sleep 99; printf dot)\"",
+                      "pnpm test --reporter=`sleep 99`"):
             self.ran(other, 100)
             with self.subTest(other):
                 self.assertIsNone(self.bash("pnpm test"))
@@ -352,7 +357,10 @@ class LongRunCheck(HookCase):
         self.ran("TEST_SUITE=full pnpm test", 200)
         self.assertIsNone(self.bash("TEST_SUITE=small pnpm test"))
         self.assertIsNone(self.bash("pnpm test"))
-        self.assertIsNone(self.bash("export TEST_SUITE=full; unset TEST_SUITE; pnpm test"))
+        for change in ("unset TEST_SUITE", "unset \"TEST_SUITE\"", "export \"TEST_SUITE=small\"", "eval $X", ". ./env.sh",
+                       "TEST_SUITE=small; export TEST_SUITE", "declare -x TEST_SUITE=small"):
+            with self.subTest(change):
+                self.assertIsNone(self.bash(f"export TEST_SUITE=full; {change}; pnpm test"))
         self.assertIsNotNone(self.bash("export TEST_SUITE=full; CI=1 pnpm test"))
         self.ran("TEST_SUPPORT=full pnpm e2e", 200)
         self.assertIsNone(self.bash("TEST_SUPPORT=small pnpm e2e"))
@@ -389,7 +397,9 @@ class LongRunCheck(HookCase):
 
     def test_unusual_commands_are_parsed_in_linear_time(self):
         for cmd in ("A=" + "xB=" * 3000 + "x :; pnpm test", "(" * 3000 + "pnpm test", "a=" * 3000 + "&" * 3000,
-                    "npx playwright " + "a " * 20000, "'\"" * 3000, "# " * 5000 + "\n" * 5000):
+                    "npx playwright " + "a " * 20000, "'\"" * 3000, "# " * 5000 + "\n" * 5000,
+                    "echo " + "\\\"" * 10000, "export" + " X=1" * 24990 + "; unset" + " X" * 49990 + "; pnpm test",
+                    "export A=1; " * 1500 + "pnpm test; " * 300):
             with self.subTest(cmd[:20]):
                 start = time.monotonic()
                 self.bash(cmd, {"timeout": 600000})

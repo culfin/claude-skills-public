@@ -91,10 +91,14 @@ NEGATED = re.compile(r"(?i)\b(?:not|no|never|without|skipped|unread|unreviewed|u
 UNREACHED = re.compile(r"(?i)(?<!\S)(\S+) (?:was|were|is|are|remained|stayed) (?:\w+ )?"
                        r"(?:inaccessible|unreadable|unavailable|denied|blocked|refused|not (?:readable|accessible|available))\b")
 CORE = re.compile(r"(?i)diffs?|patch(?:es)?|sources?|code|checkout|clone|repo(?:sitory)?")
-REPLACED = re.compile(r"(?i)\b(?:used?|using|reconstructed|instead|from|replaced)\b")
+REPLACED = re.compile(r"(?i)\b(?:used?|using|reconstructed|instead|from|via)\b[^.;|]*"
+                      r"\b(?:diff|git|checkout|clone|commits?|parent|sources?|code)\b")
 EARLIER = re.compile(r"(?i)\b(?:earlier|previous|prior|older)\b[^,;]*$")
-# Tooling by its path: the Docker socket and a package store outside the repository.
-TOOL_PATH = re.compile(r"(?<![\w./-])(?!\S*/checkout/)(?:unix://)?[~/][\w./~-]*?(?:docker[\w-]*\.sock(?!\.?\w)|/\.?pnpm(?:-store|/store)[\w./-]*)")
+# Tooling by its path: the Docker socket where Docker puts it, and a package store in the home folder.
+HOME_PATH = r"(?:~|/(?:Users|home)/[\w.-]+)/"
+TOOL_PATH = re.compile(r"(?<![\w./-])(?:unix://)?(?:(?:/private)?(?:/var)?/run/docker\.sock|" + HOME_PATH
+                       + r"(?:\.[\w./-]*/docker[\w-]*\.sock|[\w./-]*/\.?pnpm(?:-store|/store)[\w./-]*|\.pnpm-store[\w./-]*))"
+                       r"(?![\w-]|\.\w)")
 
 
 def errors(value, schema, path="$"):
@@ -380,7 +384,7 @@ def core_unreached(text):
         start, end = bounds(text, hit)
         following = (text.find(". ", end + 2) + 1 or len(text) + 1) - 1     # "… was unavailable. I used …"
         if (CORE.fullmatch(hit.group(1)) and not EARLIER.search(text[start:hit.start(1)])
-                and not REPLACED.search(text[start:following])):
+                and not REPLACED.search(text[start:hit.start()] + "|" + text[hit.end():following])):
             return hit
     return None
 

@@ -9,13 +9,13 @@ Why things changed, not just what. Rules in the skills stay free of history; it 
 **Now**
 - **A finished Codex review counts.** About 12 of 42 failed Codex runs were complete reviews, rejected only because the answer mentioned that the sandbox refused a skill file, the package store or Docker. `codex-result.py` now keeps such a result and passes the remark on as `Sandbox note: …`; a review that could not read the diff or the code stays a failure.
 - **A Codex that answers but does not exit** no longer loses the answer: `codex-review.sh` takes it from Codex's own session log and stops the process (`DEV_CODEX_END_SEC`, 10 s). That was 6 of the 14 timeouts; most of the others were stalls of the Codex service. Size of the diff, effort and tests were not the cause, so the 900 s limit stays and nothing is split. A timeout now says how long Codex had been silent.
-- **Long test and build runs go to a Shell runner.** `lead-edit-check.py` denies the main session a foreground run that took a minute or more the last time it ran on its own, or a Playwright run with a timeout of ten minutes or more. Never: background runs, `/dev`'s own helpers, subagents, sessions without an active phase. The same command repeated unchanged passes. No new registration: the hook is already there.
+- **Long test and build runs go to a Shell runner.** `lead-edit-check.py` denies the main session a foreground run that took a minute or more the last time it ran on its own, or a Playwright run with a timeout of ten minutes or more. Never: background runs, `/dev`'s own helpers, subagents, sessions without an active phase. The same command repeated unchanged passes, and a command the hook cannot read for certain is never denied. No new registration: the hook is already there.
 - **Fix rounds check only what changed.** A rerun reads the diff since the state that analysis last reviewed, not since the first wave, and every open finding goes to one of them to confirm as closed; the Spec checker judges only their criteria and those the diff touches. The first review stays complete, the model stays the same.
 - **No gap between two reruns:** an analysis whose area the fix touches reruns too, also after a clean first review, and its diff starts where it last looked. Before, a fix that rewrote a permission check went past the security review.
 
 Word budget: unchanged (hot path 7300, total 40700).
 
-**Tests** — script, hook and document tests, each red first. 783 stored Codex answers replayed: the 13 with a sandbox remark now count, nothing else changed. The hook replayed on 138 phase sessions: 592 test and build runs, 19 denied, 15 of them ran half a minute or more. Same tasks with the old and the new skill, 3 runs each (opus):
+**Tests** — script, hook and document tests, each red first. 785 stored Codex answers replayed: the 13 with a sandbox remark now count, nothing else changed. The hook replayed on 138 phase sessions: 539 test and build runs it can read for certain, 14 denied, 13 of them ran half a minute or more and none under ten seconds. Same tasks with the old and the new skill, 3 runs each (opus):
 
 | Task | v4.79.0 | v4.81.0 |
 |---|---|---|

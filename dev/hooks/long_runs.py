@@ -8,8 +8,11 @@ median 4 s), so neither the kind of run nor a missing file argument tells a long
   time a foreground call in this session's transcript ran it and nothing else that takes time (a run named by a
   shell variable is another one each time);
 - `playwright test` in the foreground with the Bash limit the caller itself set to ten minutes or more.
-Never: background calls, what `&` puts in the background, and commands with a /dev helper (they bring their own
-rules). A command that only names a run (a commit message, a comment, a grep, an echo, a heredoc) is none.
+Never: background calls and commands with a /dev helper (they bring their own rules). A command that only names a
+run (a commit message, a comment, a grep, an echo, a heredoc) is none.
+This is a nudge, not a barrier, and no shell parser: a command it cannot read for certain (`&`, escapes, a
+command substitution in quotes, `unset`, `eval`, …) is neither denied nor evidence. When one more case turns up,
+extend UNSURE, not the parsing.
 """
 import json
 import os
@@ -20,27 +23,29 @@ LONG = 60
 TEN_MINUTES = 600000
 HELPER = re.compile(r"\b(?:machine|base-run|merge-when-green|gate-check|build-chain|floor-guard|check-evidence|load-ok|"
                     r"codex-[\w-]+|opencode-[\w-]+)\.(?:py|sh)\b")
-# Quoted text and comments in one pass: an apostrophe in a comment opens no string.
-QUOTED = re.compile(r"\"(?:\\.|[^\"\\])*\"|'[^']*'|(?<![^\s;&|()])#[^\n]*", re.S)
-SEPARATOR = re.compile(r"&&|\|\|?|\n|;|&|[(){}]|\b(?:do|then|else|done|fi)\b")
-OPEN, CLOSE = {"(", "{", "do", "then"}, {")", "}", "done", "fi"}
+# Quoted text, comments and continued lines in one pass; a backslash, quote or backtick left over is UNSURE.
+QUOTED = re.compile(r"\"(?:\\.|[^\"\\])*\"|\$?'[^']*'|(?<![^\s;&|()])#[^\n]*|\\\n|[\\\"'`]", re.S)
+MAX_COMMAND = 20000
+# Commands that may change the variables unseen.
+UNSURE = {"unset", "eval", "source", ".", "declare", "typeset", "readonly", "local"}
+KEYWORDS = re.compile(r"^\s*(?:(?:do|then|else|elif|if|!)(?:\s+|$))*")
+SEPARATOR = re.compile(r"&&|\|\|?|[\n;(){}]")
 REDIRECT = re.compile(r"(?:\d?|&)>>?\s*(?:&\d|[^\s;&|()]+)|<\s*[^\s;&|()]+")
 WORD = re.compile(r"(?:\"(?:\\.|[^\"\\])*\"|'[^']*'|[^\s\"'])+", re.S)
 ASSIGN = re.compile(r"\w+=")
 SAME_RUN = re.compile(r"(?:CI|FORCE_COLOR|NO_COLOR|TERM|PATH|(?:\w+_)?PORT)=")
-# What takes no time next to a run (also a heredoc's end mark); with anything else, a script or a command
-# substitution in quotes too, the call's duration says nothing about the run.
-QUICK = re.compile(r"\s*(?:cd|echo|printf|set|export|unset|true|false|:|exit|date|pwd|ls|cat|head|tail|grep|egrep|rg"
-                   r"|sed|awk|cut|tr|sort|uniq|wc|tee|mkdir|rm|cp|mv|touch|test|\[+|esac|ps|lsof|kill|stat|uptime|basename"
-                   r"|[A-Z]+$|git (?:add|status|log|diff|rev-parse|branch|show))(?:\s|$)")
-SUBSTITUTION = re.compile(r"\$_|`")
+# What takes no time next to a run (also a heredoc's end mark); with anything else the call's duration says
+# nothing about the run.
+QUICK = re.compile(r"\s*(?:cd|echo|printf|set|export|true|false|:|exit|date|pwd|ls|cat|head|tail|grep|egrep|rg"
+                   r"|sed|awk|cut|tr|sort|uniq|wc|tee|mkdir|rm|cp|mv|touch|test|\[+|esac|done|fi|ps|lsof|kill"
+                   r"|stat|uptime|basename|[A-Z]+$|git (?:add|status|log|diff|rev-parse|branch|show))(?:\s|$)")
 PACKAGE = {"pnpm", "npm", "yarn", "bun"}
 SCRIPT = re.compile(r"(?:^|[:-])(?:test|tests|e2e|build|typecheck|type-check|lint|check|ci)(?:$|[:-])")
 TOOLS = {"vitest", "jest", "pytest", "tsc", "svelte-check", "eslint", "phpunit", "xcodebuild", "unittest", "gradlew"}
 SUBCOMMANDS = {"playwright": {"test"}, "next": {"build"}, "vite": {"build"}, "go": {"test", "build", "vet"},
                "cargo": {"test", "nextest", "clippy", "build", "check", "doc"}, "swift": {"test", "build"},
                "flutter": {"test", "build", "analyze"}, "turbo": None, "biome": {"check", "ci", "lint"}}
-NO_RUN = {"--list", "--help", "--version", "-h"}
+NO_RUN = {"--list", "--dry-run", "--help", "--version", "-h"}
 OUTPUT_FLAG = re.compile(r"--?(?:reporter|silent|quiet|color|no-color|pretty|verbose|q)(?:=.*)?$|--$")
 
 
@@ -70,97 +75,94 @@ def _command(words):
 
 
 def _script(args):
-    """The package script or tool a package manager call names (`pnpm --filter web run test` → test)."""
+    """The package script or tool a package manager call names, with its arguments
+    (`pnpm --filter web run test x` → [test, x])."""
     i = 0
     while i < len(args):
-        if args[i] in ("--filter", "-F", "-C", "--dir", "--prefix", "--cwd"):
+        if args[i] in ("--filter", "-F", "-C", "--dir", "--prefix", "--cwd", "--workspace"):
             i += 2
         elif args[i].startswith("-") or args[i] in ("run", "exec"):
             i += 1
         else:
-            return args[i]
-    return ""
+            return args[i:]
+    return []
 
 
-def _run(segment, exported):
+def _run(words, exported):
     """The words of a test or build run in one simple command, with its variables, without output flags; else None."""
-    env, w = _command(WORD.findall(segment))
+    env, w = _command(words)
     if not w or NO_RUN.intersection(w):
         return None
     name, args = os.path.basename(w[0]), w[1:]
+    tool, rest = name, args
     if name in PACKAGE:
-        script = _script(args)
-        ok = SCRIPT.search(script) or script in TOOLS or script in SUBCOMMANDS
-    elif name in SUBCOMMANDS:
-        ok = SUBCOMMANDS[name] is None or any(a in SUBCOMMANDS[name] for a in args[:3])
+        tool, *rest = _script(args) or [""]
+    if tool in SUBCOMMANDS:
+        ok = SUBCOMMANDS[tool] is None or any(a in SUBCOMMANDS[tool] for a in rest[:3])
     else:
-        ok = name in TOOLS
+        ok = tool in TOOLS or name in PACKAGE and SCRIPT.search(tool)
     env = sorted({e for e in exported + env if not SAME_RUN.match(e)})
     return env + [name] + [a for a in args if not OUTPUT_FLAG.match(a)] if ok else None
 
 
+class Unsure(Exception):
+    """The command is not plain enough to say what it runs."""
+
+
 def _quote(match):
-    if match.group(0)[0] == "#":
-        return ""
-    return re.sub(r"[\n;&|(){}<>]|\b(?:do|then|else|done|fi)\b", "_", match.group(0))
+    text = match.group(0)
+    if text[0] == "#" or text == "\\\n":
+        return " "
+    if len(text) == 1 or text[0] == "$" or text[0] == '"' and ("$(" in text or "`" in text):
+        raise Unsure
+    return re.sub(r"[\n;&|(){}<>]", "_", text)
 
 
-def _foreground(cmd):
-    """The simple commands of `cmd` that run in the foreground: `&` puts the whole list or group before it in the
-    background (`a && b | c &`, `(a; b) &`, `for …; do a; done &`)."""
-    cmd = re.sub(r"\\\n", " ", cmd)
-    cmd = re.sub(r"\$\{[^{}()]*\}", "$V", cmd)     # first: in quotes its brace would look like `$(`
+def _commands(cmd):
+    """The simple commands of `cmd`, without redirections; raises Unsure."""
+    if len(cmd) > MAX_COMMAND:
+        raise Unsure
+    cmd = re.sub(r"\$\{[^{}()\"'`\\]*\}", "$V", cmd)
     cmd = REDIRECT.sub(" ", QUOTED.sub(_quote, cmd))
-    levels, at, last = [([], [])], 0, ";"      # per open group: its finished commands, its current list
-    for sep in SEPARATOR.finditer(cmd):
-        word, segment = sep.group(0), cmd[at:sep.start()]
-        blank = not segment.strip()
-        if word.isalpha() and not blank or word == "\n" and blank and last in ("&&", "||", "|"):
-            continue                            # `echo done`; a list that goes on in the next line
-        at, last = sep.end(), word
-        finished, current = levels[-1]
-        if not blank:
-            current.append(segment)
-        if word in OPEN:
-            levels.append(([], []))
-        elif word in CLOSE:
-            if len(levels) > 1:
-                levels.pop()
-                levels[-1][1].extend(finished + current)
-        elif word not in ("&&", "||", "|"):
-            if word != "&":
-                finished.extend(current)
-            current.clear()
-    levels[-1][1].append(cmd[at:])
-    return [s for finished, current in levels for s in finished + current if s.strip()]
+    if "&" in cmd.replace("&&", ""):
+        raise Unsure
+    for segment in SEPARATOR.split(cmd):
+        segment = KEYWORDS.sub("", segment)
+        if segment.strip():
+            yield segment
 
 
 def runs(cmd, cwd, resolve):
     """[(directory, run)] for each test or build run in `cmd` (heredoc bodies already blanked), and
-    (directory, None) for each other command that may take time."""
+    (directory, None) for each other command that may take time; only the latter if `cmd` is unsure."""
     out, base, exported = [], cwd, []
-    for segment in _foreground(cmd):
-        words = segment.split(None, 1)
-        if words[0] == "cd":
-            base = resolve(words[1].strip(), base) or base if len(words) > 1 else base
-            continue
-        if words[0] == "export":
-            exported += [w for w in WORD.findall(segment)[1:] if ASSIGN.match(w)]
-        if words[0] == "unset":
-            exported = [e for e in exported if e.split("=")[0] not in segment.split()]
-        run = _run(segment, exported)
-        if run:
-            out.append((base, " ".join(run)))
-        elif SUBSTITUTION.search(segment) or not (
-                QUICK.match(segment) or all(ASSIGN.match(w) for w in WORD.findall(segment))):
-            out.append((base, None))
+    try:
+        for segment in _commands(cmd):
+            words = WORD.findall(segment)
+            if words[0] in UNSURE or words[0] == "set" and re.search(r"\s-\w*a", segment):
+                raise Unsure
+            if words[0] == "cd":
+                target = segment.split(None, 1)[1:]
+                base = target and resolve(target[0].strip(), base) or base
+                continue
+            if words[0] == "export":
+                if not all(ASSIGN.match(w) for w in words[1:]):
+                    raise Unsure
+                exported += words[1:]
+            run = _run(words, exported)
+            if run:
+                out.append((base, " ".join(run)))
+            elif not (QUICK.match(segment) or all(ASSIGN.match(w) for w in words)):
+                out.append((base, None))
+    except Unsure:
+        return [(cwd, None)]
     return out
 
 
 def _playwright(run):
     words = [w for w in WORD.findall(run) if not ASSIGN.match(w)]
-    tool = _script(words[1:]) if words[0] in PACKAGE else words[0]
-    return tool == "playwright" and "test" in words
+    words = _script(words[1:]) if words[0] in PACKAGE else words
+    return words[:2] == ["playwright", "test"]
 
 
 def _seconds(stamp):

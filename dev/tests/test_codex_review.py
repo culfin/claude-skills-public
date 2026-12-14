@@ -499,6 +499,10 @@ class CodexReviewTests(unittest.TestCase):
                      "The phase diff was inaccessible and the sandbox denied access to the dev skill",
                      "The sandbox denied access to the Docker daemon. The phase diff was inaccessible",
                      "The sandbox denied access to /review/checkout/fixtures/docker.sock",
+                     "The sandbox denied access to /review/project/fixtures/docker.sock",
+                     "The sandbox denied access to /review/input-1-docker.sock",
+                     "The sandbox denied access to the Docker daemon. The phase diff was inaccessible. I used the brief",
+                     "I used the brief because the phase diff was unavailable",
                      "calc.py was unreadable and the sandbox denied access to the dev skill",
                      "The sandbox denied access to src/docker.sock.ts"):
             with self.subTest(note):
