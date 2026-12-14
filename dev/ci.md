@@ -50,6 +50,17 @@ If `.github/workflows/` exists, CI checks the gate commit while `/dev` goes on. 
      Not a halt and never green: add a line `- CI: none` to `docs/gates/phase-<N>.md`.
    - `pending` → go on between phases; at Milestone End, wait for it.
 
+## Live deploy
+
+After the lead's merge the phase's task deploys live as the project's AGENTS.md says, unasked (CI and gate
+green); a live-database migration or data change in it: `QUESTION` first (beyond dev: the lead's card).
+A merge that deploys live: both before the PR's `DONE`.
+
+1. **Rollback** first, in your answer: trigger, steps to today's live version, time to restore.
+2. **Deploy** the merge commit the lead names (tag included), unless the merge deploys.
+3. **Check** live: core functions clicked through, tracking arrives, no new log errors.
+4. Red → roll back, recheck, `DONE from phase-<N>: live rolled back: <why>`; else `DONE from phase-<N>: live <sha> checked`.
+
 ## Repairing a red CI SHA
 
 **Repairing a red CI SHA of a phase, closed or not.** A deleted phase file comes back first,

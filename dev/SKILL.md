@@ -59,7 +59,7 @@ none) → insert `, N skill updates waiting — /dev updates` before the final p
 3. **Detect tech stack** once per session: `python3 "$DEV_DIR/scripts/detect-stack.py"` (project root)
    → `$TECH_STACKS` and the groups **web**/**Apple** (`design/INDEX.md` platform rows). No `python3` or
    exit ≠ 0 → say `detect-stack failed: <error>`, match the root against `stack/INDEX.md` section 1 yourself.
-4. **Parse YAML frontmatter.** Malformed: show the error, ask for a fix, stop.
+4. **Parse YAML frontmatter.** Malformed: show the error, stop.
 5. **Parse phases:** milestones (`##`), goals (`Goal:`, `Done when:`), phases (checkbox items), annotations (`@type:`, `@spec:`, `@plan:`, `@gate:`, `@claim:<branch>@<YYYY-MM-DD>`).
    - States: `[ ]` not started, `[~]` in progress, `[!]` gate pending, `[x]` done, `[—]` skipped
    - `@gate:` values other than `full` are ignored with a warning.
@@ -85,21 +85,22 @@ none) → insert `, N skill updates waiting — /dev updates` before the final p
 
 ## Halt on Irreversible Actions
 
-**For anything beyond dev that `git revert` cannot undo, stop and ask** — even mid-run, even if
-the plan includes it. Dev deploys and dev-database migrations (shared or destructive too) are the
+**For anything beyond dev that `git revert` cannot undo, stop and ask**, even mid-run. Dev deploys and dev-database migrations (shared or destructive too) are the
 session's own call; announce shared ones to the other sessions first.
 
 Beyond dev, the user decides:
 
-- Migrations and data changes on staging or production databases
-- Production deploys, releases, tags, force-pushes, deleting branches (except the run's own task and agent branches)
+- Migrations and data changes on staging or production databases, also inside a deploy
+- App-store releases, force-pushes, deleting branches (except the run's own task and agent branches)
 - outgoing messages to real recipients (mail, push, webhooks) and payment transactions
 - writing to external storage or registries
-- anything that touches secrets, keys or credentials
+- creating or changing secrets, keys or credentials
 
-Procedure: stop, say in one sentence what would happen and what cannot be undone, propose, get approval (OpenBot: the card in `openbot-lead.md`). A plan describing the step is not approval. An approval must
-name the action: "looks fine" to another question is none. A production deploy or release approval
-comes with a rollback plan (trigger, steps, time to restore), stated before asking.
+Other production deploys, releases and tags, with their usual build, registry push and CI credentials: no halt (`ci.md`, "Live deploy").
+
+Procedure: stop, say in one sentence what cannot be undone, propose with a rollback plan (trigger,
+steps, time to restore), get approval (OpenBot: the card in `openbot-lead.md`). An approval must name the action: "looks
+fine" to another question is none; it covers that work's later commits and fix rounds unless the step changes. Decided is never asked again.
 
 Only the chat the user reads asks the user; child tasks ask their starter (`runtime.md`, "Asking for the user").
 
@@ -135,7 +136,7 @@ between 4c tasks, never from the end of 4c to the gate commit: "Context is large
 
 ### 1. Milestone Start Check
 
-First phase of a new milestone → `defaults.skills.milestone-start` as parallel Agent subagents (missing → warn, skip).
+First phase of a new milestone → `defaults.skills.milestone-start` as parallel Agent subagents.
 **P1 first:** `state-check.py check` reports `quality:` (open P1 entries no phase plans) or `cause:` → that
 phase runs before any feature phase, before `/dev next <N>`'s N too (`next.md`, "State findings"); no such
 finding → N runs.
@@ -199,7 +200,7 @@ A check already on the Gate Checklist is not rerun, even if a post-skill lists i
 
 ### 7. Phase Completion (`[!]` → `[x]`)
 
-1. **Verify Gate Checklist:** `python3 "$DEV_DIR/scripts/check-evidence.py" check` must exit 0. Any unchecked → STOP, return to it in step 5.
+1. **Verify Gate Checklist:** `python3 "$DEV_DIR/scripts/check-evidence.py" check` must exit 0, else back to step 5.
 2. Mark `[x]` in ROADMAP.md (replacing `[!]`, dropping `@claim:`); `@spec:` and `@plan:` present (small phases have neither)
 3. **Gate record:** append the phase file's `## CI` and `## Traps` to `docs/gates/phase-<N>.md`. Register entries `planned: phase <N>` → `set` each `fixed: <sha>` (`commands.md`, "Closing").
 4. Delete `.dev/phase-<N>.md` and the SDD workspace (`execution.md`) after the last fix round and its reviews, Codex's too (`ci.md`).

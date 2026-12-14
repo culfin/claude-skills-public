@@ -25,7 +25,7 @@ next?", "what is open?"), in a `Quality:` phase's 4a, at Milestone End. OpenBot 
    questions about one view share a page.
 5. **Ask** with AskUserQuestion, P1 first, at most 4 per card, the next card after the answers: place and background,
    the question, each option with its effect, the recommended one first with its reason; `ui`: the page's link. No
-   question as chat text or table. Those ready now go first, the others follow. "Later" leaves it open.
+   question as chat text or table. "Later" leaves it open.
 6. **Record** each answer, verbatim with date, on the `Decisions:` line of the phase it changes (none: offer `/dev add`);
    `set <id> --status "answered: <phase N or owner YYYY-MM-DD>: <answer>"`; commit `roadmap: owner answers`.
 
@@ -45,7 +45,7 @@ All phases `[x]` or `[—]` (`SKILL.md`, step 7). Several `Milestone End pending
    - **Performance review** (full mode) — the milestone's changes.
    - **Security review** (full mode) — the whole milestone scope (cross-cutting risks).
    - Critical findings: fix before proceeding. Non-critical: `gate.md` Step B triage, `--by "milestone <name>"`.
-3. **Mandatory: Dead-code scan** (`analyzers/dead-code.md`, quick mode), regardless of configuration.
+3. **Mandatory: Dead-code scan** (`analyzers/dead-code.md`, quick mode).
    Show the findings; fix the safe ones, ask before larger removals.
 4. Re-run typecheck + lint (`gate.md`, "Project Commands per Stack") after any fixes from steps 2–3.
    **Register:** `quality-register.py verify --apply` (entries whose files are gone → `dropped: code removed`);
@@ -58,7 +58,7 @@ All phases `[x]` or `[—]` (`SKILL.md`, step 7). Several `Milestone End pending
    `defaults.archive` applies, `roadmap-creation.md` Align step 2); run the
    `guards:` it names, green → commit `roadmap: archive <milestone>`.
    `check` still reports `size:` → offer to move the STATE.md sections it names there too.
-6. **Show summary** — in the chat: milestone name + goal at the top, completed phases with highlights of their `docs/gates/` summaries (critical findings/fixes), then the **retrospective**: goal reached? — each `Done when:` item (else the `Goal:`) met or not, with evidence, open questions (`list --questions`) included; finding patterns — the largest keys of `list --group key` and what this milestone added; next goal — one sentence for the next milestone. UI changed → also **Show screen** with real screenshots of the changed views (building block "Real screen" or "Before/After"). Then the line of `deps-status.py`. Before proposing a deploy, add its rollback plan.
+6. **Show summary** — in the chat: milestone name + goal at the top, completed phases with highlights of their `docs/gates/` summaries (critical findings/fixes), then the **retrospective**: goal reached? — each `Done when:` item (else the `Goal:`) met or not, with evidence, open questions (`list --questions`) included; finding patterns — the largest keys of `list --group key` and what this milestone added; next goal — one sentence for the next milestone. UI changed → also **Show screen** with real screenshots of the changed views. Then the line of `deps-status.py`.
 7. Remove this milestone's `Milestone End pending:` line from STATE.md, then "Open questions" (above), then AskUserQuestion: Next milestone (Recommended), Pre-release review (if configured), Pause.
 
 ## Pause Session (`/dev pause`)
@@ -108,8 +108,7 @@ A phase that would fix register entries follows "Quality and cause phases" (belo
 
 With `defaults.flow: lean`: before the edit, apply `lean.md` "Cut" and "Acceptance criteria".
 
-After the commit: show the roadmap in the chat, the new entry marked "new".
-
+Then show the roadmap, the new entry marked "new".
 Warn if adding to a completed milestone.
 
 ## Quality and cause phases
@@ -146,11 +145,11 @@ After the commit: show the roadmap in the chat, the moved phase marked "moved".
 3. **Design polish**, by platform (`$TECH_STACKS`):
    - **Web:** run `vibepolish` in launch-audit mode (findings only, no fixes) over the whole app (motion and fonts on marketing pages: `tech-stack-triggers.md`, "Motion — which source wins", and `analyzers/design-detector.md` step 3); then the design pass (`design/INDEX.md`) over the whole app — uncertain findings (triage: `design/INDEX.md`) only after the user approves them.
    - **Native (Apple/Android):** review the app against the `## Checklist` of `design/platform-apple.md` or `design/platform-android.md`.
-   - Missing source (vibepolish not installed, a design source missing under `$DEV_DESIGN_DIR`) → report `skipped: <reason>`, never a silent pass.
-4. **Read Gate summaries** from `docs/gates/` and `docs/roadmap-archive/` (old projects: also STATE.md) and show findings and fixes across all phases, recurring patterns. None → note "No gate history available — this is the first release".
+   - A missing source → `skipped: <reason>` (`sources.md` I8).
+4. **Read Gate summaries** from `docs/gates/` and `docs/roadmap-archive/` (old projects: also STATE.md) and show findings and fixes across all phases, recurring patterns. None → "first release".
 5. Read `defaults.skills.pre-release`. Run each configured skill **sequentially** (each may change code):
    - Dispatch Agent subagent → wait → show summary → AskUserQuestion: Continue (Recommended) or Pause
-6. Final summary after all skills, with the rollback plan for the proposed deploy.
+6. Final summary after all skills; deploy and rollback then follow `ci.md`, "Live deploy".
 
 ## Standalone Quality Gate (`/dev check`)
 

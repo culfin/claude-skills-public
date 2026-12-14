@@ -7,12 +7,10 @@ the user decides with `/dev updates`. **Not covered:** `vibepolish`
 
 ## Sources
 
-`reads` are paths relative to the source root. `design/INDEX.md`, `stack/INDEX.md` and
-`scripts/check-superpowers.py` there are references the checker resolves to their rows or required paths;
-they belong to `/dev`, not to a candidate. `builds` names what `/dev` builds from a source (`—`: nothing
-declared, every file counts as used); hook and install findings outside the read and build paths and
-the files they name do not hold the update while the built Rust code is unchanged. A new use
-of a source adds its paths here in the same commit.
+`reads`: paths in the source; `design/INDEX.md`, `stack/INDEX.md` and
+`scripts/check-superpowers.py` belong to `/dev` and resolve to their rows or required paths. `builds`: what `/dev` builds from it
+(`—`: every file counts as used); hook and install findings outside these paths do not hold the update while
+the built Rust code is unchanged. A new use adds its paths here, same commit.
 
 | id | kind | location | reads | overrides | builds |
 |---|---|---|---|---|---|

@@ -8,7 +8,7 @@
 - **No hypothesis without a red command.** Before suspecting a cause, one already-executed command (test, curl, script) shows exactly the user's symptom red. Invocation and output go into the report.
 - **Saturation looks like a test failure.** Several unrelated tests timing out on a busy machine: before suspecting code, re-run the same commit once load has dropped and check that it really ran under low load. Never raise a timeout or add a retry to make such a run green; condition-based waiting only replaces a fixed sleep in a test, never a load problem.
 - **Questions** go through `AskUserQuestion`, recommendation first (O2); anything irreversible halts for one.
-- **Evidence** follows `/dev`'s gate; `verification-before-completion` is not loaded (`test-driven-development` may be, for the regression test).
+- **Evidence:** `/dev`'s gate (`sources.md` O17).
 - **Report** in four parts: proven, suspected, proposals, order. A bug that recurs on a schedule or trigger is not "fixed" before its next real trigger passes — say "fix applied, confirmation on <trigger>".
 
 ## Steps

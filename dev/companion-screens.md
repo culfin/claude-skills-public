@@ -31,10 +31,9 @@ colors, independent of the page theme.
 
 ### Building block: Before/After
 
-After a visual fix or UI change: the same view before and after, side by side — two mockups or two
-real screenshots, never two box diagrams.
+Before and after side by side: two mockups or two real screenshots, never box diagrams.
 
 ### Building block: Real screen
 
-Review or acceptance with real data: a screenshot of the running app with numbered markers on what is wrong or worth
-checking and a one-line caption per marker. No prose below the image.
+Review or acceptance with real data: a running-app screenshot, numbered markers on what is wrong or worth
+checking, a one-line caption each. No prose below the image.

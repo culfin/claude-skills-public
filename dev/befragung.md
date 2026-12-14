@@ -91,6 +91,5 @@ small wording. Take the option you would recommend, record `own call: <what> —
   of a genuine trade-off. "Do not suggest again" decisions explicitly count.
 - **When:** as soon as a decision from the interview meets the criterion, offer it via `AskUserQuestion`
   ("Record as ADR?").
-- **Format:** `docs/adr/NNNN-title.md`, numbered (highest existing + 1);
-  create the directory only with the first ADR. Content: heading and one to three sentences; "Rejected alternatives" only if not obvious.
+- **Format:** `docs/adr/NNNN-title.md` (highest existing + 1). Content: heading and one to three sentences; "Rejected alternatives" only if not obvious.
 - The spec references the ADRs from its interview.

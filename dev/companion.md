@@ -9,14 +9,14 @@ triage, before a draft, prototype or built view reaches the user.
 
 ### Ground Rule: Screens Show the User Interface — Nothing Else
 
-Text only as captions and labels (one or two sentences per block).
+Text only as short captions and labels.
 
 **Never on a screen or prototype — always in the chat:** roadmaps, milestone overviews, plans, specs,
 strategy, trade-offs, architecture diagrams, findings, decision lists, legal reasoning.
 
 | Content | Medium |
 |--------|--------|
-| Wireframes, mockups of views, forms, cards, dialogs; states of a view (empty, loading, error, filled), desktop/mobile, light/dark; real screenshots for review or acceptance, before/after | **Screen** |
+| Mockups of views and their states (empty, loading, error, filled; mobile, dark); real screenshots, before/after | **Screen** |
 | A large draft (below) | **Prototype** |
 | A look or behaviour choice | **Visual Companion** (`runtime.md`) |
 
@@ -25,10 +25,10 @@ strategy, trade-offs, architecture diagrams, findings, decision lists, legal rea
 | Step | What is shown | Format |
 |---------|-----------------|--------|
 | **Interview / brainstorming — question with a UI/UX side** (any phase size) | The options in the Visual Companion (`runtime.md`). Large draft: also the prototype (below) | Building block "UI decision" |
-| **Review or acceptance of views with real data** | Screenshots of the running app, annotated with markers where something is wrong | Building block "Real screen" |
+| **Review or acceptance of views with real data** | Running-app screenshots, what is wrong marked | Building block "Real screen" |
 | **Visual fix or UI change done** | The view before and after, side by side | Building block "Before/After" |
 
-**When a question has a UI/UX side:** the answer becomes visible: layout, navigation, flow, forms, feedback, sizes and themes. Not: data model, library choice, naming — chat only.
+**A UI/UX side:** layout, navigation, flow, forms, feedback, sizes, themes; data model, library choice, naming: chat only.
 
 ### Show screen — the Procedure
 

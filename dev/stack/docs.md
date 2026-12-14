@@ -45,5 +45,4 @@ say so (`skipped: <reason>` on a gate item); never answer from memory as if it w
 | WordPress | — | — | https://wordpress.org/llms.txt, https://developer.wordpress.org/ | by name |
 | pnpm | `pnpm help <command>` | — | — | `/pnpm/pnpm.io` |
 
-Official access is for reading docs only: nothing is installed for it, and a hosted product a doc page
-recommends is not a `/dev` recommendation.
+Official access: reading docs only; nothing installed, no hosted product passed on.

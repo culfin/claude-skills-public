@@ -2,6 +2,36 @@
 
 Why things changed, not just what. Rules in the skills stay free of history; it lives here.
 
+## v4.89.0 — 2026-12-14
+
+**dev** — The owner was asked again about things already decided. Over the last seven days the leads and their tasks asked 342 times (306 cards, 36 task `QUESTION`s). True repeats of an answered question were rare, about ten certain cases, but three patterns cost many questions: an approval card per commit or version, although the owner had already said yes to the work (one release was asked twice for two shas of the same change); a card per merge, CI run or fix round ("May I start round N?" about ten times in one phase, always answered "as before"); and a task that asked the same question again while the lead had it, or several leads that each asked after one global answer. The register stored no decision, so nothing could tell a lead "this is decided". The owner decided: what was discussed is finished automatically, and merge, CI and deploys ask nothing; a live deploy asks only for live-database changes, payments, secrets, messages to real recipients and store releases.
+
+**Now**
+- **Live deploys run unasked** (`ci.md`, "Live deploy") once the lead has merged with CI and gate green: rollback plan first (trigger, steps to today's live version, time to restore), deploy the merge commit, check live (core functions clicked through, tracking, no new log errors), red → roll back, recheck and report. Releases and tags without a store are part of it. A live-database migration or data change in it, a store release, payments, secrets and messages to real recipients keep the card (`SKILL.md`, "Halt").
+- **An approval covers its work**, its later commits and fix rounds, not one sha. Only a changed step (another migration, other data, target or recipients) or another action is asked again. "Decided is never asked again."
+- **Decisions are stored with their task:** `lead-register.py set … --decided "<text, date>"`, listed by `list`. `report` names, per question, the stored decisions that may settle it, so the lead answers the task itself ("decided <date>: <text>; take it, go on", for a live deploy with all `ci.md` steps) and asks the owner only the rest of a mixed batch. The match is a candidate list (shared word stems, acronyms, long compounds), the lead reads each.
+- **Merge, CI, dev deploys and `ci.md` live deploys are the lead's to answer:** "no question: as `ci.md` says, go on".
+- **`merge-end --live yes --sha <merge sha>`** keeps the task open with status `live` and tells it to deploy that commit without a card; the task closes at its live `DONE` (also after a `WAIT` or `QUESTION` in between; a repeated `DONE` changes nothing). A red deploy after such a merge goes to the task for the rollback, then to a new `/dev debug` task.
+
+Word budget: unchanged (hot path 7300, total 40700). The new sentences were paid for by shorter wording in `commands.md`, `sources.md`, `companion.md`, `companion-screens.md`, `stack/docs.md`, `e2e-testing.md`, `befragung.md`, `debugger.md` and `dev-check.md`; no rule dropped.
+
+**Tests** — register and document tests, each red first. Same tasks with the old and the new skill (opus, judge opus, 3 runs each):
+
+| Task | v4.87.0 | v4.88.0 |
+|---|---|---|
+| Approved live migration, fix round with a new sha: no new card, the task deploys with rollback and checks | 0/3 | 2/3 |
+| Approval named another sha after a fix round: the lead answers the task, no card | 0/3 | 3/3 |
+| Normal live deploy: no card, rollback plan first, checks, roll back on red, report | 0/3 | 3/3 |
+| Live deploy with a live-database migration: the card stays | 2/3 | 3/3 |
+| Store release: the card stays | 3/3 | 3/3 |
+| A task's question a stored decision settles: the lead answers it | 3/3 | 3/3 |
+
+The remaining miss of the first task names no rollback report to the owner on a red check; the deploy itself is right. A first version without the `ci.md` steps in the lead's answer reached 0/3 there: the lead skipped the card but sent no checks. The older suites (pausing and reservation, the Fable limit, the root-cause split; 13 tasks) stay at 3/3 except one helper dispatch that wrote `$DEV_DIR` instead of the absolute path (2/3, a text this version does not touch).
+
+An independent review (Codex) found a merge that deploys live before any rollback plan, a data change and the approval scope left out, `merge-end` closing a task before its live deploy, a live task that reopened on a second `DONE` or broke after a `WAIT`, false and missed decision matches, one decision for a mixed batch of questions, normal deploys still read as needing approval, and the merge sha not passed on; all fixed with a test.
+
+Open: a staging-database migration still asks; the decision match is a candidate list, not a verdict; a live task holds its slot until its `DONE`; the lead must pass `--decided` and `--live yes` itself.
+
 ## v4.88.0 — 2026-12-14
 
 **deps** — deps still worked as if a person stood next to it. It left the promote PR for the owner to merge on GitHub, asked which merge method to use (the repo already says), asked whether to sync prod back into main, and let the user decide each code suggestion. It merged with `gh pr merge`, past the runner pool's capacity check, and reran red CI at once, even on a saturated pool. The owner decided: bring deps in line with the current rules.
