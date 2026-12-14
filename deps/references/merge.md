@@ -30,7 +30,7 @@ python3 "$DEPS_DIR/scripts/ledger.py" start
 ```
 
 ### 3b. Merge method and the way for own commits
-Read `own-commits.md` and run its "Ask once per run": `METHOD` (squash, merge or rebase) and `LAND` (`direct` or
+Read `own-commits.md` and run its "Settle once per run" (from the repo, never a question): `METHOD` (squash, merge or rebase) and `LAND` (`direct` or
 `pr`). Below, **"land it"** means: push to `$DEV_BRANCH` with `direct`, branch and PR with `pr`.
 
 ### 4. Snapshot rollback point
@@ -121,8 +121,8 @@ After any pnpm command in such a root, `git status --porcelain` there too (patte
 
 **Pins outside package.json** (pattern 37): each hit is a version to compare with the latest release and with the `packageManager` pin it mirrors:
 ```bash
-git grep -n -E 'pnpm@[0-9]|corepack (prepare|use)|npm (i|install) -g [a-z]+@|^FROM node:|action-setup@|node-version:|^ *version: [0-9]' \
-  -- '*Dockerfile*' '.github/workflows/*' '.nvmrc' '.node-version' '.tool-versions' 2>&1
+git grep -n -E 'pnpm@[0-9]|corepack (prepare|use)|npm (i|install) -g [a-z]+@|^FROM node:|action-setup@|node-version:|^ *version: [0-9]|toolchain:|^channel *=' \
+  -- '*Dockerfile*' '.github/workflows/*' '.nvmrc' '.node-version' '.tool-versions' 'rust-toolchain*' 2>&1
 ```
 
 Build the work list as the **union** of both, per package:
@@ -219,7 +219,8 @@ After sorting, split the queue into two waves based on risk:
 **Wave 2: Runtime Dependencies (higher risk)** — packages in `dependencies`: frameworks, UI libraries, DB drivers, auth. These affect production behavior.
 - Merge ONE at a time
 - `$PM install` + validation (typecheck + lint + test) after EACH merge
-- If validation fails: revert immediately, STOP
+- If validation fails: revert immediately, STOP; the repair then goes like a Wave 3 migration (step 4: on the PR's
+  branch, build chain, your review), or into the report as skipped
 - Impact analysis is REQUIRED for each runtime dep (changelog, usage, breaking changes)
 
 **Wave 3: Major Updates** — ALL packages with a major version bump (X changed in X.Y.Z), regardless of dev or runtime. These get the deepest analysis and individual merge + validation.
@@ -242,16 +243,17 @@ For each major update:
    a) Read migration guide from changelog/docs
    b) gh pr checkout <N>   (or, if the PR cannot be updated: a branch from the dev branch with
       the version bump + migration, opened as its own PR; close the Dependabot PR as superseded)
-   c) Find affected files via grep, apply code changes (rename APIs, update imports, adjust config).
-      When the guide names every change and the dev skill's `scripts/codex-task.sh` is installed with
-      Codex: hand them to it in a worktree of that branch (brief = the guide's changes, `--allow` =
-      the affected files; never auth, secrets, migrations or data), then review its diff yourself
-      before d). Exit 3 → apply them yourself.
+   c) Find affected files via grep, then hand the code changes (rename APIs, update imports, adjust
+      config) to the dev skill's build chain in a clean worktree of that branch:
+      `python3 "$DEV_SCRIPTS/build-chain.py" run --brief <file> --head <sha> --out <file outside it>`
+      (brief = the guide's changes, the files, the failing type check / lint / test output). Codex
+      builds, else Kimi; exit 3 → apply them yourself. Review every diff it leaves yourself before d).
+      The same goes for a repair after any update whose type check, lint or tests fail. Never through
+      the chain: auth, secrets, payments, migrations or data; those you change yourself.
    d) Commit "refactor: migrate to {package} v{version}" on that branch, install, validate locally
       (typecheck + lint + test)
    e) Push the branch; wait for required CI on its new head SHA (not the PR's old run)
-   f) Merge only when both are green: gh pr merge <N> --$METHOD --match-head-commit <sha>,
-      then pull and record it as in step b) below
+   f) Merge only when both are green, as in step b) below (merge helper on <N>), then pull and record it
    g) If validation fails before the merge: nothing to revert — report it, leave the PR open.
       Dependabot will not rebase a PR with foreign commits; say so in the report.
    ```
@@ -275,7 +277,7 @@ For each PR (or grouped PRs) in the merge queue:
 
 ### a) Impact Analysis — MANDATORY, ALWAYS DISPLAYED TO USER
 
-**This is the core value of the /deps skill. NEVER skip it. The user MUST see the analysis before merging proceeds.**
+**This is the core value of the /deps skill. NEVER skip it. Show the analysis before each merge; it informs, it does not wait for an answer.**
 
 **Wave 1 (dev-deps):** Brief analysis — version bump + one-line summary of what changed.
 **Wave 2 (runtime deps):** Full analysis with changelog, usage, and code suggestions.
@@ -331,12 +333,16 @@ Code-Vorschlag: {what we could adopt, where, effort}
    `references/whats-new.md` and the jump crosses a minor or major version, follow that file once
    the wave's analyses are done — report only, `skipped: <reason>` when the notes are unreachable.
 
-### b) Merge via GitHub API
+### b) Merge with the merge helper
 
 ```bash
-gh pr merge $PR_NUMBER --$METHOD --delete-branch --match-head-commit $HEAD_SHA
+python3 "$DEV_SCRIPTS/merge-when-green.py" --repo . --pr $PR_NUMBER --method $METHOD --head $HEAD_SHA
 ```
-`HEAD_SHA` is the `headRefOid` whose checks and diff you read. Refused because the head moved → read both again.
+It merges only when every required check is green on that head and the runner pool has no waiting jobs (checked
+twice). `HEAD_SHA` is the `headRefOid` whose checks and diff you read; exit 1 with "--head" = the head moved (a
+Dependabot rebase): read both again, analyse, run it again. Exit 0 = merged; 4 = red; 3 = conflict; 1 with "not allowed" = method refused (STOP,
+show it). Dependabot deletes its own branch after the merge. Without the dev skill: the same checks by hand, then
+`gh pr merge $PR_NUMBER --match-head-commit $HEAD_SHA` with the method flag.
 
 Wait for merge to complete, then pull and record it (needed by the revert strategy):
 ```bash
@@ -462,7 +468,8 @@ stop, and report the evidence to the user.
 
 ### g) Branch cleanup
 
-Branch is automatically deleted by `--delete-branch` flag in step (b). No manual cleanup needed.
+Dependabot deletes its own branch once the PR is merged; the merge helper deletes nothing. A migration branch of
+your own (Wave 3, step 4b): `git push origin --delete <branch>` after the merge.
 
 ## After All Merges
 
@@ -584,7 +591,14 @@ Signatures that mean **infrastructure, not regression** — rerun, do NOT revert
 - Failure within seconds of job start, same step across many jobs, all in one time window
   (see pattern 23 in `patterns-ci.md`).
 
-Remedy: `gh run rerun <run_id> --failed`, then re-check. If the rerun is green, the code was
+Remedy: rerun the failed jobs, **only with free capacity and once per job**. Free = the runner pool's load is below
+half: the CI-pressure value the pool publishes (an organization variable, where one is kept) below 0.5, else busy
+pool runners fewer than half the pool (the dev skill's capacity config names the pool); read twice about 30 s
+apart; unreadable or older than 10 minutes = not free. Not free → wait, do not rerun yet. First rerun:
+`gh run rerun <run_id> --failed`; a job already rerun once is never rerun again (another job's first rerun:
+`gh run rerun --job <job_id>`). Several unrelated jobs timing out at once = a saturated pool, not a regression:
+wait for capacity, never revert for it. The same job red again after its rerun → stop rerunning and report it;
+revert only once a genuine test failure (below) is shown, never for a timeout alone. Then re-check. If the rerun is green, the code was
 never at fault — record it in the report as an infra flake, not as a skipped/reverted package.
 Genuine test failures look different: the test step runs, individual specs fail by name, and
 the same specs fail again on rerun.
@@ -693,18 +707,17 @@ This file is gitignored (added during /deps setup). It is read verbatim by `/dep
 
 Show the formatted report in the terminal. Use the template from the design spec.
 
-### Code Suggestions — Separate Interactive Phase
+### Code Suggestions — decide them yourself
 
-After displaying the report, if there are code suggestions:
+Per suggestion, without asking:
+- **Better code, small effort** (a deprecated API we call, a clear improvement) → implement it (build chain as in
+  Wave 3 step c), validate, land it (`own-commits.md`).
+- **Larger effort** → a follow-up: a GitHub issue (or, in a `/dev` project, a `/dev add` item for the lead) with
+  what, where, why and effort.
+- **A product decision** (behaviour users see changes, a feature to adopt or drop) → the only kind you ask the owner
+  about; the rest goes on meanwhile.
 
-"The following improvements are possible based on the updated dependencies. Which ones should I implement?"
-
-Per suggestion, user decides:
-- **"yes"** → implement, commit, land it (`own-commits.md`)
-- **"later"** → create a GitHub issue or TODO
-- **"no"** → skip
-
-After all code suggestion decisions are made, proceed automatically to promote.
+Name each with its outcome in the report, then proceed to promote.
 
 ## Auto-Promote
 
@@ -730,6 +743,6 @@ else
 fi
 ```
 
-Show the user the text of `promote.md`, step 4 (it first asks which merge method `$PROD_BRANCH` allows).
-
-**The only manual step is merging the PR on GitHub.** Everything else is automated.
+Code suggestions landed meanwhile give `$DEV_BRANCH` a new head: run `promote.md`'s pre-flight on that head first
+(candidate CI). Then follow `promote.md` step 4: merge it yourself, check live, sync back — unless it ships
+something only the owner decides, or the repo's limits hold it.

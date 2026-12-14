@@ -1,6 +1,8 @@
 # /deps promote — Detailed Instructions
 
-Creates a PR to promote dependency updates from main to prod, and syncs branches after merge.
+Creates a PR to promote dependency updates from main to prod, merges it itself once green, checks live, and
+syncs branches after the merge. Only a change to the live database or another owner matter (`SKILL.md`, "Who
+decides") stops at an approval card.
 
 ## Pre-flight
 
@@ -13,7 +15,7 @@ Creates a PR to promote dependency updates from main to prod, and syncs branches
    [ -n "$PROD_BRANCH" ] || { echo "prodBranch is null: single-trunk repo, nothing to promote"; exit 0; }
    ```
 2. **Pull latest dev branch:** `git checkout $DEV_BRANCH && git pull origin $DEV_BRANCH`
-3. **Does prod hold content main lacks?** (content, not commit topology — see Safety Rule 12)
+3. **Does prod hold content main lacks?** (content, not commit topology — see Safety Rule 14)
    ```bash
    git fetch origin $PROD_BRANCH
    # Does prod hold content that main lacks? Merge prod into main *in memory* (nothing is written
@@ -109,30 +111,74 @@ If the promote PR shows conflicts (e.g., `changelog.json`, `pnpm-lock.yaml`):
 
 This ensures all conflict resolution happens on main, and prod only ever receives clean merges via PR.
 
-### 4. Inform user
+### 4. Merge it yourself, unless the owner must decide
 
-First ask what prod allows: `python3 "$DEPS_DIR/scripts/repo_rules.py" method --repo "$OWNER_REPO" --base "$PROD_BRANCH" --prefer merge`.
-Exit 1 → show that conflict instead of the merge-commit advice below; changing the setting is the user's decision.
-It names a merge queue → tell the user to add the PR to the queue; there is no merge button to choose from.
+**a) What prod allows:** `METHOD=$(python3 "$DEPS_DIR/scripts/repo_rules.py" method --repo "$OWNER_REPO" --base "$PROD_BRANCH" --prefer merge)`.
+The promote needs a merge commit (a rebase gives prod new SHAs, the branches diverge). Exit 1, or a method other
+than `merge` → no merge; report the conflict, changing the setting is the owner's call. A merge queue, or a
+`reviewDecision` of `REVIEW_REQUIRED` or `CHANGES_REQUESTED` (`gh pr view <N> --json reviewDecision`) → that is the
+repo's limit: report the PR as waiting for it, never work around it (also not with rights that could bypass it).
+Note the PR's head: `HEAD_SHA=$(gh pr view <N> --json headRefOid -q .headRefOid)`; steps b to d hold for that head
+only.
 
-"PR created: {url}
+**b) Owner decision?** Read what the promote ships: `git diff --stat origin/$PROD_BRANCH...origin/$DEV_BRANCH` and
+the diff of anything that looks like one of these:
 
-Review and merge on GitHub — **be sure to use 'Create a merge commit', NOT 'Rebase and merge'!**
-Rebase creates new commit SHAs on prod, which makes the branches diverge."
+| Ships … | Signs in the diff |
+|---|---|
+| a live-database change | `migrations/`, `migrate/`, `*.sql`, `schema.prisma`, drizzle / alembic / Flyway / Liquibase files, seed or backfill scripts that run on deploy |
+| secrets | `.env*`, keys, a changed secret name in a deploy workflow |
+| payments | payment provider code or config, prices |
+| messages to real people | mail / SMS / push senders, newsletter jobs that a deploy starts |
+| a store release | app store / Play upload steps, version bumps of a mobile app |
 
-**Do NOT merge the PR automatically.** The user must approve and merge on GitHub.
+One hit → **do not merge**. Ask with an approval card (`openbot.ask_ui` confirm; from a `/dev` task: `QUESTION`)
+carrying scope (PR, what it ships, the hit), risk (what cannot be taken back, e.g. a migration that drops data)
+and rollback (step c). Merge only after the owner approved exactly this PR at this head; a new head is a new card.
+A dependency update counts as a hit only when its release notes say the new version changes the database itself
+on deploy (its own schema migrations, data rewrites at start-up). No hit → go on, unasked.
+
+**c) Rollback first.** Write into your answer, before merging: the live version now (`git rev-parse
+origin/$PROD_BRANCH`), the way back (a PR to `$PROD_BRANCH` reverting the promote merge commit,
+`git revert -m 1 <merge sha>`, merged the same way, or the project's own rollback if its AGENTS.md names one) and
+how long it takes.
+
+**d) Merge** with the dev skill's merge helper: it waits for green CI and a free runner pool, merges with exactly
+this method and only at the checked head, and with `--follow-deploy` waits for the deploy run that the merge starts:
+
+```bash
+python3 "$DEV_SCRIPTS/merge-when-green.py" --repo . --pr <N> --method merge --head "$HEAD_SHA" --follow-deploy
+```
+
+| Exit | Means | Next |
+|---|---|---|
+| 0 | merged, deploy green or none | step e |
+| 8 | merged, deploy red | step c's rollback, then step e |
+| 9 | merged, deploy still running at the limit | wait for that run, then step e |
+| 1 with "--head" | the PR has a new head (main moved) | back to pre-flight step 4 on the new head; with a card: a new card |
+| other | no merge | report it with the helper's last line |
+
+Without the dev skill: the same checks by hand (pre-flight step 4 on `HEAD_SHA`, a pool with free runners), then
+`gh pr merge <N> --match-head-commit "$HEAD_SHA"` with the merge-commit flag, and watch the deploy run it starts.
+
+**e) Check live** as the project's AGENTS.md says; without such a rule: the live version is the merge commit (the
+deploy run's commit, or the version the site reports), the live URL answers, the core functions
+work (clicked through, not just a 200), tracking arrives, and the error tracker and logs show no new errors since
+the merge (`/sentry check` where the project has it). Red → roll back at once by step c, check again, and report
+"promote rolled back: <why>". Green → report "promote <sha> live, checked", then step 5.
+
+If the project's written rules keep production merges manual, stop after step a and report the PR instead.
 
 ### 5. Sync-back after merge (tidiness, not correctness)
 
-**After the user has merged the promote PR on GitHub**, prod has a merge commit that main doesn't know about. Syncing it back keeps `origin/main..origin/prod` at zero, so any later count there means real drift at a glance. Skipping it is harmless: a promote merge node is merge-only divergence, which Safety Rule 12 explicitly does not treat as drift.
+**Right after the promote merge (step 4)**, without asking, prod has a merge commit that main doesn't know about. Syncing it back keeps `origin/main..origin/prod` at zero, so any later count there means real drift at a glance. Skipping it is harmless: a promote merge node is merge-only divergence, which Safety Rule 14 explicitly does not treat as drift.
 
-> **Scope:** this runs only when `/deps promote` itself created and merged the PR — here the sync-back deliberately pulls back `/deps`'s *own* fresh promote merge commit (so it uses the raw `PROD_AHEAD`, unlike the Step 3 pre-flight, which compares content). If this repo promotes via a different workflow that intentionally skips sync-back (e.g. a project's own prod-release command, leaving prod ahead by merge nodes by design), `/deps promote` is not the promote path and this step does not run — do not retrofit a sync-back onto that workflow.
+> **Scope:** this runs only when `/deps promote` itself created the PR and it was merged — here the sync-back deliberately pulls back `/deps`'s *own* fresh promote merge commit (so it uses the raw `PROD_AHEAD`, unlike the Step 3 pre-flight, which compares content). If this repo promotes via a different workflow that intentionally skips sync-back (e.g. a project's own prod-release command, leaving prod ahead by merge nodes by design), `/deps promote` is not the promote path and this step does not run — do not retrofit a sync-back onto that workflow.
 
 **`LAND=pr` (`own-commits.md`) → skip this step**: the dev branch takes PRs only, and a PR for a merge node alone is not worth it.
 
-**Option A: Automatic (if still in the same session)**
+**Option A: Automatic (same run, the normal case)**
 
-After user confirms the PR was merged:
 ```bash
 git fetch origin $PROD_BRANCH $DEV_BRANCH
 LAND=$(python3 "$DEPS_DIR/scripts/repo_rules.py" push --repo "$OWNER_REPO" --base "$DEV_BRANCH")
@@ -151,9 +197,9 @@ else
 fi
 ```
 
-**Option B: Not in this session**
+**Option B: The merge was not this run's (a repo limit, an owner card)**
 
-Nothing picks it up later — and nothing needs to. `/deps` status and the Step 3 pre-flight compare content, and a promote merge node adds none (Safety Rule 12). prod simply stays ahead by merge-only commits; the next promote PR works the same either way.
+Nothing picks it up later — and nothing needs to. `/deps` status and the Step 3 pre-flight compare content, and a promote merge node adds none (Safety Rule 14). prod simply stays ahead by merge-only commits; the next promote PR works the same either way.
 
-**Inform user:**
-"After merging the PR on GitHub, confirm here and I will sync prod back into main. If you skip it, nothing breaks — prod is then ahead only by the merge commit, which is not drift."
+A later `/deps promote` or status run that finds prod ahead only by merge nodes needs no sync: nothing breaks,
+it is not drift.

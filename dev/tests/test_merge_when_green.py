@@ -92,6 +92,7 @@ def run(tmp_path, *extra, variable="16", busy=(0,), other="free", checks=("SUCCE
     repo = make_repo(tmp_path, pr_phase, local_phase, pull_ref, pr_files, base_files, pr_changes, push_base,
                      main_advance, merge_main)
     sha = pr_sha(tmp_path)
+    extra = tuple(sha if e == "{sha}" else e for e in extra)  # "{sha}": the PR head this run creates
     state = tmp_path / "state.json"
     extra_state = {"workflows": {"ci.yml": "on:\n  push:\n    branches: [main]\n"}, **(extra_state or {})}
     state.write_text(json.dumps({"variable": variable, "busy_seq": list(busy) if busy is not None else [None],
@@ -587,6 +588,34 @@ def test_merge_method_follows_the_repository_settings(tmp_path):
     r, log, sha = run(tmp_path / "rebase", extra_state={"repo": {"allow_squash_merge": False,
                                                                  "allow_merge_commit": False, "allow_rebase_merge": True}})
     assert r.returncode == 0 and f"MERGED {sha}" in log and "merge_method=rebase" in log
+
+
+def test_method_option_uses_only_that_method(tmp_path):
+    # /deps merges a promote PR with a merge commit although squash is allowed, and a project rule may name the method.
+    r, log, sha = run(tmp_path, "--method", "merge")
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert f"MERGED {sha}" in log and "merge_method=squash" not in log and f"merge_method=merge -f sha={sha}" in log
+
+
+def test_method_option_refused_is_no_fallback(tmp_path):
+    # The named method is not allowed: no other method is tried, nothing merges, exit 1.
+    r, log, sha = run(tmp_path, "--method", "rebase", extra_state={"repo": {"allow_squash_merge": True,
+                                                                          "allow_merge_commit": True,
+                                                                          "allow_rebase_merge": False},
+                                                                 "repo_hidden": True})
+    assert r.returncode == 1, r.stdout + r.stderr
+    assert not merged(log) and "merge_method=squash" not in log and "merge_method=merge " not in log
+    assert "--method rebase" in r.stdout
+
+
+def test_head_option_merges_only_that_head(tmp_path):
+    # /deps checked (and the owner may have approved) one promote head: a PR now at another head does not merge.
+    r, log, sha = run(tmp_path, "--head", "f" * 40)
+    assert r.returncode == 1, r.stdout + r.stderr
+    assert not merged(log) and "--head" in r.stdout
+    r, log, sha = run(tmp_path / "b", "--head", "{sha}")
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert f"MERGED {sha}" in log
 
 
 def test_unreadable_settings_fall_back_through_the_methods(tmp_path):

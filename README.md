@@ -23,7 +23,7 @@ language you write in, and each can be installed on its own.
 | [**deps**](deps/SKILL.md) | `/deps` · `/deps check` | Status; impact analysis of all update PRs and security alerts | nothing |
 | | `/deps merge` | Merges eligible Dependabot PRs, updates they missed and understood major migrations, runs the tests, writes a report — and opens a promote PR | dev branch (merges, lockfile, migrations; by PR where the repo asks for one, with the merge method it allows), `.deps/last-report.md`, a PR to production |
 | | `/deps audit` | Closes vulnerabilities via compatible updates or overrides | manifests, lockfile, commits on the dev branch (by PR where the repo asks for one) |
-| | `/deps promote` · `/deps close` · `/deps setup` | Promote PR; close superseded PRs; one-time setup | a PR (the production merge stays manual); PR states; workflow and config files |
+| | `/deps promote` · `/deps close` · `/deps setup` | Promote PR; close superseded PRs; one-time setup | a PR, merged once green and checked live (a live-database change waits for the owner); PR states; workflow and config files |
 | [**sentry**](sentry/SKILL.md) | `/sentry` | Status: unresolved issues per environment | nothing |
 | | `/sentry check` | Triage: top issues, cause, fix proposal | only a local report in `.sentry/reports/` (git-ignored) |
 | | `/sentry fix <ID>` | Fixes one selected issue with a regression test | code, tests, one local commit — no push, no deploy, no issue state change |
