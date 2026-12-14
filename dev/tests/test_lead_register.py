@@ -44,16 +44,31 @@ def test_unknown_status_or_kind_is_a_usage_error(tmp_path):
     assert not (tmp_path / "shop.json").exists()
 
 
-def test_slots_count_only_working_phase_tasks(tmp_path):
+def test_slots_count_the_tasks_that_work(tmp_path):
     for n, st in (("1", "running"), ("2", "question"), ("3", "done"), ("4", "merging")):
         reg(tmp_path, "set", "shop", n, "--status", st)
     reg(tmp_path, "set", "shop", "milestone-2", "--kind", "milestone-end", "--status", "running")
     r = reg(tmp_path, "slots", "shop")
-    assert r.returncode == 0 and "2 of 3" in r.stdout
+    assert r.returncode == 0 and "1 of 3" in r.stdout
     reg(tmp_path, "set", "shop", "5", "--status", "wait")
+    reg(tmp_path, "set", "shop", "6", "--status", "repair")
     r = reg(tmp_path, "slots", "shop")
     assert r.returncode == 5 and "3 of 3" in r.stdout
     assert reg(tmp_path, "slots", "other").returncode == 0  # no file yet: all free
+
+
+def test_debug_and_ui_tasks_take_a_slot_like_a_phase(tmp_path):
+    # Owner 2026-12-14: 11 tasks ran at once on 2026-12-11 because debug and UI work was not counted.
+    reg(tmp_path, "set", "a", "1", "--status", "running")
+    reg(tmp_path, "set", "a", "debug-login", "--kind", "debug", "--status", "running")
+    r = reg(tmp_path, "set", "a", "ui-nav", "--kind", "ui", "--status", "running")
+    assert r.returncode == 0, r.stderr
+    r = reg(tmp_path, "slots", "a")
+    assert r.returncode == 5 and "3 of 3" in r.stdout
+    r = reg(tmp_path, "slots", "b")
+    assert r.returncode == 0 and "3 of 6" in r.stdout
+    reg(tmp_path, "set", "a", "ui-nav", "--status", "question")
+    assert reg(tmp_path, "slots", "a").returncode == 0
 
 
 def running(tmp_path, repo, n, status="running"):
@@ -209,19 +224,21 @@ def test_an_expired_task_still_counts_for_its_own_project_cap(tmp_path):
     assert reg(tmp_path, "slots", "b").returncode == 0
 
 
-def test_a_question_wait_frees_the_machine_slot_not_the_project_slot(tmp_path):
+def test_a_question_wait_frees_the_machine_slot_and_the_project_slot(tmp_path):
     running(tmp_path, "a", 3, status="question")
     running(tmp_path, "b", 2)
     running(tmp_path, "c", 2)
     r = reg(tmp_path, "slots", "d")
     assert r.returncode == 0 and "4 of 6" in r.stdout  # 3 waiting on the owner do not count
-    assert reg(tmp_path, "slots", "a").returncode == 5  # but they keep the project's slots
+    r = reg(tmp_path, "slots", "a")
+    assert r.returncode == 0 and "0 of 3" in r.stdout  # nor in their own project
 
 
 def test_finished_other_kinds_and_unreadable_files_are_not_counted(tmp_path):
     running(tmp_path, "a", 2, status="merging")
     running(tmp_path, "a2", 2, status="queued")
-    reg(tmp_path, "set", "b", "x", "--kind", "debug", "--status", "running")
+    for kind in ("roadmap", "milestone-end", "check", "other"):
+        reg(tmp_path, "set", "b", kind, "--kind", kind, "--status", "running")
     (tmp_path / "broken.json").write_text("{nope")
     (tmp_path / "list.json").write_text("[]")
     r = reg(tmp_path, "slots", "c")

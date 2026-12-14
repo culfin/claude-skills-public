@@ -27,15 +27,15 @@ told to take its recommended option itself and to name it as its own call. A sec
 The owner's answer clears it: `set … --status running --no-question`. `ownCalls` collects [{"at", "text"}] for the
 morning report.
 
-kind: phase | roadmap (add, skip, reorder, init, archive) | milestone-end | debug | check | other.
+kind: phase | roadmap (add, skip, reorder, init, archive) | milestone-end | debug | ui | check | other.
 status: queued | running | question | wait | done (DONE, merge pending) | merging | repair | merged |
-deploy-red | closed | dropped. `slots` counts phase tasks in running, question, wait or repair; exit 5 when
+deploy-red | closed | dropped. `slots` counts phase, debug and ui tasks in running, wait or repair; exit 5 when
 --max (default 3) of them work at once in <repo>, or when phase_max (machine.py: $DEV_PHASE_MAX, else
 $DEV_MACHINE_HOME/config.json, default 6) of them work at once in all registers together, or when that count has reached phase_max minus the slots still
-unused of other repos' `phase_reserve` (machine.py: that repo keeps them free; its own lead may use them). The machine count skips
-`question` (the session waits for the owner and costs no CPU or tokens) and a task untouched for 12 h or without a
-valid `updated` (it died without a report: the lead updates the register at every report, so a live one is younger);
-both still count for the project cap. An unreadable register of another project is skipped. `worktrees` prints per
+unused of other repos' `phase_reserve` (machine.py: that repo keeps them free; its own lead may use them). Neither count
+holds a `question` (the session waits for the owner and costs no CPU or tokens). The machine count also skips a task
+untouched for 12 h or without a valid `updated` (it died without a report: the lead updates the register at every
+report, so a live one is younger); that one still counts for the project cap. An unreadable register of another project is skipped. `worktrees` prints per
 worktree beside the main checkout
 `candidate: <branch> <path>` (PR merged, nothing uncommitted, commits pushed, no open task in it) or
 `not removable: <branch> (task running|uncommitted|unpushed|PR not merged)`; it removes nothing. Exit codes: 0 ok, 2 usage, 5 no free slot, 6 register or machine config.json unreadable.
@@ -54,10 +54,11 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import machine  # noqa: E402  (phase_max and its config.json, shared with the heavy limits)
 
-KINDS = ("phase", "roadmap", "milestone-end", "debug", "check", "other")
+KINDS = ("phase", "roadmap", "milestone-end", "debug", "ui", "check", "other")
 STATUSES = ("queued", "running", "question", "wait", "done", "merging", "repair", "merged", "deploy-red",
             "closed", "dropped")
-WORKING = ("running", "question", "wait", "repair")
+WORKING = ("running", "wait", "repair")
+SLOT_KINDS = ("phase", "debug", "ui")
 FINISHED = ("merged", "closed", "dropped")
 PHASE_TTL = 12 * 3600
 FIELDS = (("title", "title"), ("task", "taskId"), ("branch", "branch"), ("worktree", "worktree"), ("pr", "pr"),
@@ -94,15 +95,18 @@ def save(path, d):
     os.replace(tmp, path)
 
 
+def working(t):
+    """The task holds a slot: it builds, repairs or waits for its own background job, not for the owner."""
+    return t.get("kind") in SLOT_KINDS and t.get("status") in WORKING
+
+
 def machine_working(own_path, own_tasks):
-    """(all, {repo name in lower case: its own}) phase tasks that run now in every register: working, not waiting for
-    the owner, touched within PHASE_TTL (a task without a time-zone-aware `updated` is not counted)."""
+    """(all, {repo name in lower case: its own}) tasks that run now in every register: working,
+    touched within PHASE_TTL (a task without a time-zone-aware `updated` is not counted)."""
     cutoff = datetime.datetime.now(datetime.timezone.utc) - datetime.timedelta(seconds=PHASE_TTL)
 
     def live(t):
-        if not isinstance(t, dict):
-            return False
-        if t.get("kind") != "phase" or t.get("status") not in WORKING or t.get("status") == "question":
+        if not isinstance(t, dict) or not working(t):
             return False
         try:
             at = datetime.datetime.fromisoformat(str(t.get("updated")).replace("Z", "+00:00"))
@@ -259,7 +263,7 @@ def merge_end(t, code, on_main, main):
         t["status"] = "closed"
         return [f"openbot.close_task {task}",
                 f"its link's server, if any: machine.py port free <port> --holder {t.get('branch')} --stop",
-                "clean-up: `lead-register.py worktrees`, then start a queued phase (`list --open`, `slots`)",
+                "clean-up: `lead-register.py worktrees`, then start a queued task (`list --open`, `slots`)",
                 f"every phase of the milestone [x] or [—] on origin/{main}: a `milestone-end` task, \"append `Milestone End "
                 "pending: <milestone>` to STATE.md, then `/dev`\""]
     if code == 3:
@@ -369,12 +373,12 @@ def main():
                 print("\n".join(worktree_lines(tasks, a.path, a.main)))
                 return 0
             if a.cmd == "slots":
-                n = sum(1 for t in tasks if t.get("kind") == "phase" and t.get("status") in WORKING)
+                n = sum(1 for t in tasks if working(t))
                 (total, per), cap = machine_working(path, tasks), machine.phase_max()
                 # Unused slots reserved for other repos: this repo may not take them (its own reserve is free to it).
                 held = {r: k - per.get(r, 0) for r, k in machine.phase_reserve().items() if r != a.repo.casefold() and k > per.get(r, 0)}
                 kept = f", {sum(held.values())} kept free for {', '.join(sorted(held))}" if held else ""
-                print(f"phase tasks working: {n} of {a.max} in {a.repo}, {total} of {cap} on the machine{kept}")
+                print(f"tasks working: {n} of {a.max} in {a.repo}, {total} of {cap} on the machine{kept}")
                 if n >= a.max or total >= cap - sum(held.values()):
                     print("no free slot: " + ("project" if n >= a.max else "machine") + " cap reached")
                     return 5

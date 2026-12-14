@@ -2,6 +2,17 @@
 
 Why things changed, not just what. Rules in the skills stay free of history; it lives here.
 
+## v4.82.0 — 2026-12-14
+
+**dev** — Eleven tasks worked at once on a machine meant for six: the limit counted phases only, so debug and UI work came on top, while a phase that only waited for an answer kept a place it did not use. Owner decision 2026-12-14: count what works.
+
+**Now**
+- **`lead-register.py slots` counts phase, `debug` and `ui` tasks** in `running`, `wait` or `repair`, per project (3) and per machine (6). Both numbers stay. New kind `ui`; such tasks used to be registered as `other`, which is never counted.
+- **A task waiting for the owner holds no slot**, in its project either (so far only on the machine). Its answer resumes it, even above the limit.
+- **A production outage never waits** for a slot.
+
+Word budget: unchanged (hot path 7300, total 40700).
+
 ## v4.81.0 — 2026-12-14
 
 **dev** — Five days of real runs, measured. Three leaks, each with its own cause: finished Codex reviews thrown away, long test runs watched by the expensive main session, and fix rounds that sent the security review and the Spec checker over everything again. Owner decision 2026-12-14.

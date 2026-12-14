@@ -718,7 +718,7 @@ class DevDocsTests(unittest.TestCase):
         # `gh pr merge`), closed tasks after DONE and wrote ROADMAP.md itself; approvals need an exact card.
         lead = " ".join(text("openbot-lead.md").split())
         for needle in ("**never writes to the repo**", "**Whatever writes ROADMAP.md or STATE.md**",
-                       "At most **3 phase tasks** per project and the machine's `phase_max` (default 6, less other repos' unused `phase_reserve`; `<reg> slots <repo>` checks both; exit 5 → `--status queued`, no message to the owner)",
+                       "At most **3 working tasks** (phase, `debug`, `ui`) per project and the machine's `phase_max` (default 6, less other repos' unused `phase_reserve`; `<reg> slots <repo>` checks both; exit 5 → `--status queued`, no message to the owner)",
                        "--repo <main checkout path>", "default limits, `run_in_background`, `timeout` 7200000",
                        "Never `gh pr merge`, not after an abort either: start the helper again",
                        "`<reg> merge-end <repo> <N> --exit <code> --on-main <yes|no>`",
@@ -731,8 +731,9 @@ class DevDocsTests(unittest.TestCase):
             self.assertIn(needle, lead)
         self.assertNotIn("--max-min", lead)
         # v4.56.0: a machine-wide cap; a queued phase is retried because another project's DONE is not reported here.
-        for needle in ("A `question` phase holds a project slot, not a machine slot; its answer resumes it even above the cap",
-                       "Another project's `DONE` frees a slot unseen, so retry queued phases (`<reg> list <repo> --open`, "
+        for needle in ("A `question` holds no slot; its answer resumes it even above the cap",
+                       "A production outage never waits",
+                       "Another project's `DONE` frees a slot unseen, so retry queued tasks (`<reg> list <repo> --open`, "
                        "`slots`, oldest first, one per exit 0) at every task report, `/dev` and routine run"):
             self.assertIn(needle, lead)
         self.assertIn("OpenBot lead (the agent's own chat): `openbot-lead.md`", text("SKILL.md"))  # in the router
