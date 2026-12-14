@@ -116,7 +116,7 @@ The rollback check and smoke test also apply whenever `gate-tier.py` names `DB c
 ## Step A — Review wave
 
 Dispatch every Step A item **in one message** as parallel foreground Agent subagents ("Analyzer
-dispatch"); Diff review: Codex first (`runtime.md`). Record the wave's `@state` — Step B diffs against it. Rows tagged `5c` (`--triggers --step gate`)
+dispatch"); Diff review: Codex first (`runtime.md`). Record the wave's `@state` for Step B. Rows tagged `5c` (`--triggers --step gate`)
 belong to this wave, `5g` to E2E.
 
 | Item | Analyzer / source | When |
@@ -195,13 +195,15 @@ substitute counts (same analyzer in another subagent, or an equivalent tool), ne
   <c> --key <area-mechanism> --at <file:line>… --by "phase <N>" --source <analyzer> --text "<finding>"`
   (S: `--guard <check>` if one could enforce it); it counts repeats; `cause rule:` → the cause phase
   (`commands.md`, "Quality and cause phases"). Hand-overs → `## Traps`.
-- **Critical findings, all of them, go to one foreground fix dispatch** (model per `models.md`; attempts 1 and 2 not
+- **All critical findings go to one foreground fix dispatch** (model per `models.md`; attempts 1 and 2 not
   sensitive: `build-chain.py --attempt <1/2>` first) with the Spec checker's test patches; it follows `receiving-code-review`.
   Never the main session's own edits, not even one line (`hooks/lead-edit-check.py` denies them).
   Lowering the floor (skipping a test, loosening a check) is not a fix. If a finding's or red run's cause is unclear, the fix agent follows `superpowers:systematic-debugging`.
-- **Fix review** — then rerun only the analyses that had a critical finding, with the
-  requirement (a weakened criterion is critical), only on the fix diff against the wave's `@state`, untracked files included:
-  `git diff <@state of the wave> $(python3 "$DEV_DIR/scripts/check-evidence.py" id)`. Add `- [ ] Fix review` (and
+- **Fix review** — then rerun only the analyses that had a critical finding or whose area the fix touches, with the
+  requirement (a weakened criterion is critical), each only on the diff since the `@state` it last reviewed (unclear: the wave's),
+  untracked files included: `git diff <that @state> $(python3 "$DEV_DIR/scripts/check-evidence.py" id)`.
+  Each open finding goes into one prompt to confirm closed; the Spec checker judges only their criteria and those the diff
+  touches; its other verdicts stand. Add `- [ ] Fix review` (and
   `- [ ] Similar-bugs scan` if a defect was fixed) now; tick Fix review with the merged result.
 - A Fix review with a new critical finding (by its triage too) starts the next round k (fix dispatches run + 1). In a
   fixed finding's area it is that finding's next attempt (`models.md` tier). A red run always blocks.
@@ -237,8 +239,7 @@ input. Codex first: `runtime.md`. A confirmed twin goes back through Step B; com
 2. **E2E Tests** — the changed flows' specs (a build they need: in `heavy run`), the full suite per "Local or CI"; small tier only if UI files or a user flow changed, large tier
    wherever the phase touches flows (`e2e-testing.md`).
 3. **A code change forced by a red test, build or E2E run is a fix round** and goes through Step B:
-   add or refresh `Fix review` (Diff review on the fix diff, plus any analysis whose area the fix
-   touches) and `Similar-bugs scan`, then rerun Step D. It counts as an attempt on the finding it fixes.
+   add or refresh `Fix review` (plus the Diff review) and `Similar-bugs scan`, then rerun Step D. It counts as an attempt on the finding it fixes.
 
 ## Gate summary
 

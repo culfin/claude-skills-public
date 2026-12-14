@@ -2,6 +2,27 @@
 
 Why things changed, not just what. Rules in the skills stay free of history; it lives here.
 
+## v4.81.0 — 2026-12-14
+
+**dev** — Five days of real runs, measured. Three leaks, each with its own cause: finished Codex reviews thrown away, long test runs watched by the expensive main session, and fix rounds that sent the security review and the Spec checker over everything again. Owner decision 2026-12-14.
+
+**Now**
+- **A finished Codex review counts.** About 12 of 42 failed Codex runs were complete reviews, rejected only because the answer mentioned that the sandbox refused a skill file, the package store or Docker. `codex-result.py` now keeps such a result and passes the remark on as `Sandbox note: …`; a review that could not read the diff or the code stays a failure. The check knows the harmless things by name; any other word in such a remark makes it a failure.
+- **A Codex that answers but does not exit** no longer loses the answer: `codex-review.sh` takes it from Codex's own session log and stops the process (`DEV_CODEX_END_SEC`, 10 s). That was 6 of the 14 timeouts; most of the others were stalls of the Codex service. Size of the diff, effort and tests were not the cause, so the 900 s limit stays and nothing is split. A timeout now says how long Codex had been silent.
+- **Long test and build runs go to a Shell runner.** `lead-edit-check.py` denies the main session a foreground run that took a minute or more the last time it ran on its own, or a Playwright run with a timeout of ten minutes or more. Never: background runs, `/dev`'s own helpers, subagents, sessions without an active phase. The same command repeated unchanged passes, and a command the hook cannot read for certain (also a `cd` in a subshell, a function, a `case`) is never denied. No new registration: the hook is already there.
+- **Fix rounds check only what changed.** A rerun reads the diff since the state that analysis last reviewed, not since the first wave, and every open finding goes to one of them to confirm as closed; the Spec checker judges only their criteria and those the diff touches. The first review stays complete, the model stays the same.
+- **No gap between two reruns:** an analysis whose area the fix touches reruns too, also after a clean first review, and its diff starts where it last looked. Before, a fix that rewrote a permission check went past the security review.
+
+Word budget: unchanged (hot path 7300, total 40700).
+
+**Tests** — script, hook and document tests, each red first. 796 stored Codex answers replayed: the 13 with a sandbox remark now count, nothing else changed. The hook replayed on 138 phase sessions: 488 test and build runs it can read for certain, 8 denied, all of them ran half a minute or more. Same tasks with the old and the new skill, 3 runs each (opus):
+
+| Task | v4.79.0 | v4.81.0 |
+|---|---|---|
+| Second fix round: only the diff and the criteria since the last review | 0/3 | 3/3 |
+| Fix in the security area after a clean security review: rerun, without a gap | 0/3 | 3/3 |
+| First review: whole phase, all criteria, same model | 3/3 | 3/3 |
+
 ## v4.80.0 — 2026-12-14
 
 **dev** — Of 188 builds in five days 152 were made by Codex, 1 by Kimi and 35 ended with `route: claude`. Read one by one, about 25 of the 35 were no failed builds at all: the chain had been called wrongly (worktree not clean, `--out` inside it), nothing had been tried, and the script still named Claude as the builder. Another 6 or so were finished Codex builds that a fault in our own cleanup threw away.

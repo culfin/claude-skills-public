@@ -120,6 +120,10 @@ and that ROADMAP.md has a `[~]` or `[!]` phase claimed by the checkout's current
   node code that opens a file for writing; a heredoc is data, e.g. a brief, unless python, node or a shell in its pipeline takes it). Shell is
   guessed, so the call is denied once; the identical command repeated in the same session passes. A file the
   same command puts back or removes by name (a red-proof mutation, a probe) passes.
+- **Long test and build runs** (`hooks/long_runs.py`, Bash, same phase and session): a run that took a minute or
+  more the last time this session ran it on its own, or a Playwright run with a Bash limit of ten minutes, is denied
+  once with the pointer to a Shell runner (`runner.md`). First and short runs, background calls, the `/dev`
+  helpers (`machine.py`, `base-run.py`, the merge helper, …) and subagents pass; so does the repeated command.
 - **Passes:** a merge, rebase, cherry-pick or revert in progress (conflicts), and a ledger line
   `built inline — <reason>` in the phase file or this phase's SDD ledger (`progress.md`): revert or no-agent (no
   subagent tool) for the phase, docs-only or generated for the files named on that line.
@@ -127,6 +131,8 @@ and that ROADMAP.md has a `[~]` or `[!]` phase claimed by the checkout's current
 Measured on 945 recent `/dev` transcripts: 2,818 main-session writes of product code inside an active phase
 (262 sessions), both incidents that led to the hook among them; of 100 checked by hand, 6 were legitimate
 (red-proof mutations, a probe file), 5 of which the put-back rule now passes; none was an Edit or Write.
+Long runs, replayed on 138 phase sessions: 488 readable runs, 8 denied in 5 sessions; all of them ran
+half a minute or more. A command it cannot read for certain (`&`, escapes, a `cd` in a subshell, …) passes.
 
 Register it like the other hooks, in each settings file (same backup; each account config directory too):
 
