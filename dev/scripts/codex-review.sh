@@ -247,9 +247,12 @@ run_codex() {
             next=$((SECONDS + 5)); answered "$log" && seen=$SECONDS
         fi
         if [[ -n "$seen" ]] && (( SECONDS >= seen + end_grace || SECONDS >= limit )); then
-            echo "codex had answered but did not end: stopped" >&2
-            stop_codex; stopped=1
-            break
+            if answered "$log"; then
+                echo "codex had answered but did not end: stopped" >&2
+                stop_codex; stopped=1
+                break
+            fi
+            seen=; rm -f "$watch"       # another turn began meanwhile: that answer is not the last one
         fi
         if (( SECONDS >= limit )); then
             timed_out=1

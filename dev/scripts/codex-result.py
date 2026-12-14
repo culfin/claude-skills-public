@@ -79,10 +79,16 @@ TOOLS = rf"{TOOL}(?:(?:, | and | or |, and |, or ){TOOL})*(?: (?:at|in|under) (?
 REFUSED = (r"(?:(?:could(?: not|n't)|unable to|not able to) (?:read|open|access)|sandbox (?:denied|blocked)"
            rf"(?: (?:read )?access to| reading| opening)?) {TOOLS}|sandbox cleanup failed")
 # What may follow from it: the analyzer files were used, or tests did not run.
-CHECKS = (r"(?:(?:the|optional|live|browser|container|docker|unit|integration|end-to-end|e2e|and) ){0,6}"
-          r"(?:tests?|checks?|rendering|verification|vitest|playwright|design detector)")
-UNRUN = (rf"{CHECKS}(?: and {CHECKS}){{0,3}} (?:(?:was|were) (?:not run|skipped|unavailable)|(?:could|did) not (?:be )?run)"
-         r"(?: in the checkout)?")
+CHECKS = (r"(?:(?:the|optional|live|browser|container|docker|postgresql|unit|integration|end-to-end|e2e|and) ){0,6}"
+          r"(?:tests?|checks?|rendering|verification|(?:bundle )?measurements|vitest|playwright|design detector)")
+# "The unit tests were unavailable" may mean the test files: only a tool or a live check can be, or tests
+# with a reason that is about running them.
+CHECK_TOOL = (r"(?:(?:the|an?|optional|live|browser|container|docker|and) ){0,5}(?:rendering|vitest|playwright|design detector"
+              r"|node(?: \d+)? runtime|(?:live|browser|docker)(?: end-to-end)? (?:verification|checks?))")
+NO_RUN = r"(?:in (?:this|the) read-only checkout|because node_modules (?:is|was) (?:absent|missing))"
+UNRUN = (rf"(?:{CHECKS}(?: and {CHECKS}){{0,3}} (?:(?:was|were) not run|(?:could|did) not (?:be )?run)"
+         rf"|{CHECKS}(?: and {CHECKS}){{0,3}} were unavailable {NO_RUN}"
+         rf"|{CHECK_TOOL}(?: and {CHECK_TOOL}){{0,3}} (?:was|were) (?:skipped|unavailable))(?: in the checkout| {NO_RUN})?")
 USED = r"(?:i|(?:the|this) review) (?:used|followed) the supplied analyzer (?:files?|instructions?|contracts?)"
 HARMLESS = re.compile(rf"(?i)({REFUSED})(?:,? (?:so|and|because) (?:(?:the )?{REFUSED}|{UNRUN}|{USED}))*[.;]?\s*")
 # The same before it; what is left there must not say that anything else was missing.
@@ -103,9 +109,16 @@ CODE_PARTS = re.compile(
 FILE_NAME = re.compile(r"(?<![\w./~-])(?!\.env\b)(?![~/]\S*/skills/)[\w.~/-]*(?:\w\.[A-Za-z]\w{0,5}\b|\w/\w)")
 NEGATED = re.compile(r"(?i)\b(?:not|no|none|never|neither|nor|without|unable|only|partly|skipped|missing|absent|fail(?:ed|s|ure)?|nothing"
                      r"|un(?:read|reviewed|checked|opened|seen)|inaccessible|unreadable|unavailable|denied|blocked|refused)\b|n't\b")
+LEFT_OUT = r"(?:skipped|omitted|left out|out|excluded|ignored|inaccessible|unavailable|missing|absent|denied|blocked|refused)\b"
 # Next to a rescued refusal, the rest of the summary must not say that something stayed unread.
 UNREAD = re.compile(r"(?i)(?:\b(?:not|never|without|nor)|n't)\b(?: \w+){0,2} (?:read|review|open|inspect|check|examin|see|access|look)"
-                    r"(?:ed|ing|e|ned|able)?\b|\bun(?:read|reviewed|checked|opened|readable)\b")
+                    r"(?:ed|ing|e|ned|able)?\b|\bun(?:read|reviewed|checked|opened|readable)\b"
+                    # Said of something ("was skipped", "files omitted") or done ("skipped lib/"), not "missing rows fail".
+                    rf"|\b(?:was|were|is|are|been|remained|stayed|left) (?:\w+ ){{0,2}}{LEFT_OUT}"
+                    rf"|(?:/|\b(?:files?|modules?|director(?:y|ies)|folders?|diffs?|changes?|code|sources?|parts?|rest)) (?:\w+ )?{LEFT_OUT}"
+                    r"|(?:^|[.;:,]|\b(?:and|but|i|we|review|it|had|have|has)) ?(?:\w+ )?(?:skipped|omitted|left out|excluded|ignored)\b")
+COMPLETE = re.compile(r"(?i)\b(?:no (?:\w+ )?files?|nothing) (?:was|were|is|are|remained|stayed) (?:left )?"
+                      r"(?:un(?:read|reviewed|checked|opened)|skipped|omitted|left out|excluded)(?=\s*(?:[.;]|$))")
 # The same in other words, anywhere in the summary: "The phase diff was inaccessible".
 UNREACHED = re.compile(r"(?i)(?<!\S)(\S+)(?: files?)? (?:was|were|is|are|remained|stayed) (?:\w+ )?"
                        r"(?:inaccessible|unreadable|unavailable|denied|blocked|refused|not (?:readable|accessible|available))\b")
@@ -115,7 +128,7 @@ REPLACED = re.compile(r"(?i)\b(?:used?|using|reconstructed|instead|from|via)"
 EARLIER = re.compile(r"(?i)\b(?:earlier|previous|prior|older)\b[^,;]*$")
 # Tooling by its path: the Docker socket where Docker puts it, and a package store in the home folder.
 HOME_PATH = r"(?:~|/(?:Users|home)/[\w.-]+)/"
-TOOL_PATH = re.compile(r"(?<![\w./-])(?:unix://)?(?:(?:/private)?(?:/var)?/run/docker\.sock|" + HOME_PATH
+TOOL_PATH = re.compile(r"(?<![\w./-])(?!\S*/\.\.(?:/|(?![\w.])))(?:unix://)?(?:(?:/private)?(?:/var)?/run/docker\.sock|" + HOME_PATH
                        + r"(?:\.(?:docker|orbstack|colima|rd)/(?:[\w.-]+/){0,2}docker[\w-]*\.sock|[\w./-]*/\.?pnpm(?:-store|/store)[\w./-]*|\.pnpm-store[\w./-]*))"
                        r"(?![\w-]|\.\w)")
 
@@ -452,7 +465,7 @@ def check(args):
         hit = core_unreached(said)
         if hit:
             return f'codex could not check ("{hit.group(0)}"): ' + sentence(said, hit)
-        rest = KNOWN_GAP.sub(" ", plain(said))
+        rest = COMPLETE.sub(" ", KNOWN_GAP.sub(" ", plain(said)))
         hit = UNREAD.search(rest) if notes else None
         if hit:
             return f'codex could not check ("{hit.group(0)}"): ' + sentence(rest, hit)

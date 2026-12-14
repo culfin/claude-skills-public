@@ -297,7 +297,9 @@ class LongRunCheck(HookCase):
                     "true | cd web; pnpm test", "false && cd web; pnpm test", "true || cd web; pnpm test",
                     "if false; then cd web; fi; pnpm test", "for d in $X; do cd web; done; pnpm test",
                     "(true; cd web); pnpm test", "cd web; cd -; cd ..; cd web; cd - >/dev/null; pnpm test",
-                    "command cd ..; cd web; builtin cd ..; pnpm test", "A=1 cd ..; cd web; A=1 cd ..; pnpm test"):
+                    "command cd ..; cd web; builtin cd ..; pnpm test", "A=1 cd ..; cd web; A=1 cd ..; pnpm test",
+                    f"cd .. || cd {self.repo}/web && pnpm test", "cd web; time -p cd ..; pnpm test", "cd web; 'cd' ..; pnpm test",
+                    "time -p pushd web; pnpm test"):
             with self.subTest(cmd):
                 self.assertIsNone(self.bash(cmd))
                 self.ran(cmd, 90)
@@ -313,6 +315,7 @@ class LongRunCheck(HookCase):
         self.ran("pnpm test", 200)
         for cmd in ("f() { pnpm test; }", "f () { pnpm test; }; git status", "function f { pnpm test; }",
                     "f()\n{\n  pnpm test\n}", "case $1 in a) pnpm test;; esac", "case $1 in\n  a)\n    pnpm test\n    ;;\nesac",
+                    "time -p function f { pnpm test; }", "time -p case x in a) pnpm test;; esac",
                     "if true; then case x in a) pnpm test;; esac; fi"):
             with self.subTest(cmd):
                 self.assertIsNone(self.bash(cmd))

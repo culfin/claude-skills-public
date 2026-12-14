@@ -28,7 +28,7 @@ QUOTED = re.compile(r"\"(?:\\.|[^\"\\])*\"|\$?'[^']*'|(?<![^\s;&|()])#[^\n]*|\\\
 MAX_COMMAND = 20000
 # Commands that may change the variables or the directory unseen, or whose body may not run.
 UNSURE = {"unset", "eval", "source", ".", "declare", "typeset", "readonly", "local",
-          "pushd", "popd", "builtin", "alias", "case", "function"}
+          "pushd", "popd", "builtin", "alias", "case", "function", "coproc"}
 DEFINITION = re.compile(r"\(\s*\)")               # `f() { … }` runs nothing yet
 BRANCH = re.compile(r"\s*(?:do|then|else|elif|if|!|for|while|until|select)(?:\s|$)")
 KEYWORDS = re.compile(r"^\s*(?:(?:do|then|else|elif|if|!)(?:\s+|$))*")
@@ -164,7 +164,7 @@ def runs(cmd, cwd, resolve):
             if words[0] in UNSURE or words[0] == "set" and re.search(r"\s-\w*a", segment):
                 raise Unsure
             if words[0] == "cd":
-                if nested or "|" in (before, after):
+                if nested or before == "||" or "|" in (before, after):
                     raise Unsure                # a subshell or a branch: the directory may stay as it was
                 # An unknown directory is marked with `$`, until the next absolute one: no evidence, see long_run.
                 target = (segment.split(None, 1) + [""])[1].strip()
@@ -174,8 +174,10 @@ def runs(cmd, cwd, resolve):
                 continue
             chain = False
             if words[0] not in ("export", "echo"):
-                wrapped = _command(words)[1][:1]
-                if wrapped and wrapped[0] != words[0] and wrapped[0] in UNSURE | {"cd"}:
+                wrapped = _command(words)[1] or [""]
+                # `time -p cd web`: behind an option of the wrapper any later word may be the command.
+                names = wrapped if wrapped[0][:1] == "-" else wrapped[:1]
+                if "'" in wrapped[0] or '"' in wrapped[0] or (UNSURE | {"cd"}).intersection(names):
                     raise Unsure
             if words[0] == "export":
                 if not all(ASSIGN.match(w) for w in words[1:]):
