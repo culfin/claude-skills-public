@@ -267,6 +267,9 @@ class LongRunCheck(HookCase):
         self.ran("pnpm vitest run", 200)
         self.assertIsNone(self.bash("pnpm vitest run src/a.test.ts"))
         self.assertIsNone(self.bash("pnpm vitest run -t 'one case'"))
+        self.ran("pnpm vitest run -t 'smoke|all'", 200)
+        self.assertIsNone(self.bash("pnpm vitest run -t 'smoke_all'"))
+        self.assertIn("-t 'smoke|all'`", self.bash("pnpm vitest run -t 'smoke|all'"))
 
     def test_last_duration_counts(self):
         self.ran("cargo test", 200)
@@ -277,6 +280,10 @@ class LongRunCheck(HookCase):
         os.makedirs(os.path.join(self.repo, "b"))
         self.ran("pnpm test", 200)
         self.assertIsNone(self.bash("cd b && pnpm test"))
+        self.ran("pnpm test", 5)
+        self.ran("cd $(git rev-parse --show-toplevel) && pnpm test", 200)
+        self.ran("cd \"$ROOT\" && pnpm test", 200)
+        self.assertIsNone(self.bash("pnpm test"))
 
     def test_run_named_by_a_variable_is_no_evidence(self):
         # `vitest run $F` is another run each time
@@ -291,11 +298,14 @@ class LongRunCheck(HookCase):
         r = self.bash("pnpm exec playwright test tests/e2e/a.spec.ts", {"timeout": 600000})
         self.assertIn("DEV-LONG-RUN", r)
         self.assertIn("ten-minute", r)
+        self.assertIsNotNone(self.bash("cd \"$W\" && npx playwright test a.spec.ts", {"timeout": 600000}))
         for cmd, inp in (("pnpm exec playwright test tests/e2e/b.spec.ts", {"timeout": 300000}),
                          ("pnpm exec playwright test tests/e2e/b.spec.ts", {}),
                          ("pnpm exec playwright test --list", {"timeout": 600000}),
                          ("npx playwright install chromium", {"timeout": 600000}),
                          ("TEST_LABEL=run\\ playwright test x", {"timeout": 600000}),
+                         ("npx playwright test ${ARGS:---list}", {"timeout": 600000}),
+                         ("npm -w playwright test", {"timeout": 600000}),
                          ("pnpm --filter test playwright install chromium", {"timeout": 600000}),
                          ("TEST_LABEL='run playwright test' pnpm test smoke", {"timeout": 600000}),
                          ("pnpm exec vitest run src/a.test.ts", {"timeout": 600000})):
@@ -357,7 +367,7 @@ class LongRunCheck(HookCase):
         self.ran("TEST_SUITE=full pnpm test", 200)
         self.assertIsNone(self.bash("TEST_SUITE=small pnpm test"))
         self.assertIsNone(self.bash("pnpm test"))
-        for change in ("unset TEST_SUITE", "unset \"TEST_SUITE\"", "export \"TEST_SUITE=small\"", "eval $X", ". ./env.sh",
+        for change in ("unset TEST_SUITE", "unset \"TEST_SUITE\"", "export \"TEST_SUITE=small\"", "eval $X", ". ./env.sh", "TEST_SUITE=small",
                        "TEST_SUITE=small; export TEST_SUITE", "declare -x TEST_SUITE=small"):
             with self.subTest(change):
                 self.assertIsNone(self.bash(f"export TEST_SUITE=full; {change}; pnpm test"))
@@ -404,6 +414,13 @@ class LongRunCheck(HookCase):
                 start = time.monotonic()
                 self.bash(cmd, {"timeout": 600000})
                 self.assertLess(time.monotonic() - start, 5)
+
+    def test_long_commands_in_the_transcript_are_read_fast(self):
+        for _ in range(40):
+            self.ran("export A=1; " * 1500 + "unset A; pnpm test", 5)
+        start = time.monotonic()
+        self.bash("pnpm test")
+        self.assertLess(time.monotonic() - start, 4)
 
     def test_broken_transcript_lines_pass(self):
         with open(self.transcript, "a") as fh:

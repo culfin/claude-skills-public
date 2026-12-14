@@ -29,6 +29,9 @@ MAX_COMMAND = 20000
 # Commands that may change the variables unseen.
 UNSURE = {"unset", "eval", "source", ".", "declare", "typeset", "readonly", "local"}
 KEYWORDS = re.compile(r"^\s*(?:(?:do|then|else|elif|if|!)(?:\s+|$))*")
+MASKED = "\n;&|(){}<>"                         # shell signs inside quotes, kept apart from real ones
+MASK = {ord(c): 0xE000 + i for i, c in enumerate(MASKED)}
+UNMASK = {v: chr(k) for k, v in MASK.items()}
 SEPARATOR = re.compile(r"&&|\|\|?|[\n;(){}]")
 REDIRECT = re.compile(r"(?:\d?|&)>>?\s*(?:&\d|[^\s;&|()]+)|<\s*[^\s;&|()]+")
 WORD = re.compile(r"(?:\"(?:\\.|[^\"\\])*\"|'[^']*'|[^\s\"'])+", re.S)
@@ -101,8 +104,10 @@ def _run(words, exported):
         ok = SUBCOMMANDS[tool] is None or any(a in SUBCOMMANDS[tool] for a in rest[:3])
     else:
         ok = tool in TOOLS or name in PACKAGE and SCRIPT.search(tool)
+    if not ok:
+        return None
     env = sorted({e for e in exported + env if not SAME_RUN.match(e)})
-    return env + [name] + [a for a in args if not OUTPUT_FLAG.match(a)] if ok else None
+    return env + [name] + [a for a in args if not OUTPUT_FLAG.match(a)]
 
 
 class Unsure(Exception):
@@ -115,7 +120,7 @@ def _quote(match):
         return " "
     if len(text) == 1 or text[0] == "$" or text[0] == '"' and ("$(" in text or "`" in text):
         raise Unsure
-    return re.sub(r"[\n;&|(){}<>]", "_", text)
+    return text.translate(MASK)
 
 
 def _commands(cmd):
@@ -143,15 +148,18 @@ def runs(cmd, cwd, resolve):
                 raise Unsure
             if words[0] == "cd":
                 target = segment.split(None, 1)[1:]
-                base = target and resolve(target[0].strip(), base) or base
+                # An unknown directory is marked with `$`: no evidence, see long_run.
+                base = target and resolve(target[0].strip(), base) or os.path.join(base, "$")
                 continue
             if words[0] == "export":
                 if not all(ASSIGN.match(w) for w in words[1:]):
                     raise Unsure
                 exported += words[1:]
+            elif exported and all(ASSIGN.match(w) for w in words):
+                raise Unsure                    # may change an exported variable
             run = _run(words, exported)
             if run:
-                out.append((base, " ".join(run)))
+                out.append((base, " ".join(run).translate(UNMASK)))
             elif not (QUICK.match(segment) or all(ASSIGN.match(w) for w in words)):
                 out.append((base, None))
     except Unsure:
@@ -161,7 +169,8 @@ def runs(cmd, cwd, resolve):
 
 def _playwright(run):
     words = [w for w in WORD.findall(run) if not ASSIGN.match(w)]
-    words = _script(words[1:]) if words[0] in PACKAGE else words
+    if words[0] in PACKAGE - {"npm"}:           # npm starts no tool by its bare name
+        words = _script(words[1:])
     return words[:2] == ["playwright", "test"]
 
 
@@ -205,12 +214,12 @@ def long_run(inp, cwd, transcript, parse):
     if not found:
         return None
     limit = inp.get("timeout")
-    if isinstance(limit, (int, float)) and limit >= TEN_MINUTES:
+    if isinstance(limit, (int, float)) and limit >= TEN_MINUTES and "--list" not in cmd:
         for base, run in found:
             if _playwright(run):
                 return base, run, "you give it a ten-minute limit"
     took = last_durations(transcript, parse)
     for base, run in found:
-        if "$" not in run and took.get((base, run), 0) >= LONG:
+        if "$" not in base + run and took.get((base, run), 0) >= LONG:
             return base, run, f"it took {took[(base, run)]:.0f} s the last time in this session"
     return None

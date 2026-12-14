@@ -472,6 +472,8 @@ class CodexReviewTests(unittest.TestCase):
                 self.assertIn("Result: 1 critical, 1 notes", lines)
         # Missing side material, or a diff replaced by the repository's own, is a normal remark.
         for said in ("The fix brief and report were unavailable",
+                     "Used the supplied fix summary because fixes6.md was unavailable",
+                     "The sandbox denied access to ~/.docker/run/docker.sock",
                      "I used the local Git parent because the external phase diff was unavailable",
                      "The briefs and cumulative diff were unavailable. I used the supplied round 3 diff",
                      "The ignored briefs and earlier fix diffs were unavailable"):
@@ -503,6 +505,10 @@ class CodexReviewTests(unittest.TestCase):
                      "The sandbox denied access to /review/input-1-docker.sock",
                      "The sandbox denied access to the Docker daemon. The phase diff was inaccessible. I used the brief",
                      "I used the brief because the phase diff was unavailable",
+                     "The phase diff was unavailable. I used the brief to identify the relevant code",
+                     "The sandbox denied access to /Users/reviewer/.worktrees/pr-42/checkout/fixtures/docker.sock",
+                     "The supplied input-1-fix.diff was inaccessible. I read the analyzer instructions",
+                     "Read the diff. calc.py was unreadable",
                      "calc.py was unreadable and the sandbox denied access to the dev skill",
                      "The sandbox denied access to src/docker.sock.ts"):
             with self.subTest(note):

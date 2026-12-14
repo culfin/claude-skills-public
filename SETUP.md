@@ -131,7 +131,7 @@ and that ROADMAP.md has a `[~]` or `[!]` phase claimed by the checkout's current
 Measured on 945 recent `/dev` transcripts: 2,818 main-session writes of product code inside an active phase
 (262 sessions), both incidents that led to the hook among them; of 100 checked by hand, 6 were legitimate
 (red-proof mutations, a probe file), 5 of which the put-back rule now passes; none was an Edit or Write.
-Long runs, replayed on 138 phase sessions: 539 readable runs, 14 denied in 6 sessions; 13 of them really
+Long runs, replayed on 138 phase sessions: 534 readable runs, 14 denied in 6 sessions; 13 of them really
 ran half a minute or more, none under ten seconds. A command it cannot read for certain (`&`, escapes, …) passes.
 
 Register it like the other hooks, in each settings file (same backup; each account config directory too):
