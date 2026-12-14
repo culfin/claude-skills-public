@@ -177,7 +177,7 @@ def runs(cmd, cwd, resolve):
                 wrapped = _command(words)[1] or [""]
                 # `time -p cd web`: behind an option of the wrapper any later word may be the command.
                 names = wrapped if wrapped[0][:1] == "-" else wrapped[:1]
-                if "'" in wrapped[0] or '"' in wrapped[0] or (UNSURE | {"cd"}).intersection(names):
+                if any(re.match(r"[\w./-]*['\"]", n) for n in names) or (UNSURE | {"cd"}).intersection(names):
                     raise Unsure
             if words[0] == "export":
                 if not all(ASSIGN.match(w) for w in words[1:]):

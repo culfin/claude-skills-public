@@ -231,7 +231,7 @@ stop_codex() { kill -TERM -- "-$pid" 2>/dev/null; sleep 1; kill -KILL -- "-$pid"
 # run_codex <dir> <log> <codex exec args...>: sets rc and timed_out. With `watch` set to a file
 # for the answer, a finished turn ends the run (rc 0) when Codex is still there $end_grace s later or at the limit.
 run_codex() {
-    local dir=$1 log=$2 seen= next=5; shift 2
+    local dir=$1 log=$2 seen= last next=5; shift 2
     set -m      # own process group, so the watchdog and the trap reach every Codex child
     ( cd "$dir" && exec "$bin" exec --ignore-user-config --skip-git-repo-check --color never \
         -c 'default_permissions="dev-review"' -c "permissions.dev-review.filesystem=$fs" \
@@ -247,12 +247,16 @@ run_codex() {
             next=$((SECONDS + 5)); answered "$log" && seen=$SECONDS
         fi
         if [[ -n "$seen" ]] && (( SECONDS >= seen + end_grace || SECONDS >= limit )); then
-            if answered "$log"; then
+            last=$(cat "$watch")
+            if ! answered "$log"; then
+                seen=; rm -f "$watch"       # another turn began meanwhile: that answer is not the last one
+            elif [[ "$(cat "$watch")" != "$last" ]] && (( SECONDS < limit )); then
+                seen=$SECONDS               # … and is complete: its answer gets its own grace time
+            else
                 echo "codex had answered but did not end: stopped" >&2
                 stop_codex; stopped=1
                 break
             fi
-            seen=; rm -f "$watch"       # another turn began meanwhile: that answer is not the last one
         fi
         if (( SECONDS >= limit )); then
             timed_out=1

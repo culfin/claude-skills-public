@@ -85,9 +85,10 @@ CHECKS = (r"(?:(?:the|optional|live|browser|container|docker|postgresql|unit|int
 # with a reason that is about running them.
 CHECK_TOOL = (r"(?:(?:the|an?|optional|live|browser|container|docker|and) ){0,5}(?:rendering|vitest|playwright|design detector"
               r"|node(?: \d+)? runtime|(?:live|browser|docker)(?: end-to-end)? (?:verification|checks?))")
-NO_RUN = r"(?:in (?:this|the) read-only checkout|because node_modules (?:is|was) (?:absent|missing))"
+NO_RUN = r"because node_modules (?:is|was) (?:absent|missing)"
 UNRUN = (rf"(?:{CHECKS}(?: and {CHECKS}){{0,3}} (?:(?:was|were) not run|(?:could|did) not (?:be )?run)"
          rf"|{CHECKS}(?: and {CHECKS}){{0,3}} were unavailable {NO_RUN}"
+         rf"|{CHECK_TOOL} and {CHECKS} were unavailable in (?:this|the) read-only checkout"
          rf"|{CHECK_TOOL}(?: and {CHECK_TOOL}){{0,3}} (?:was|were) (?:skipped|unavailable))(?: in the checkout| {NO_RUN})?")
 USED = r"(?:i|(?:the|this) review) (?:used|followed) the supplied analyzer (?:files?|instructions?|contracts?)"
 HARMLESS = re.compile(rf"(?i)({REFUSED})(?:,? (?:so|and|because) (?:(?:the )?{REFUSED}|{UNRUN}|{USED}))*[.;]?\s*")
@@ -116,6 +117,7 @@ UNREAD = re.compile(r"(?i)(?:\b(?:not|never|without|nor)|n't)\b(?: \w+){0,2} (?:
                     # Said of something ("was skipped", "files omitted") or done ("skipped lib/"), not "missing rows fail".
                     rf"|\b(?:was|were|is|are|been|remained|stayed|left) (?:\w+ ){{0,2}}{LEFT_OUT}"
                     rf"|(?:/|\b(?:files?|modules?|director(?:y|ies)|folders?|diffs?|changes?|code|sources?|parts?|rest)) (?:\w+ )?{LEFT_OUT}"
+                    r"|\b(?:left|leav(?:e|es|ing)) (?:\S+ ){1,6}out\b"
                     r"|(?:^|[.;:,]|\b(?:and|but|i|we|review|it|had|have|has)) ?(?:\w+ )?(?:skipped|omitted|left out|excluded|ignored)\b")
 COMPLETE = re.compile(r"(?i)\b(?:no (?:\w+ )?files?|nothing) (?:was|were|is|are|remained|stayed) (?:left )?"
                       r"(?:un(?:read|reviewed|checked|opened)|skipped|omitted|left out|excluded)(?=\s*(?:[.;]|$))")

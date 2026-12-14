@@ -110,7 +110,7 @@ if kind == "check":
 else:
     answer = os.environ.get("STUB_ANSWER", "")
     print("tokens used\n12.345")
-if mode in ("linger", "linger-writing", "unfinished", "failed-turn", "next-turn", "next-turn-late"):
+if mode in ("linger", "linger-writing", "unfinished", "failed-turn", "next-turn", "next-turn-late", "two-more-turns"):
     # Codex 0.175: the session log has the finished turn at once, `-o` is written only after a shutdown
     # that can hang for minutes on a loaded machine.
     sid = "019f0000-0000-7000-8000-00000000abcd"
@@ -129,6 +129,15 @@ if mode in ("linger", "linger-writing", "unfinished", "failed-turn", "next-turn"
         with open(os.path.join(day, name + ".jsonl"), "w") as fh:
             fh.write("".join(json.dumps(e) + "\n" for e in es))
     end = time.monotonic() + float(os.environ.get("STUB_SLEEP", "30"))
+    if mode == "two-more-turns":        # the second ends while the first answer is waited on, a third begins
+        def event(**payload):
+            with open(os.path.join(day, "rollout-a-" + sid + ".jsonl"), "a") as fh:
+                fh.write(json.dumps({"type": "event_msg", "payload": payload}) + "\n")
+        time.sleep(7)
+        event(type="task_started", turn_id="u")
+        event(type="task_complete", turn_id="u", last_agent_message="{}")
+        time.sleep(6)
+        event(type="task_started", turn_id="v")
     if mode == "next-turn-late":        # the new turn begins after the answer was seen
         time.sleep(7)
         with open(os.path.join(day, "rollout-a-" + sid + ".jsonl"), "a") as fh:
@@ -589,6 +598,9 @@ class CodexReviewTests(unittest.TestCase):
                      "The sandbox denied access to the dev skill. Skipped lib/",
                      "The sandbox denied access to the dev skill. The integration tests were unavailable",
                      "The sandbox denied access to the dev skill. No files were skipped except lib/",
+                     "The sandbox denied access to the dev skill and the unit tests were unavailable in this read-only checkout",
+                     "The sandbox denied access to the dev skill. I left src/service.py out of the review",
+                     "The sandbox denied access to the dev skill. The review leaves the new modules out",
                      "The sandbox denied access to the dev skill. The Node handler was unavailable"):
             with self.subTest(note):
                 rc, out, err = self.check_summary(note)
@@ -631,6 +643,10 @@ class CodexReviewTests(unittest.TestCase):
     def test_turn_that_begins_after_the_answer_was_seen_times_out(self):
         rc, out, err = self.run_review(mode="next-turn-late", DEV_CODEX_END_SEC="6", DEV_CODEX_TIMEOUT_SEC="16")
         self.assertEqual((rc, out.strip()), (3, "fallback: timeout after 16 s"), err)
+
+    def test_newer_answer_gets_its_own_grace_time(self):
+        rc, out, err = self.run_review(mode="two-more-turns", DEV_CODEX_END_SEC="6", DEV_CODEX_TIMEOUT_SEC="20")
+        self.assertEqual((rc, out.strip()), (3, "fallback: timeout after 20 s"), err)
 
     def test_unfinished_turn_still_times_out(self):
         for mode in ("unfinished", "failed-turn", "next-turn"):

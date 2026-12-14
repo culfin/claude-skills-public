@@ -299,6 +299,7 @@ class LongRunCheck(HookCase):
                     "(true; cd web); pnpm test", "cd web; cd -; cd ..; cd web; cd - >/dev/null; pnpm test",
                     "command cd ..; cd web; builtin cd ..; pnpm test", "A=1 cd ..; cd web; A=1 cd ..; pnpm test",
                     f"cd .. || cd {self.repo}/web && pnpm test", "cd web; time -p cd ..; pnpm test", "cd web; 'cd' ..; pnpm test",
+                    "cd web; time -p 'cd' ..; pnpm test",
                     "time -p pushd web; pnpm test"):
             with self.subTest(cmd):
                 self.assertIsNone(self.bash(cmd))
