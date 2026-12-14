@@ -11,7 +11,7 @@ commit; inline only per `execution-waves.md` (`Task <n>: built inline — <reaso
   steps needing it are blocked; `runtime.md`). Use its prompts and scripts, never its skill (`sources.md` O1, O16).
 - **Phase branch** = the session's branch at phase start. Only task branches merge into it; nothing is pushed here.
 - **Workspace:** `bash "$SDD/scripts/sdd-workspace" <plan file>` prints this phase's git-ignored
-  directory for ledger, briefs, reports and review packages; one chat line per task.
+  directory for ledger, briefs, reports and review packages.
 - **UI tasks** (the task creates or changes UI files, `gate.md`, whatever the phase `@type:`): pass the
   `design/INDEX.md` and `stack/INDEX.md` rows marked `4c` whose trigger the task meets (`--triggers --step 4c`,
   `SKILL.md` router). `ux-ui-design` among the available skills → whoever writes the UI code invokes
@@ -21,7 +21,7 @@ commit; inline only per `execution-waves.md` (`Task <n>: built inline — <reaso
   `$SDD/implementer-prompt.md`, the reason in its `description`: `Implement Phase 4.1 (sensitive: migration)`,
   `(chain: claude, <reasons>)`, `(finish: <gap>)`.
 - **Tests while building:** every implementer dispatch says: run only the tests your change reaches (`gate.md`,
-  "Local or CI") — never the full suite; the gate runs it.
+  "Local or CI"), never the full suite.
 - **Before the first dispatch,** scan the plan for tasks that contradict each other or the spec. Write
   `Ruling: <what> — <why>` (the spec binds) to the ledger; ask only what no reading of the spec decides and `befragung.md` leaves to the user.
 

@@ -45,6 +45,14 @@ triage, research subagents) that it is enforced here instead of only written dow
   one fix at the cause (a Fix agent naming `cause:`, root cause or Ursache, whatever its attempt number: attempts restart)
   goes to the build chain first (`--attempt cause`), then Claude at capable; fable only when sensitive. On 13.12.2026
   three of four such fixes ran on fable inside the pass ("Fix agent (attempt 4: ...), root-cause pass").
+- v4.87.0 (owner 2026-12-14, "Fable nur für Heikles + Limit"): fable was 35-66 % of a week's use while accounts ran
+  out; the largest runs were a root-cause pass on tap areas (fable/xhigh, 3.5 h), fix agents on UI and "critical"
+  rounds of a phase marked sensitive for its sign-in files. Fable now needs a sensitive subject named in
+  `description` (SENSITIVE_FABLE: health, payroll or personnel data, sign-in/auth, payments, secrets/crypto) besides its
+  role reason; UI, layout and test-guard work never counts (NEVER_SENSITIVE, in every role), nor does a
+  `critical` severity alone. `effort: max` is denied, `xhigh` too unless a Security review on fable/opus names such a subject.
+  In a /dev phase a Claude fix dispatch that names `kind: <mechanism>` is counted per session: the third one of a kind
+  without a root-cause pass naming that kind in between is denied (the root-cause pass comes first, `gate.md`).
 - v4.86.0 (owner 2026-12-14, "Mehr an Codex/Kimi"): after v4.78.0 the Claude fixes left came through two marks: `(ui)`
   on every fix round of a lean UI phase, and `sensitive:` named for the phase ("sign-in files in phase") on toast and
   breakpoint fixes. `(ui)` now lifts the chain for the Implementer only; a Fix agent's `sensitive:` counts only with a
@@ -55,13 +63,15 @@ triage, research subagents) that it is enforced here instead of only written dow
 - `subagent_type: "fork"` passes: a fork always runs on the parent's model and ignores `model`.
 - Any other tool, unreadable input or a missing `tool_input` passes (fail-open).
 """
+import hashlib
 import importlib.util
 import json
 import os
 import re
 import sys
+import tempfile
 
-TIERS = ("cheap = haiku/low, standard = sonnet/medium, capable = opus/high, critical = fable/xhigh")
+TIERS = ("cheap = haiku/low, standard = sonnet/medium, capable = opus/high, critical = fable/high")
 REASON = ("Modell nach models.md angeben: haiku|sonnet|opus|fable (dev skill: models.md; model/effort: "
           + TIERS + "). Without `model` the subagent inherits the session model. Retry the same call with "
           "`model` set, and `effort` where the tool has it.")
@@ -71,13 +81,19 @@ CEILING_REASON = ("Rolle laut models.md höchstens standard: Implementer, Fix ag
                   "opus/fable, even when the description also says security, spec, milestone or full. Retry the "
                   "same call with `model: sonnet` (an Implementer of sensitive work may use opus: `(sensitive: <subject>)`). A different role (capable/critical in models.md) → describe it "
                   "by that role in `description`, with its reason: `Security review (critical: sign-in)`.")
-FABLE_REASON = ("Fable = critical tier (models.md; " + TIERS + "): a fable dispatch names its reason in `description`: "
-                "`(critical: <reason>)` as in `Security review (critical: sign-in)` (sign-in, permissions, payments, "
-                "crypto, secrets, health or personal data, shared-data migration), a Fix agent at the third attempt on "
-                "the same sensitive finding `Fix agent (attempt 3, sensitive: payments: F3)`, a Spec checker with a Domain model, `/dev debug`, or a "
-                "Security review in a pre-release scan (Milestone End and other scans, a bare \"full\" too, are capable); "
-                "a fix at the cause only when sensitive. "
-                "No such reason: retry with `model: opus` (capable, effort high).")
+FABLE_REASON = ("Fable = critical tier (models.md; " + TIERS + "), only for a sensitive subject: health, payroll or "
+                "personnel data, sign-in/auth, payments, secrets/crypto, named in `description` with the role's reason: "
+                "`Security review (critical: health data)`, `Fix agent (attempt 3, sensitive: payments: F3)`, "
+                "`Root-cause pass (critical: sign-in)`, a Spec checker with a Domain model or `/dev debug` on such a subject. "
+                "UI, layout and test-guard work is never sensitive, nor is a `critical` severity. "
+                "Otherwise retry with `model: opus` (capable, effort high).")
+EFFORT_REASON = ("Effort at most `high` (owner 2026-12-14; models.md): `max` never, `xhigh` only for a Security review "
+                 "on a sensitive subject (health, payroll or personnel data, sign-in/auth, payments, secrets/crypto). "
+                 "Retry the same call with `effort: high`; a fable call names its `effort` (else it takes the session's).")
+KIND_REASON = ("DEV-SAME-KIND: this is the third fix dispatch for `kind: {kind}` in this session without a root-cause pass "
+               "for it (gate.md \"New approach, not another patch\"). Do not patch it again: dispatch "
+               "`Root-cause pass (kind: {kind})` first (models.md tier, 45 minutes, it only searches); after it the "
+               "one fix at the cause (`cause:` in its description).")
 EXPLORE_REASON = ("`subagent_type: Explore` is standard tier at most (read-only search, models.md; "
                   + TIERS.split(", ")[1] + "), whatever `description` says: retry the same call with `model: sonnet` "
                   "(haiku for a pure lookup). A role that needs opus/fable is not an Explore agent: dispatch it as "
@@ -103,7 +119,8 @@ CHAIN_REASON = ("DEV-BUILD-CHAIN: Codex builds first (runtime.md \"Build chain\"
 # the role's own position, not from a word anywhere in the description.
 DEBUG_ROLE = re.compile(r"^\W*debug|\bdev\s+debug", re.I)
 SECURITY_ROLE = re.compile(
-    r"^\W*(?:(?:gate|mandatory|pre-?release|milestone(?:\s+end)?|full)\W+)*secur\w*\s+(?:review|audit|scan|analy\w*)", re.I)
+    r"^\W*(?:(?:\d+(?:\.\d+)*|phase\s*\w+|step\s*\w+|gate|mandatory|pre-?release|milestone(?:\s+end)?|full)\W+)*"
+    r"secur\w*\s+(?:review|audit|scan|analy\w*)", re.I)
 SECURITY_ANYWHERE = re.compile(r"secur\w*\s+(?:review|audit|scan|analy\w*)", re.I)
 SPEC_CHECK = re.compile(r"\bspec[-\s]?check", re.I)
 DOMAIN_MODEL = re.compile(r"domain[-\s]?model", re.I)
@@ -174,6 +191,26 @@ CRITICAL_MARK = re.compile(r"(?<![\w-])(?<!not )(?<!non )(?:critical|kritisch)\s
 PRE_RELEASE = re.compile(r"pre-?release", re.I)
 # The one fix at the cause after a root-cause pass (gate.md, v4.85.0): a build role that names the cause.
 CAUSE = re.compile(r"\bcause\s*[:,)]|\broot[-\s]?cause\b|\bat\s+the\s+cause\b|\bursache\b", re.I)
+# Fable's subjects (owner 2026-12-14): narrower than SENSITIVE_SUBJECT, which keeps work off the build chain.
+SENSITIVE_FABLE = re.compile(
+    r"health|gesundheit|medic|medizin|patient|diagnos|prescription|rezept|payroll|\blohn|gehalt|salar|\bwages?\b"
+    r"|personnel|personal\s*daten|employee\s+data|mitarbeiterdaten|working[-\s]?time|arbeitszeit"
+    r"|\bauth(?!or)|sign-?in|log-?in|anmeld|password|passwort|passkey|\b2fa\b|\bmfa\b|oauth|permission|berechtigung|superadmin"
+    r"|payment|zahlung|billing|stripe|secret|geheim|crypt|krypt|credential|api[-\s]?keys?|private\s+keys?"
+    r"|\b(?:access|session|refresh|bearer|api|csrf|id|auth)[-\s]?tokens?\b|\bjwt|\bsession\s+(?:cookie|fixation|hijack)"
+    r"|\bcookie\s+rotation", re.I)
+# Never sensitive, whatever subject the description also names ("sign-in form layout" is layout work).
+NEVER_SENSITIVE = re.compile(
+    r"\bui\b|layout|\bcss\b|\btap|\btouch|overlap|überlapp|ueberlapp|focus|fokus|row\s+height|line\s+height|zeilenh"
+    r"|\bmen[uü]s?\b|breakpoint|spacing|abst[aä]nd|\bfont|scroll|\bclip|screenshot|visual|locator|padding|margin"
+    r"|\bcolou?rs?\b|\balign|\bicons?\b"
+    r"|(?<!auth )(?<!auth-)(?<!route )(?<!route-)\bguards?\b(?![-\s]bypass)|w(?:ä|ae)chter", re.I)
+KIND = re.compile(r"\bkind\s*:\s*([\w.äöüß/-]+(?:\s+[\w.äöüß/-]+)*?)\s*(?:[;,)—–]|\s-\s|\s+F\d|$)", re.I)
+# The pass itself, by its role at the start, not a fix that names a pass ("Fix agent …, after root-cause pass").
+ROOT_CAUSE_PASS = re.compile(_ROLE_PREFIX + r"(?:root[-\s]?cause\s+(?:pass|search|analys)|ursachen[-\s]?(?:suche|lauf|durchgang|pass))",
+                             re.I)
+# A dispatch that continues the same agent (SendMessage, a resumed task), marked at the end: "…), continued".
+CONTINUED = re.compile(r"[,;(]\s*(?:continued|resumed|fortgesetzt|fortsetzung)\s*\)?\s*$", re.I)
 
 
 def cause_fix(desc):
@@ -262,8 +299,68 @@ def capped_reason(desc, model=""):
     return None
 
 
+def fable_subject(desc):
+    """A subject fable may work on (owner 2026-12-14); UI, layout and test guards never, in any role."""
+    return bool(SENSITIVE_FABLE.search(desc)) and not NEVER_SENSITIVE.search(desc)
+
+
+def effort_reason(inp, desc):
+    effort = inp.get("effort")
+    effort = effort.strip().lower() if isinstance(effort, str) else ""
+    if effort == "max":
+        return EFFORT_REASON
+    if effort == "xhigh" and not (SECURITY_ROLE.search(desc) and fable_subject(desc)):
+        return EFFORT_REASON
+    return None
+
+
+def _kinds_file(data):
+    session = str(data.get("session_id") or data.get("transcript_path") or "")
+    if not session:
+        return None
+    key = hashlib.sha256(session.encode()).hexdigest()[:32]
+    root = os.environ.get("DEV_FIX_KINDS_STATE") or os.path.join(tempfile.gettempdir(), "dev-fix-kinds")
+    return os.path.join(root, key + ".json")
+
+
+def kind_reason(data, desc):
+    """Counts fix dispatches per `kind:` in this session; the deny reason for the third one, else None. Records it."""
+    found = KIND.search(desc)
+    path = _kinds_file(data)
+    if not found or not path:
+        return None
+    kind = re.sub(r"[^a-z0-9äöüß]+", "-", found.group(1).strip().lower()).strip("-")
+    if not kind:
+        return None
+    try:
+        with open(path) as fh:
+            counts = json.load(fh)
+        counts = counts if isinstance(counts, dict) else {}
+    except (OSError, ValueError):
+        counts = {}
+    if ROOT_CAUSE_PASS.search(desc):
+        counts[kind] = 0
+    elif cause_fix(desc) or CONTINUED.search(desc) or not (FIX_BUILD.search(desc) or FIX_AGENT_NAME.search(desc)):
+        return None
+    elif counts.get(kind, 0) >= 2:
+        return KIND_REASON.format(kind=kind)
+    else:
+        counts[kind] = counts.get(kind, 0) + 1
+    try:
+        os.makedirs(os.path.dirname(path), mode=0o700, exist_ok=True)
+        tmp = "%s.%d" % (path, os.getpid())
+        with open(tmp, "w") as fh:
+            json.dump(counts, fh)
+        os.replace(tmp, path)   # a reader never sees half a file
+    except OSError:
+        pass
+    return None
+
+
 def fable_reason_missing(desc):
     """True when a fable dispatch names none of the reasons models.md gives for the critical tier."""
+    if not fable_subject(desc):
+        return True
     if cause_fix(desc):
         return not cause_sensitive(desc)
     if CRITICAL_MARK.search(desc) or DEBUG_ROLE.search(desc):
@@ -308,16 +405,19 @@ def main():
         if chain:
             deny(chain)
             return
-        if not EXPENSIVE.search(model):
-            return
-        if explore_type(inp):
-            deny(EXPLORE_REASON)
-            return
-        reason = capped_reason(desc, model)
+        reason = effort_reason(inp, desc)
+        if not reason and EXPENSIVE.search(model):
+            if explore_type(inp):
+                reason = EXPLORE_REASON
+            else:
+                reason = capped_reason(desc, model) or (
+                    FABLE_REASON if FABLE.search(model) and fable_reason_missing(desc) else None)
+        if not reason and FABLE.search(model) and not str(inp.get("effort") or "").strip():
+            reason = EFFORT_REASON  # unnamed, it inherits the session's effort, which may be xhigh or max
+        if not reason and (ROOT_CAUSE_PASS.search(desc) or dev_phase_dispatch(data, desc)):  # a pass always resets
+            reason = kind_reason(data, desc)
         if reason:
             deny(reason)
-        elif FABLE.search(model) and fable_reason_missing(desc):
-            deny(FABLE_REASON)
     except Exception:
         return
 

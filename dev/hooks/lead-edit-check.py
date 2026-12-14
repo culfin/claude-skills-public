@@ -9,7 +9,8 @@ no build chain); the other built inline before the gate and sent its gate fix st
 
 What is checked:
 - Only the main session: a call that carries `agent_id` comes from a subagent and passes, unless that helper of a
-  /dev session is at its answer cap (`helper_cap.py`, v4.86.0): then denied with the interim-report order, and ended.
+  /dev session is at its answer cap (`helper_cap.py`, v4.86.0) or, for a fable helper or a root-cause pass, past
+  its time limit (`helper_clock.py`, v4.87.0): then denied with the interim-report order, and ended.
 - Only product code: a file with a code extension (gate-check.py's list, .html and .sh included) under a
   checkout with ROADMAP.md, outside the top-level docs/, .dev/, .claude/, .scratch/, .superpowers/,
   .worktrees/ and any node_modules/ or .git/. Markdown, ROADMAP/STATE, phase files, briefs and logs pass.
@@ -43,6 +44,7 @@ import sys
 import tempfile
 
 import helper_cap
+import helper_clock
 import long_runs
 
 CODE_EXT = (".ts", ".tsx", ".js", ".jsx", ".mjs", ".cjs", ".svelte", ".vue", ".rs", ".py",
@@ -456,7 +458,7 @@ def main():
     try:
         data = json.load(sys.stdin)
         if isinstance(data, dict) and data.get("agent_id"):
-            cap = helper_cap.verdict(data, dev_loaded)
+            cap = helper_cap.verdict(data, dev_loaded) or helper_clock.verdict(data, dev_loaded)
             if cap:
                 # `continue: false` alone lets this call run; the deny blocks it (probe, Claude Code 2.1.330)
                 print(json.dumps({**({"continue": False, "stopReason": cap[0]} if cap[1] else {}),

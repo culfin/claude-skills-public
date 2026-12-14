@@ -13,10 +13,9 @@
   `skipped: <reason>`. Exit 3 of `codex-review.sh` stays `skipped: codex failed — …`, never a substitute.
 - **Models:** a model per subagent only where the host supports it (`models.md`). `effort` likewise: only where the tool has it, else omitted. **Model hook** (`hooks/agent-model-check.py`, `SETUP.md`): denies an `Agent` call without
   `model` (not `fork`), opus/fable above the role's tier (`models.md`, the Shell runner too) or for `subagent_type: Explore`,
-  an Implementer or Fix agent (attempts 1, 2, cause) without its reason to skip the build chain (`execution.md`), and fable without its reason in `description` (`models.md`); denied → do what it says (no fable reason: `opus`).
+  an Implementer or Fix agent (attempts 1, 2, cause) without its reason to skip the build chain (`execution.md`), fable without a sensitive subject, `effort` above `high` (`models.md`), a third fix of one `kind:` (`gate.md`); denied → do what it says (no fable reason: `opus`).
 - **Helper cap** (`hooks/helper_cap.py`): a /dev helper stops at 200 answers (fable 120) with an interim report; continue from it with a fresh helper or the chain.
-- **Superpowers install:** the active one (`execution.md`, "Setup"), never "the newest directory in the
-  cache"; run the `check-superpowers.py` call there before the first phase step. `blocked` → name what is
+- **Superpowers install:** the active one (`execution.md`, "Setup"); run the `check-superpowers.py` call there before the first phase step. `blocked` → name what is
   missing; the steps that need it are blocked, not skipped. Its output names what it did not check — never "up to date". A newer install counts from the next phase boundary (O3); updates only on request.
 - **Stop hook** (`hooks/gate-check.py`): a reminder only in Claude Code with the user's
   settings — not on Codex or in OpenBot (not registered there); `check-evidence.py` and the merge helper guard the gate.

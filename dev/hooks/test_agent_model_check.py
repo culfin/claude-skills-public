@@ -18,6 +18,10 @@ def run(payload):
 
 
 def call(tool="Agent", **inp):
+    if "fable" in str(inp.get("model", "")).lower() and "effort" not in inp:
+        inp["effort"] = "high"  # v4.87.0: a fable call names its effort; tests of that rule pass effort=None
+    if inp.get("effort") is None:
+        inp.pop("effort", None)
     return {"hook_event_name": "PreToolUse", "tool_name": tool, "tool_input": inp}
 
 
@@ -31,7 +35,7 @@ class AgentModelCheck(unittest.TestCase):
         self.assertIn("haiku|sonnet|opus|fable", spec["permissionDecisionReason"])
         self.assertIn("critical = fable", spec["permissionDecisionReason"])
         # v4.48.0: the retry also names the tier's effort, only where the tool has the parameter.
-        self.assertIn("critical = fable/xhigh", spec["permissionDecisionReason"])
+        self.assertIn("critical = fable/high", spec["permissionDecisionReason"])
         self.assertIn("`effort` where the tool has it", spec["permissionDecisionReason"])
 
     def assertAllowed(self, payload):
@@ -192,10 +196,11 @@ class AgentModelCheck(unittest.TestCase):
         self.assertEqual(spec["permissionDecision"], "deny")
         why = spec["permissionDecisionReason"]
         self.assertIn("models.md", why)
-        self.assertIn("critical = fable/xhigh", why)
+        self.assertIn("critical = fable/high", why)
         # the deny names the accepted wording and the way out (opus)
-        for wording in ("critical: <reason>", "Security review (critical: sign-in)", "Fix agent (attempt 3, sensitive: payments: F3)",
-                        "Domain model", "dev debug", "Security review in a pre-release scan", "Milestone End", "`model: opus`"):
+        for wording in ("health, payroll or personnel data, sign-in/auth, payments, secrets/crypto",
+                        "Security review (critical: health data)", "Fix agent (attempt 3, sensitive: payments: F3)",
+                        "Domain model", "dev debug", "never sensitive", "`model: opus`"):
             self.assertIn(wording, why)
 
     def test_fable_without_a_named_reason_is_denied(self):
@@ -220,7 +225,26 @@ class AgentModelCheck(unittest.TestCase):
                   "Milestone End Security review (bug fixes)", "Bug hunt full scan",
                   # a bare "full" is the Milestone End Security review's "full mode" too (commands.md): capable
                   "Security review (full mode)", "Security review (full)", "Security review of full diff, phase 3",
-                  "Security review full scan of the codebase", "Security review (full mode, entire codebase)", "Performance review pre-release scan"):
+                  "Security review full scan of the codebase", "Security review (full mode, entire codebase)", "Performance review pre-release scan",
+                  # v4.87.0 (owner 2026-12-14): fable only for health, payroll/personnel, auth, payments, secrets/crypto
+                  "Gate: Security review (critical: personal data)", "Gate fix agent (attempt 3: F3, sensitive: SQL)",
+                  "Fix agent (attempt 2: F3, critical: cause unproven)", "Root-cause pass (critical: F3 open after 3 attempts)",
+                  "Spec checker with Domain model", "Spec checker (Domain-model)", "Spec check domain model",
+                  "Spec checker phase 4 (Domain model: Invoice)", "/dev debug", "Debug the crash", "dev debug: cause unproven",
+                  "Debug (critical: cause unproven)", "Security review (pre-release)", "Pre-release Security review (full scan)",
+                  "Pre-release Security review (fixes)", "Security review pre-release full scan",
+                  "Spec checker with Domain model (critical: statutory breaks)", "Security review (critical: account dump)",
+                  # real descriptions of 12-14.12.2026: severity, UI, layout and test guards are never sensitive
+                  "Root-cause pass on hint tap areas (critical: third round, same kind)",
+                  "Fix agent (attempt 3, critical tier: clipped focus rings, menu overlap)",
+                  "Fix agent (attempt 3: row height, focus, names) (ui)",
+                  "Fix agent round 9 (critical: menu overlap, attempt 3)",
+                  "Fix agent (attempt 3, sensitive: sign-in files in phase; leftover breakpoint overlaps)",
+                  "Fix agent (attempt 3: C6-Wächter übersieht Fälle) (sensitive: Deploy-Dateien, Auth-Einrichtung)",
+                  "Fix agent (attempt 3, critical: login form layout)", "Design token cleanup (critical: tokens)",
+                  # Codex review 14.12.2026: a Security review names a sensitive subject but the work is UI
+                  "Security review (critical: health data; tap targets of the consent form)",
+                  "Security review (critical: sign-in form layout)", "Security review (critical: payment form padding)"):
             for m in ("fable", "claude-fable-5-2"):
                 with self.subTest(d=d, m=m):
                     self.assertNoReason(call(description=d, prompt="x", model=m))
@@ -236,19 +260,16 @@ class AgentModelCheck(unittest.TestCase):
     def test_fable_with_a_documented_reason_passes(self):
         # Every critical-tier role of models.md / gate.md / commands.md / execution-waves.md with its wording.
         for d in ("Security review (critical: sign-in)", "Security review (critical: payments, secrets)",
-                  "Gate: Security review (critical: personal data)", "Security review (critical:sign-in)",
-                  "Fix agent (attempt 3, sensitive: payments: F3)", "Gate fix agent (attempt 3: F3, sensitive: SQL)",
+                  "Gate: Security review (critical: health data)", "Security review (critical:sign-in)",
+                  "Fix agent (attempt 3, sensitive: payments: F3)", "Gate fix agent (attempt 3: F3, sensitive: secrets)",
                   "Fix agent (attempt 1: F9; attempt 3, sensitive: sign-in: F3)", "Fix agent (Versuch 3, sensibel: Zahlungen: F3)",
-                  "Fix agent (attempt 3: F3, critical: payments)", "Fix agent (attempt 2: F3, critical: cause unproven)",
-                  "Root-cause pass (critical: F3 open after 3 attempts)",
-                  "Spec checker with Domain model", "Spec checker (Domain-model)", "Spec check domain model",
-                  "Spec checker phase 4 (Domain model: Invoice)",
-                  "/dev debug", "Debug the crash", "dev debug: cause unproven", "Debug (critical: cause unproven)",
-                  # models.md: only a Security review in a pre-release full scan is critical (v4.57.1)
-                  "Security review (pre-release)", "Pre-release Security review (full scan)",
-                  "Pre-release Security review (fixes)", "Security review pre-release full scan",
+                  "Fix agent (attempt 3: F3, critical: payments)", "Fix agent (attempt 2: F3, critical: crypto)",
+                  "Root-cause pass (critical: sign-in, F3 open after 3 attempts)", "Root-cause pass (critical: auth guard bypass)",
+                  "Spec checker with Domain model (critical: payroll)", "Spec checker phase 4 (Domain model: patient records)",
+                  "/dev debug (critical: sign-in)", "Debug the crash in the login flow", "dev debug: password reset",
+                  "Security review (pre-release, critical: health data)", "Security review (critical: personal working-time data)",
                   "Review (critical: payments)", "Gate: Security review (critical: secrets)",
-                  "Milestone End full scan (critical: payments)"):
+                  "Milestone End full scan (critical: payments)", "Fix agent (attempt 3, sensitive: Gehaltsabrechnung: F2)"):
             for m in ("fable", "claude-fable-5-2"):
                 with self.subTest(d=d, m=m):
                     self.assertAllowed(call(description=d, prompt="x", model=m))
@@ -423,14 +444,16 @@ class BuildChainFirst(unittest.TestCase):
                   "Fix agent (Ursache, sensibel: Gesundheitsdaten: F1)"):
             for m in ("opus", "fable"):
                 self.assertIsNone(self.reason(d, m), (d, m))
-        # the pass itself searches only: no build, stays critical
+        # the pass itself searches only: no build; fable only on a sensitive subject (v4.87.0), else opus
+        self.assertIsNone(self.reason("Root-cause pass (critical: sign-in; kind: token-after-signout)", "fable"))
         for d in ("Root-cause pass (critical: F3 open after 3 attempts)", "Root-cause pass on hint tap areas (critical: third round, same kind)"):
-            self.assertIsNone(self.reason(d, "fable"), d)
+            self.assertIn("Fable", self.reason(d, "fable"), d)
+            self.assertIsNone(self.reason(d, "opus"), d)
         # Codex review: a negated mark is not sensitive; a review that mentions the fixer is no fix
         d = "Fix agent (cause: tooltip; non-critical: payment fixture name)"
         self.assertIn("--attempt", self.reason(d, "sonnet"))
         self.assertIn("Fable", self.reason(d + "; chain: claude", "fable"))
-        self.assertIsNone(self.reason("Pre-release Security review (root cause from Fix agent)", "fable"))
+        self.assertIsNone(self.reason("Pre-release Security review (critical: payments; root cause from Fix agent)", "fable"))
 
     def test_a_ui_mark_lifts_the_chain_only_for_the_implementer(self):
         # v4.86.0 (owner 2026-12-14, "Mehr an Codex/Kimi"): lean UI phases sent every fix round to Claude with `(ui)`
@@ -530,6 +553,91 @@ class SensitiveImplementer(unittest.TestCase):
                   "Fix round 7 attempt 1: export snapshot", "Fix round 4, 3.2-10 attempt 1",
                   "Fix review (sensitive: auth)"):
             self.assertTrue(self.denied(d, "opus"), d)
+
+
+class FableBrake(unittest.TestCase):
+    """v4.87.0 (owner 2026-12-14, "Fable nur für Heikles + Limit"): effort at most high, xhigh only for a Security
+    review of a sensitive subject; the third fix dispatch of one `kind:` waits for a root-cause pass."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.transcript = os.path.join(self.tmp.name, "s.jsonl")
+        with open(self.transcript, "w") as fh:
+            fh.write('{"name":"Skill","input":{"skill":"dev","args":"next 4"}}\n')
+        for name, sub in (("DEV_LEAD_EDIT_STATE", "state"), ("DEV_FIX_KINDS_STATE", "kinds")):
+            old = os.environ.get(name)
+            os.environ[name] = os.path.join(self.tmp.name, sub)
+            self.addCleanup(lambda n=name, o=old: os.environ.pop(n) if o is None else os.environ.__setitem__(n, o))
+
+    def reason(self, d, m="opus", session="s1", **inp):
+        code, out = run({**call(description=d, prompt="x", model=m, **inp), "transcript_path": self.transcript,
+                         "session_id": session})
+        self.assertEqual(code, 0)
+        return out["hookSpecificOutput"]["permissionDecisionReason"] if out else None
+
+    def test_effort_max_is_always_denied(self):
+        for d, m in (("Security review (critical: health data)", "fable"), ("Plan phase 3", "opus"), ("d", "sonnet")):
+            self.assertIn("Effort at most `high`", self.reason(d, m, effort="max"))
+
+    def test_xhigh_only_for_a_security_review_of_a_sensitive_subject(self):
+        for d in ("Security review (critical: health data)", "Gate: Security review (critical: sign-in)",
+                  "Security review (critical: payroll and personnel data)"):
+            for m in ("fable", "opus"):
+                self.assertIsNone(self.reason(d, m, effort="xhigh"), (d, m))
+        for d, m in (("Root-cause pass (critical: sign-in)", "fable"), ("Root-cause pass on hint tap areas", "opus"),
+                     ("Fix agent (attempt 3, sensitive: payments: F3)", "fable"), ("Security review (critical: UI)", "fable"),
+                     ("Spec checker with Domain model (critical: payroll)", "fable"), ("Security review", "opus")):
+            self.assertIn("Effort at most `high`", self.reason(d, m, effort="xhigh"), (d, m))
+        for e in ("high", "medium", None):
+            extra = {"effort": e} if e else {}
+            self.assertIsNone(self.reason("Root-cause pass (critical: sign-in)", "fable", **extra))
+
+    def test_codex_review_findings(self):
+        # numbered or phased Security review of a sensitive subject keeps xhigh
+        for d in ("4.4 Security review (critical: sign-in)", "Phase 7 Security review (critical: payments)"):
+            self.assertIsNone(self.reason(d, "fable", effort="xhigh"), d)
+        # session-cookie vocabulary and an auth-guard bypass are sign-in subjects
+        for d in ("Security review (critical: session cookie rotation)", "Root-cause pass (critical: auth-guard bypass)"):
+            self.assertIsNone(self.reason(d, "fable"), d)
+        # a fable call without its own effort inherits the session's: denied
+        self.assertIn("names its `effort`", self.reason("Security review (critical: sign-in)", "fable", effort=None))
+
+    def test_kind_marker_counting_edges(self):
+        # F-ids are not part of the kind; a fix "after root-cause pass" is the cause fix: neither counted nor a reset;
+        # "continued failures" is a new dispatch, only a trailing ", continued" is not
+        self.assertIsNone(self.reason("Fix agent (attempt 1, sensitive: sign-in: F1; kind: utc-dates — F7)", "sonnet"))
+        self.assertIsNone(self.reason("Fix agent (attempt 1, sensitive: sign-in: F2; kind: utc-dates — F8)", "sonnet"))
+        self.assertIsNone(self.reason("Fix agent (sensitive: sign-in: F2, after root-cause pass; kind: utc-dates)", "opus"))
+        self.assertIn("DEV-SAME-KIND", self.reason("Fix agent (attempt 1, sensitive: sign-in: F3; kind: utc-dates, continued failures)", "sonnet"))
+
+    def test_third_fix_dispatch_of_one_kind_needs_a_root_cause_pass(self):
+        first = "Fix agent (attempt 1, sensitive: sign-in: F1; kind: tap-overlap)"
+        self.assertIsNone(self.reason(first, "sonnet"))
+        self.assertIsNone(self.reason("Fix agent (attempt 1, sensitive: sign-in: F4; kind: Tap overlap)", "sonnet"))
+        got = self.reason("Fix agent (attempt 1, sensitive: sign-in: F7; kind: tap overlap)", "sonnet")
+        self.assertIn("DEV-SAME-KIND", got)
+        self.assertIn("Root-cause pass (kind: tap-overlap)", got)
+        # another kind, another session: their own counts
+        self.assertIsNone(self.reason("Fix agent (attempt 1, sensitive: sign-in: F8; kind: utc-dates)", "sonnet"))
+        self.assertIsNone(self.reason("Fix agent (attempt 1, sensitive: sign-in: F7; kind: tap-overlap)", "sonnet", session="s2"))
+        # the pass resets its kind; the fix at the cause and a continued dispatch are not counted
+        self.assertIsNone(self.reason("Root-cause pass (kind: tap-overlap)", "opus"))
+        self.assertIsNone(self.reason("Fix agent (cause, sensitive: sign-in: F7; kind: tap-overlap)", "opus"))
+        self.assertIsNone(self.reason("Fix agent (attempt 1, sensitive: sign-in: F9; kind: tap-overlap)", "sonnet"))
+        self.assertIsNone(self.reason("Fix agent (attempt 2, sensitive: sign-in: F9; kind: tap-overlap), continued", "opus"))
+        self.assertIsNone(self.reason("Fix agent (attempt 1, sensitive: sign-in: F10; kind: tap-overlap)", "sonnet"))
+        self.assertIn("DEV-SAME-KIND", self.reason("Fix agent (attempt 1, sensitive: sign-in: F11; kind: tap-overlap)", "sonnet"))
+
+    def test_kind_is_counted_only_for_fix_dispatches_of_a_dev_phase(self):
+        for _ in range(4):
+            self.assertIsNone(self.reason("Fix review round 2 (kind: tap-overlap)", "sonnet"))
+            self.assertIsNone(self.reason("Security review (critical: sign-in; kind: token-leak)", "fable"))
+        self.transcript = os.path.join(self.tmp.name, "plain.jsonl")      # no /dev in this session: nothing is counted
+        with open(self.transcript, "w") as fh:
+            fh.write('{"name":"Read","input":{}}\n')
+        for _ in range(4):
+            self.assertIsNone(self.reason("Fix agent (attempt 3: F3; kind: utc)", "opus", session="s3"))
 
 
 if __name__ == "__main__":
