@@ -244,6 +244,17 @@ class BuildChainTests(unittest.TestCase):
         self.run_chain("--attempt", "2", "--claude-limit", FAKE_codex_build="codex exit 1")
         self.assertEqual(self.calls()[-1], ("kimi", "run"))              # Claude cannot: Kimi may
 
+    def test_the_fix_at_the_cause_runs_codex_high_then_kimi_then_claude(self):
+        # v4.85.0 (owner 2026-12-14): after the root-cause pass the one fix at the cause goes Codex, Kimi, then Claude.
+        rc, out, err = self.run_chain("--attempt", "cause", DEV_CODEX_EFFORT="")
+        self.assertEqual(rc, 0, out + err)
+        self.assertEqual(self.efforts(), ["high"])
+        self.log.unlink()
+        rc, out, err = self.run_chain("--attempt", "cause", FAKE_codex_build="crash")
+        self.assertEqual(rc, 0, out + err)
+        self.assertEqual(self.calls()[-1], ("kimi", "run"))
+        self.assertIn("route: kimi", self.last_line(out))
+
     def test_a_third_attempt_is_refused(self):
         rc, out, err = self.run_chain("--attempt", "3")
         self.assertEqual(rc, 2)

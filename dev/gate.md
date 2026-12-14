@@ -11,7 +11,7 @@ project configures or its stack always has (TypeScript without a typecheck scrip
 Swift and .NET typecheck with the build. No build file (`scripts.build`, `Makefile`, `Cargo.toml`,
 `go.mod`, `Package.swift`, `.csproj`) → evidence "no build step".
 
-**Local or CI** (the machine is shared): a workflow that runs on the PR branch (`pull_request`, or `push`
+**Local or CI**: a workflow that runs on the PR branch (`pull_request`, or `push`
 without a branch filter) and runs a check → that CI job is its full run. Locally only what the diff
 reaches: new and changed test files and the tests of changed modules (`vitest related --run <files>`,
 `jest --findRelatedTests <files>`), lint on the changed files,
@@ -137,7 +137,7 @@ the diff decides, not `@type:`. **Screenshots** (UX, Polish review): the running
 **The project's axe (or similar) specs** run on the changed views with the screenshots and after each fix round that changes UI files, not only in Step D; violations are Accessibility review findings.
 
 **Analyzer dispatch** (also `/dev check`, Milestone End, `/dev ui`). Never open `analyzers/CONTRACT.md`
-or the analyzer file: this paragraph suffices. The
+or the analyzer file. The
 prompt names both by absolute path (`$DEV_DIR/analyzers/…`) for the subagent to read, then gives the
 mode (`phase`; `fix` = Step B's fix diff only; `full`), the file list and, for `phase`/`fix`, the diff
 as a file, untracked files included (`git ls-files --others --exclude-standard`), the requirement,
@@ -162,8 +162,8 @@ the acceptance criteria (C1, C2, …) and returns a verdict table first —
 required, (c) implemented but probably wrong, (d) acceptance criterion without a test. (a), (c), (d)
 are critical, (b) is a note. For each (d) it writes the test and **sees it red once** (break the
 checked code, test red, restore, test green) and returns the test as a patch with that evidence.
-Dispatch it with `isolation: "worktree"` (an OpenBot task: `runtime.md`, "Subagent worktrees"), the phase HEAD sha and, as a second file, `git diff HEAD` plus untracked files: its
-worktree may start elsewhere, so it first runs `git checkout --detach <sha>`,
+Dispatch it with `isolation: "worktree"` (an OpenBot task: `runtime.md`, "Subagent worktrees"), the phase HEAD sha and, as a second file, `git diff HEAD` plus untracked files: it
+first runs `git checkout --detach <sha>`,
 then applies only that second file.
 Patch saved: `git worktree remove --force <path>`, `git branch -D` its own agent branch only. Simplicity never removes a
 requirement: a dropped criterion, error handling, trust-boundary validation, or security or
@@ -211,9 +211,10 @@ substitute counts (same analyzer in another subagent, or an equivalent tool), ne
   register, however late or small. Two analyses, or finder and fixer, disagree → the requirement's wording decides,
   else ask the user (once per run).
 - **New approach, not another patch:** a finding or its fix's regression still open after 3 attempts, or the third round
-  with the same kind of defect in new places → a critical-tier root-cause pass (`superpowers:systematic-debugging`) lists
-  every place; one dispatch fixes all at the cause (shared part, redesign, removal) with one guard test; attempts
-  restart. A cause that needs a product choice → `QUESTION` about that choice, never about the rounds.
+  with the same kind of defect in new places → a critical-tier root-cause pass (`superpowers:systematic-debugging`,
+  `Root-cause pass (critical: <reason>)`) only searches; its brief names the cause, every place, one guard test;
+  one dispatch fixes all at the cause (shared part, redesign, removal), not sensitive: `build-chain.py --attempt cause`
+  first; attempts restart. A cause that needs a product choice → `QUESTION` about that choice, never about the rounds.
 
 ## Step C — Similar-bugs
 

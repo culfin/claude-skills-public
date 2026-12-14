@@ -79,7 +79,8 @@ class DevDocsTests(unittest.TestCase):
         # v4.55.0: the tier follows the attempts on the same finding, not the round number (78 % of the fable
         # tokens of a week went to fix agents in round 4 and later; a new simple finding in round 5 got fable).
         self.assertIn("| Fix agent (gate) | by attempt at the same finding (`gate.md`): 1 **standard**, 2 "
-                      "and 3 **capable**, sensitive 3 **critical** (`sensitive: <subject>` in `description`); a round takes its highest |", m)
+                      "and 3 **capable**, sensitive 3 **critical** (`sensitive: <subject>` in `description`); a round takes its highest; "
+                      "at the cause (`Fix agent (cause: <finding>)`) **capable**, sensitive **critical** |", m)
         self.assertIn("`description` `Fix agent (attempt 4: Task <N>)`, rounds 4–5",
                       " ".join(text("execution-waves.md").split()))
         self.assertIn("**name a capable or critical tier's reason in `description`** (`Fix agent (attempt 3: F3)`, "
@@ -800,7 +801,7 @@ class DevDocsTests(unittest.TestCase):
         # to CI only when "rules" said so, and then the item waited for the SHA green in an extra commit; the
         # eval's baseline ran the whole suite locally 6/6 ("no project rule sends full runs to CI").
         gate = " ".join(text("gate.md").split())
-        for needle in ("**Local or CI** (the machine is shared): a workflow that runs on the PR branch (`pull_request`, "
+        for needle in ("**Local or CI**: a workflow that runs on the PR branch (`pull_request`, "
                        "or `push` without a branch filter) and runs a check → that CI job is its full run.",
                        "Locally only what the diff reaches: new and changed test files and the tests of changed modules",
                        "never the whole suite, lint or build.", "Evidence `<n> passed; full: CI <job>`",
@@ -911,7 +912,7 @@ class DevDocsTests(unittest.TestCase):
         # v4.5.0: the contract is for the analyzer subagents; the dispatcher's part lives in gate.md.
         gate = " ".join(text("gate.md").split())
         self.assertIn("**Analyzer dispatch**", gate)
-        self.assertIn("Never open `analyzers/CONTRACT.md` or the analyzer file: this paragraph suffices", gate)
+        self.assertIn("Never open `analyzers/CONTRACT.md` or the analyzer file.", gate)
         self.assertIn("by absolute path", gate)
         for needle in ("the diff as a file", "untracked files included", "the requirement", "page kind",
                        "`models.md`", "Ask for refutation", "`Result:` line is the item's evidence"):
@@ -1405,7 +1406,7 @@ class DevDocsTests(unittest.TestCase):
         self.assertIn("At its end a Shell runner, given the log and the exit code you got, verifies it (`runner.md`, \"Merge\"); act on its verdict, not on the raw log", lead)
         self.assertIn("act on its verdict, not on the raw log: `<reg> merge-end <repo> <N> --exit <code> --on-main <yes|no>`", lead)
         self.assertIn("`runner.md`", " ".join(text("SKILL.md").split()))
-        self.assertIn("the Shell runner too, even if it also says security or spec", " ".join(text("runtime.md").split()))
+        self.assertIn("(`models.md`, the Shell runner too)", " ".join(text("runtime.md").split()))
 
     def test_servers_a_check_started_stop_right_after_it(self):
         # v4.59.0 (machine overload): next-server with 3 cores and 5 GB stayed up after the check; the old rule said
@@ -1440,11 +1441,11 @@ class DevDocsTests(unittest.TestCase):
         # (Sol quota permitting) -> Kimi -> Claude; a task the owner waits for skips only Kimi; `builder: claude` wins.
         m = " ".join(text("models.md").split())
         r = " ".join(text("runtime.md").split())
-        self.assertIn("| Build chain: Codex, Kimi (OpenCode Go) | Implementer, Fix agent attempts 1 and 2, not "
+        self.assertIn("| Build chain: Codex, Kimi (OpenCode Go) | Implementer, Fix agent attempts 1, 2, cause, not "
                       "sensitive: first `scripts/build-chain.py`, `runtime.md` |", m)
         # Owner 2026-12-14: the second attempt at a finding is Codex's while it has room, then Claude (not Kimi).
-        self.assertIn("**Only the Implementer and the Fix agent** (attempts 1 and 2)", r)
-        self.assertIn("--out <file> --attempt <1|2>`", r)
+        self.assertIn("**Only the Implementer and the Fix agent** (attempts 1, 2, cause)", r)
+        self.assertIn("--out <file> --attempt <1|2|cause>`", r)
         self.assertIn("## Build chain: Codex, Kimi, Claude", r)
         self.assertIn("**Only the Implementer and the Fix agent**", r)
         self.assertIn("reviews, gate verdicts, the Security review, Spec checks, debug, decisions and the Shell "
@@ -1635,7 +1636,7 @@ class DevDocsTests(unittest.TestCase):
         self.assertIn("Claude implementer, capable tier: `(sensitive: <subject>)` |", lean)
         self.assertIn("Claude, `(ui)` in the `description` |", lean)
         r = " ".join(text("runtime.md").split())
-        self.assertIn("an Implementer or Fix agent (attempts 1 and 2) without its reason to skip the build chain (`execution.md`)", r)
+        self.assertIn("an Implementer or Fix agent (attempts 1, 2, cause) without its reason to skip the build chain (`execution.md`)", r)
         setup_md = " ".join((DEV.parent / "SETUP.md").read_text().split())
         self.assertIn("build chain", setup_md.split("## `/dev` model hook")[1].split("## `/dev` UI question hook")[0])
 
@@ -1655,6 +1656,22 @@ class DevDocsTests(unittest.TestCase):
             self.assertIn(s, step_b)
         self.assertNotIn("against the wave's `@state`", step_b)
         self.assertIn("It numbers the acceptance criteria (C1, C2, …) and returns a verdict table first", step_a)
+
+    def test_fable_searches_the_cause_and_the_chain_fixes_it(self):
+        # v4.85.0 (owner 2026-12-14, "Fable sucht, Codex repariert"): Opus missed places Fable found (75 % vs 88 %),
+        # so the root-cause pass stays critical and only searches; the one fix at the cause goes to the build chain
+        # first when not sensitive, Claude reviews it as always; sensitive fixes stay with Claude.
+        flat = lambda f: " ".join(text(f).split())
+        g, m, r = flat("gate.md"), flat("models.md"), flat("runtime.md")
+        self.assertIn("a critical-tier root-cause pass (`superpowers:systematic-debugging`, `Root-cause pass (critical: <reason>)`) "
+                      "only searches; its brief names the cause, every place, one guard test", g)
+        self.assertIn("one dispatch fixes all at the cause (shared part, redesign, removal), not sensitive: "
+                      "`build-chain.py --attempt cause` first", g)
+        self.assertIn("at the cause (`Fix agent (cause: <finding>)`) **capable**, sensitive **critical**", m)
+        self.assertIn("Implementer, Fix agent attempts 1, 2, cause, not sensitive", m)
+        self.assertIn("`--attempt cause` for the fix at the cause: Codex, Kimi, then Claude", r)
+        # health or payroll data in a `ui` task is sensitive too (Codex review): the builder rule names them
+        self.assertIn("SQL, server, deploy files, secrets, a critical Security subject in `models.md`) use the chain", r)
 
     def test_word_budget(self):
         # Keep /dev lean: hot path read on every phase (models.md included since v4), whole skill not above v2.

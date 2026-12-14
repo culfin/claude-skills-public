@@ -41,6 +41,10 @@ triage, research subagents) that it is enforced here instead of only written dow
 - v4.78.0 (owner 2026-12-14): fix agents were 23 % of four days' Claude use, a fable third attempt the largest part.
   Attempt 2 at a finding goes to the build chain first too (`--attempt 2`), and the attempt number alone no longer lifts
   fable: attempt 3 is opus; fable needs `sensitive: <subject>` at attempt 3 or higher, or `critical: <reason>` (the root-cause pass).
+- v4.85.0 (owner 2026-12-14, "Fable sucht, Codex repariert"): the root-cause pass stays critical and only searches; the
+  one fix at the cause (a Fix agent naming `cause:`, root cause or Ursache, whatever its attempt number: attempts restart)
+  goes to the build chain first (`--attempt cause`), then Claude at capable; fable only when sensitive. On 13.12.2026
+  three of four such fixes ran on fable inside the pass ("Fix agent (attempt 4: ...), root-cause pass").
 - `effort` is not required: the hook input has no tool schema or host version, and hosts without the
   parameter (Claude Code before 2.1.292, Codex) could never satisfy it. The deny reason names the tier's effort.
 - `subagent_type: "fork"` passes: a fork always runs on the parent's model and ignores `model`.
@@ -66,7 +70,8 @@ FABLE_REASON = ("Fable = critical tier (models.md; " + TIERS + "): a fable dispa
                 "`(critical: <reason>)` as in `Security review (critical: sign-in)` (sign-in, permissions, payments, "
                 "crypto, secrets, health or personal data, shared-data migration), a Fix agent at the third attempt on "
                 "the same sensitive finding `Fix agent (attempt 3, sensitive: payments: F3)`, a Spec checker with a Domain model, `/dev debug`, or a "
-                "Security review in a pre-release scan (Milestone End and other scans, a bare \"full\" too, are capable). "
+                "Security review in a pre-release scan (Milestone End and other scans, a bare \"full\" too, are capable); "
+                "a fix at the cause only when sensitive. "
                 "No such reason: retry with `model: opus` (capable, effort high).")
 EXPLORE_REASON = ("`subagent_type: Explore` is standard tier at most (read-only search, models.md; "
                   + TIERS.split(", ")[1] + "), whatever `description` says: retry the same call with `model: sonnet` "
@@ -78,10 +83,11 @@ RUNNER_REASON = ("Shell runner (runner.md) is cheap tier (models.md; " + TIERS.s
 FIX_REASON = (" Fix agent: the tier follows the attempts on the same finding, not the round: attempt 1 standard "
               "(sonnet); attempts 2 and 3 capable (opus), a sensitive attempt 3 critical (fable), named in `description`: "
               "`Fix agent (attempt 3: F3)`; a round takes its highest attempt.")
-CHAIN_REASON = ("DEV-BUILD-CHAIN: Codex builds first (runtime.md \"Build chain\"). This Implementer / Fix agent (attempts 1 and 2) names no "
+CHAIN_REASON = ("DEV-BUILD-CHAIN: Codex builds first (runtime.md \"Build chain\"). This Implementer / Fix agent (attempts 1, 2, cause) names no "
                 "reason why Claude builds. Not sensitive → do not dispatch it; commit what is open, then in the clean "
                 "task worktree, in the background: `python3 \"$DEV_DIR/scripts/build-chain.py\" run --brief <file> "
-                "--head <sha> --out <file> --attempt <1|2>` (`--out` outside the worktree; 2 = a second attempt at a finding). A Claude agent only with its reason in `description`: "
+                "--head <sha> --out <file> --attempt <1|2|cause>` (`--out` outside the worktree; 2 = a second attempt at a finding; cause = the one "
+                "fix at the cause after a root-cause pass, which only searches). A Claude agent only with its reason in `description`: "
                 "`(chain: claude, <its reasons>)` after the chain printed `route: claude` or failed; `(finish: <gap>)` for the rest of a "
                 "started build; `(sensitive: <subject>)`, with the colon, for auth, security, migration, data, SQL, server, deploy "
                 "files or secrets; `(attempt 3: <finding>)` for a third attempt at the same finding; `(ui)` only with `flow: lean`. Model: sonnet, opus for attempt 2 (models.md); a sensitive Implementer may run on "
@@ -152,6 +158,19 @@ FABLE = re.compile(r"fable", re.I)
 # Reasons that lift a fable (critical) dispatch, v4.57.0; each as models.md / commands.md / gate.md word them.
 CRITICAL_MARK = re.compile(r"(?<![\w-])(?<!not )(?<!non )(?:critical|kritisch)\s*:\s*[^\s)]", re.I)
 PRE_RELEASE = re.compile(r"pre-?release", re.I)
+# The one fix at the cause after a root-cause pass (gate.md, v4.85.0): a build role that names the cause.
+CAUSE = re.compile(r"\bcause\s*[:,)]|\broot[-\s]?cause\b|\bat\s+the\s+cause\b|\bursache\b", re.I)
+CRITICAL_SENSITIVE = re.compile(_NOT + r"\b(?:critical|kritisch)\s*:[^)]*?" + SENSITIVE_SUBJECT, re.I)
+
+
+def cause_fix(desc):
+    if any(p.search(desc) for p in (RUNNER_ROLE, TRIAGE_ROLE, SECURITY_ROLE)):
+        return False   # a review or runner that only mentions the fixer
+    return bool(CAUSE.search(desc) and (FIX_BUILD.search(desc) or FIX_AGENT_NAME.search(desc)))
+
+
+def cause_sensitive(desc):
+    return bool(SENSITIVE_MARK.search(desc) or CRITICAL_SENSITIVE.search(desc))
 
 
 def max_attempt(desc):
@@ -174,6 +193,8 @@ def chain_skipped(desc):
         return False
     if not (IMPLEMENTER.search(desc) or FIX_BUILD.search(desc)):
         return False
+    if cause_fix(desc):
+        return not (cause_sensitive(desc) or CHAIN_MARK.search(desc))
     return max_attempt(desc) < 3 and not (SENSITIVE_MARK.search(desc) or CHAIN_MARK.search(desc))
 
 
@@ -209,6 +230,8 @@ def capped_reason(desc, model=""):
         return None
     if sensitive_implementer(desc) and not FABLE.search(model):
         return None
+    if cause_fix(desc):
+        return None
     if FIX_AGENT.search(desc):
         return None if max_attempt(desc) >= 2 else CEILING_REASON + FIX_REASON
     if SECURITY_ANYWHERE.search(desc) or (SPEC_CHECK.search(desc) and DOMAIN_MODEL.search(desc)):
@@ -222,6 +245,8 @@ def capped_reason(desc, model=""):
 
 def fable_reason_missing(desc):
     """True when a fable dispatch names none of the reasons models.md gives for the critical tier."""
+    if cause_fix(desc):
+        return not cause_sensitive(desc)
     if CRITICAL_MARK.search(desc) or DEBUG_ROLE.search(desc):
         return False
     if SPEC_CHECK.search(desc) and DOMAIN_MODEL.search(desc):
