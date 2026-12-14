@@ -1352,6 +1352,19 @@ class CodexBuildTests(unittest.TestCase):
         self.assertEqual(len(self.calls("check")), 2)
         cache.chmod(0o700)
 
+    def test_the_callers_wait_loop_in_the_worktree_is_no_leftover(self):
+        # 2026-12-14: a caller polling for the result from the worktree (`until ...; do sleep 5; done`) starts a new
+        # `sleep` with its cwd there after every kill: each such build was thrown away as "left processes running".
+        loop = subprocess.Popen(["/bin/sh", "-c", "while :; do sleep 0.2; done"], cwd=self.root)
+        try:
+            rc, out, err = self.run_build("edit")
+            self.assertEqual(rc, 0, out + err)
+            self.assertNotIn("killed:", self.out.read_text())
+            self.assertIsNone(loop.poll())
+        finally:
+            loop.kill()
+            loop.wait()
+
     def test_process_group_member_is_killed(self):
         rc, out, err = self.run_build("edit,pgchild")
         self.assertEqual(rc, 0, out + err)

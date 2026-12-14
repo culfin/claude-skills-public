@@ -249,9 +249,20 @@ class BuildChainTests(unittest.TestCase):
         self.assertEqual(rc, 2)
         self.assertEqual(self.calls(), [])
 
-    def test_a_usage_error_of_codex_build_names_its_reason(self):
+    def test_a_wrong_call_is_an_error_to_correct_and_never_routes_to_claude(self):
+        # 2026-12-14: 25 of 35 "route: claude" in five days were a dirty worktree or --out inside it, not a failed build
         rc, out, err = self.run_chain(FAKE_codex_build="usage")
-        self.assertIn("codex: fallback: usage: worktree is not at --head", out)
+        self.assertEqual(rc, 2, out + err)
+        self.assertNotIn("route:", out)
+        self.assertEqual(self.calls(), [("codex", "build")])
+        self.assertIn("call error: usage: worktree is not at --head", self.last_line(out))
+        self.assertIn("run the chain again", self.last_line(out))
+
+    def test_a_wrong_call_reported_by_kimi_is_an_error_too(self):
+        rc, out, err = self.run_chain(FAKE_codex_build="crash", FAKE_kimi_run="usage")
+        self.assertEqual(rc, 2, out + err)
+        self.assertNotIn("route:", out)
+        self.assertIn("call error:", self.last_line(out))
 
     def test_help_names_the_order_and_the_exceptions(self):
         p = subprocess.run([sys.executable, str(SCRIPT), "--help"], capture_output=True, text=True)
