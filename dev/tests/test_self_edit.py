@@ -8,7 +8,7 @@ line: bash parses the whole function before it runs it, and the last line ends t
 reads the file again. The ci-watch.sh test edits the running file during git rev-parse, before the
 polling loop, and repeats the scenario on the same script without its wrapper as a negative control.
 test_codex_build.py and test_codex_review.py cover the build and review scripts. The Bash guard
-checks that every entry script defines only main before the final invocation.
+parses each entry script without running it to check that it defines only main before the final invocation.
 """
 import os
 import re
@@ -23,17 +23,6 @@ REPO = Path(__file__).resolve().parents[2]
 DEV = REPO / "dev"
 LAST = 'main "$@"; exit $?'
 EDIT = "# changed while it ran\n"
-CHECK_STRUCTURE = r'''
-f=$1
-report=$2
-src=$(sed '$d' "$f") || exit 2
-shopt -s extdebug
-set -T
-trap 'case $BASH_COMMAND in "eval \"\$src\""|"trap - DEBUG") ;; *) printf "cmd:%s\n" "$BASH_COMMAND" >>"$report"; false ;; esac' DEBUG
-eval "$src"
-trap - DEBUG
-declare -F | sed 's/^declare -f /fn:/'
-'''
 
 
 def entry_scripts():
@@ -46,18 +35,20 @@ def entry_scripts():
 
 class SelfEditGuard(unittest.TestCase):
     def assert_entry_script(self, path):
-        last_line = path.read_bytes().removesuffix(b"\n").rsplit(b"\n", 1)[-1]
-        self.assertEqual(last_line, LAST.encode(), "last line")
+        lines = path.read_bytes().decode().removesuffix("\n").split("\n")
+        self.assertEqual(lines[-1], LAST, "last line")
+        self.assertEqual(lines[-2:-1], ["}"], "top-level structure")
+        main_start = next(i for i, line in enumerate(lines)
+                          if line.strip() and not line.lstrip().startswith("#"))
+        self.assertEqual(lines[main_start], "main() {", "top-level structure")
+
+        body = "\n".join(lines[main_start + 1:-2]) + "\n"
+        body_syntax = subprocess.run(["bash", "-n"], input=body, capture_output=True,
+                                     text=True, timeout=30)
+        self.assertEqual(body_syntax.returncode, 0, f"top-level structure: {body_syntax.stderr}")
         syntax = subprocess.run(["bash", "-n", str(path)], stdin=subprocess.DEVNULL,
-                                capture_output=True, text=True)
+                                capture_output=True, text=True, timeout=30)
         self.assertEqual(syntax.returncode, 0, syntax.stderr)
-        with tempfile.TemporaryDirectory() as t:
-            report = Path(t) / "report"
-            structure = subprocess.run(["bash", "-c", CHECK_STRUCTURE, "check", str(path), str(report)],
-                                       stdin=subprocess.DEVNULL, capture_output=True)
-            self.assertEqual(structure.returncode, 0, f"top-level structure: {structure.stderr!r}")
-            self.assertEqual(structure.stdout, b"fn:main\n", "top-level structure")
-            self.assertEqual(report.read_bytes() if report.exists() else b"", b"", "top-level structure")
 
     def test_every_entry_script_runs_its_body_from_one_parsed_main(self):
         scripts = entry_scripts()
@@ -76,14 +67,19 @@ class SelfEditGuard(unittest.TestCase):
                 "conditional command": good + f"if true; then touch {shlex.quote(str(marker))}; fi\n",
                 "redirected group": good + f"{{ sleep 60; touch {shlex.quote(str(marker))}; }} >/dev/null 2>&1\n",
                 "extra function": good + "helper() {\n:\n}\n",
+                "loop": good + "while :; do break; done\n",
+                "trap off": good + "trap - DEBUG\nsleep 0\n",
+                "grouped main": f"{{ main() {{ :; }}; }} > {shlex.quote(str(marker))}\n",
+                "trailing helper": "main() {\n:\n}\nsleep 1\nx() {\n:\n}\n",
             }
             path.write_text(good + LAST + "\n")
             self.assert_entry_script(path)
             for name, body in samples.items():
                 with self.subTest(sample=name):
                     path.write_text(body + LAST + "\n")
-                    with self.assertRaisesRegex(AssertionError, "top-level structure"):
+                    with self.assertRaises(AssertionError) as error:
                         self.assert_entry_script(path)
+                    self.assertRegex(str(error.exception), "top-level structure|last line")
                     self.assertFalse(marker.exists())
 
 
