@@ -1058,6 +1058,51 @@ class CodexBuildTests(unittest.TestCase):
         self.assertEqual((near / "report.md").read_text(), "neighbour\n")
         self.assertEqual(self.status(), "")
 
+    def test_an_out_name_ending_in_a_line_break_never_touches_its_neighbour(self):
+        near = self.base / "report.md"
+        near.write_text("neighbour\n")
+        self.out = self.base / "report.md\n"
+        rc, out, err = self.run_build("edit")
+        self.assertEqual(rc, 2, out + err)
+        self.assertEqual(near.read_text(), "neighbour\n")
+        self.assertEqual(self.status(), "")
+
+    def test_an_out_folder_named_dash_is_the_folder_not_the_previous_directory(self):
+        (self.root / "-").mkdir()
+        with open(self.root / ".git" / "info" / "exclude", "a") as fh:
+            fh.write("-/\n")
+        sibling = self.base / "sibling"
+        sibling.mkdir()
+        (sibling / "report").write_text("neighbour\n")
+        self.out = Path("-/report")
+        rc, out, err = self.run_build("edit", OLDPWD=str(sibling))
+        self.assertEqual(rc, 2, out + err)
+        self.assertIn("--out inside the worktree", err)
+        self.assertEqual((sibling / "report").read_text(), "neighbour\n")
+
+    def test_an_out_inside_a_separate_git_dir_is_refused(self):
+        meta, clone = self.base / "meta", self.base / "clone"
+        git(self.base, "clone", "-q", f"--separate-git-dir={meta}", str(self.root), str(clone))
+        self.root = clone
+        head = (meta / "HEAD").read_text()
+        self.out = meta / "HEAD"
+        rc, out, err = self.run_build("edit")
+        self.assertEqual(rc, 2, out + err)
+        self.assertEqual((meta / "HEAD").read_text(), head)
+
+    def test_a_git_dir_with_a_line_break_is_refused(self):
+        for name in ("me\nta", "me\rta"):
+            with self.subTest(repr(name)):
+                clone = self.base / f"clone-{len(name)}-{name.encode().hex()}"
+                git(self.base, "clone", "-q", f"--separate-git-dir={self.base / name}", str(self.main), str(clone))
+                self.root = clone
+                self.out.write_text("keep\n")
+                rc, out, err = self.run_build("edit")
+                self.assertEqual(rc, 2, out + err)
+                self.assertIn("line break", err)
+                self.assertEqual(self.out.read_text(), "keep\n")
+                self.assertEqual(git(clone, "status", "--porcelain", "-uall"), "")
+
     def test_task_hook_change_is_refused(self):
         rc, out, err = self.run_build("hooks", ["--allow", "*"], script=TASK)
         self.assertEqual(rc, 3, out + err)

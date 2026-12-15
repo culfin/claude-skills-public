@@ -596,6 +596,47 @@ class CodexReviewTests(unittest.TestCase):
         self.assertEqual((near / "review.md").read_text(), "neighbour\n")
         self.assertEqual(self.calls(), [])
 
+    def test_an_out_name_ending_in_a_line_break_never_touches_its_neighbour(self):
+        near = self.root.parent / "review.md"
+        near.write_text("neighbour\n")
+        rc, out, err = self.run_review(out=self.root.parent / "review.md\n")
+        self.assertEqual(rc, 2, out + err)
+        self.assertEqual(near.read_text(), "neighbour\n")
+        self.assertEqual(self.calls(), [])
+
+    def test_an_out_folder_named_dash_is_the_folder_not_the_previous_directory(self):
+        (self.root / "-").mkdir()
+        sibling = self.root.parent / "sibling"
+        sibling.mkdir()
+        (sibling / "review").write_text("neighbour\n")
+        rc, out, err = self.run_review(out=Path("-/review"), OLDPWD=str(sibling))
+        self.assertEqual((sibling / "review").read_text(), "neighbour\n")
+
+    def test_an_out_inside_a_separate_git_dir_is_refused(self):
+        meta, clone = self.root.parent / "meta", self.root.parent / "clone"
+        subprocess.run(["git", "clone", "-q", f"--separate-git-dir={meta}", str(self.root), str(clone)],
+                       check=True, capture_output=True)
+        head = (meta / "HEAD").read_text()
+        p = subprocess.run(self.args(out=meta / "HEAD"), cwd=clone, capture_output=True, text=True,
+                           env=self.env(), timeout=60)
+        self.assertEqual(p.returncode, 2, p.stdout + p.stderr)
+        self.assertEqual((meta / "HEAD").read_text(), head)
+        self.assertEqual(self.calls(), [])
+
+    def test_a_git_dir_with_a_line_break_is_refused(self):
+        for i, name in enumerate(("me\nta", "me\rta")):
+            with self.subTest(repr(name)):
+                clone = self.root.parent / f"clone{i}"
+                subprocess.run(["git", "clone", "-q", f"--separate-git-dir={self.root.parent / name}",
+                                str(self.root), str(clone)], check=True, capture_output=True)
+                self.out.write_text("keep\n")
+                p = subprocess.run(self.args(), cwd=clone, capture_output=True, text=True, env=self.env(),
+                                   timeout=60)
+                self.assertEqual(p.returncode, 2, p.stdout + p.stderr)
+                self.assertIn("line break", p.stderr)
+                self.assertEqual(self.out.read_text(), "keep\n")
+                self.assertEqual(self.calls(), [])
+
     # Review Focus 1: exit 0 without having read anything is a fallback, not "no findings"
     def test_exit0_but_unverified_is_fallback(self):
         cases = {

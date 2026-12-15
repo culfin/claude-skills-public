@@ -110,6 +110,9 @@ FAKE = textwrap.dedent('''\
         subprocess.run(["git", "add", "c.txt"], check=True)
         subprocess.run(["git", "-c", "user.email=a@b.c", "-c", "user.name=x", "commit", "-qm", "model commit"], check=True)
         open("d.txt", "w").write("d\\n")
+    elif mode == "relink":          # points the worktree's .git file at another git dir
+        open("a.txt", "w").write("a\\n")
+        open(".git", "w").write("gitdir: " + os.environ["FAKE_RELINK"] + "\\n")
     elif mode == "config":
         open("a.txt", "w").write("a\\n")
         subprocess.run(["git", "config", "core.hooksPath", "/tmp/x"], check=True)
@@ -448,6 +451,42 @@ class OpencodeTaskTests(unittest.TestCase):
             self.assertIn(word, r.stdout)
             git(self.work, "checkout", "-q", "--detach", self.head, check=False)
             git(self.work, "branch", "-D", "other", check=False)
+
+    def test_a_worktree_relinked_to_another_git_dir_is_unsafe_and_kept(self):
+        other = self.t / "work2"
+        git(self.repo, "worktree", "add", "-q", "--detach", str(other), self.head)
+        for target in (self.repo / ".git" / "worktrees" / "work2", self.t / "me\nta"):
+            with self.subTest(target=repr(str(target))):
+                (self.work / ".git").write_text(f"gitdir: {self.repo / '.git' / 'worktrees' / 'work'}\n")
+                git(self.work, "clean", "-qfd")
+                r = self.run_task(env={"FAKE_kimi": "relink", "FAKE_RELINK": str(target),
+                                       "DEV_OPENCODE_PASS_ENV": self.env["DEV_OPENCODE_PASS_ENV"] + ",FAKE_RELINK"})
+                self.assertEqual(r.returncode, 3, r.stdout + r.stderr)
+                self.assertIn("unsafe", r.stdout + self.out.read_text())
+                self.assertTrue((self.work / "a.txt").exists())        # left for the caller to inspect
+
+    def test_an_out_path_through_a_symlink_and_dot_dot_is_where_the_file_system_puts_it(self):
+        a, b = self.t / "A", self.t / "B"
+        (b / "sub").mkdir(parents=True)
+        a.mkdir()
+        (a / "link").symlink_to(b / "sub")
+        self.out = Path(f"{a}/link/../report")
+        r = self.run_task()
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertTrue((b / "report").exists())
+        self.assertFalse((a / "report").exists())
+
+    def test_a_git_dir_with_a_line_break_is_refused(self):
+        for i, name in enumerate(("me\nta", "me\rta")):
+            with self.subTest(repr(name)):
+                clone = self.t / f"clone{i}"
+                git(self.t, "clone", "-q", f"--separate-git-dir={self.t / name}", str(self.repo), str(clone))
+                self.out.write_text("keep\n")
+                r = self.run_task(cwd=clone)
+                self.assertEqual(r.returncode, 2, r.stdout + r.stderr)
+                self.assertIn("line break", r.stdout + r.stderr)
+                self.assertEqual(self.out.read_text(), "keep\n")
+                self.assertEqual(self.calls(), [])
 
     def test_new_ignored_paths_removed_on_fallback_old_ones_stay(self):
         (self.work / "node_modules").mkdir()
