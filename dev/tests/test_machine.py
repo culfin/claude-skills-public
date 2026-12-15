@@ -1,12 +1,17 @@
+import fcntl
 import json
 import os
 import socket
 import subprocess
 import sys
+import tempfile
 import time
 from pathlib import Path
 
 SCRIPT = Path(__file__).resolve().parents[1] / "scripts" / "machine.py"
+_PORT_SLICE_COUNT = 40
+_PORT_SLICE_SIZE = 250
+_port_slice = None
 _port_offset = 0
 
 
@@ -16,12 +21,27 @@ def m(tmp_path, *args, **env):
     return subprocess.run([sys.executable, str(SCRIPT), *args], capture_output=True, text=True, env=e, timeout=30)
 
 
+def _claim_port_slice():
+    lock_dir = Path(tempfile.gettempdir()) / "dev-tests-port-slices"
+    lock_dir.mkdir(exist_ok=True)
+    for n in range(_PORT_SLICE_COUNT):
+        lock = (lock_dir / f"{n}.lock").open("a")
+        try:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            lock.close()
+            continue
+        return 20000 + n * _PORT_SLICE_SIZE, lock
+    raise RuntimeError(f"All {_PORT_SLICE_COUNT} test port slices are held by other test processes")
+
+
 def free_range():
-    """Keep parallel workers in separate port slices because --stop acts host-wide."""
-    global _port_offset
-    worker = int(os.environ.get("PYTEST_XDIST_WORKER", "gw0")[2:])
-    slice_start = 20000 + (worker % 40) * 250
-    start_count = 250 - 50
+    """Give each parallel test process its own ports because port free --stop acts host-wide."""
+    global _port_slice, _port_offset
+    if _port_slice is None:
+        _port_slice = _claim_port_slice()
+    slice_start, _ = _port_slice
+    start_count = _PORT_SLICE_SIZE - 50
     for step in range(start_count):
         offset = (_port_offset + step) % start_count
         port = slice_start + offset
@@ -32,7 +52,7 @@ def free_range():
                 continue
         _port_offset = (offset + 51) % start_count
         return port
-    raise RuntimeError(f"No bindable start port in gw{worker}'s test port slice {slice_start}–{slice_start + 249}")
+    raise RuntimeError(f"No bindable start port in test port slice {slice_start}–{slice_start + _PORT_SLICE_SIZE - 1}")
 
 
 def test_port_take_is_unique_and_stable_per_holder(tmp_path):
