@@ -256,8 +256,9 @@ dev/tests/check-setup.sh                                     # your Claude Code 
 The suite needs pytest; `uv run --with pytest --with pytest-xdist` brings both without an install, or use
 `python3 -m pytest …` where they are installed. pytest-xdist runs it in eight worker processes (`-n 8`);
 `--dist worksteal` moves queued tests to idle workers, which shortens the idle tail (a running test is not moved).
-The tests do not depend on each other or on their order; each works in its own temporary directory, and tests that
-use ports take them from a range their test process holds alone. Without `-n 8 --dist worksteal` the same suite runs serially.
+The tests do not depend on each other or on their order. Each works in its own temporary directory. The machine tests,
+which stop servers by port, take their ports from a range their test process holds alone; other servers in tests
+keep the port the system gave them bound. Without `-n 8 --dist worksteal` the same suite runs serially.
 `python3 -m unittest discover -s dev/tests -p "test_*.py"` also runs everything in `dev/tests`
 without pytest in that python: the pytest-style modules run through `dev/tests/test_pytest_modules.py`, and the
 tests that need pytest use a temporary `uv` venv (`dev/tests/pytest_support.py`). A parallel run takes about 3 to 4

@@ -1,11 +1,13 @@
+import errno
 import fcntl
 import json
 import os
 import socket
+import stat
 import subprocess
 import sys
-import tempfile
 import time
+from contextlib import suppress
 from pathlib import Path
 
 SCRIPT = Path(__file__).resolve().parents[1] / "scripts" / "machine.py"
@@ -22,21 +24,44 @@ def m(tmp_path, *args, **env):
 
 
 def _claim_port_slice():
-    lock_dir = Path(tempfile.gettempdir()) / "dev-tests-port-slices"
-    lock_dir.mkdir(exist_ok=True)
+    uid = os.getuid()
+    lock_dir = Path("/tmp") / f"dev-tests-port-slices-{uid}"
+    try:
+        lock_dir.mkdir(mode=0o700, exist_ok=True)
+    except FileExistsError:
+        pass  # lstat below diagnoses an existing non-directory
+    directory = os.lstat(lock_dir)
+    if not stat.S_ISDIR(directory.st_mode) or directory.st_uid != uid:
+        raise RuntimeError(f"Test port slice lock directory {lock_dir} must be a real directory owned by uid {uid}")
     for n in range(_PORT_SLICE_COUNT):
-        lock = (lock_dir / f"{n}.lock").open("a")
+        path = lock_dir / f"{n}.lock"
         try:
-            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            fd = os.open(path, os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW | os.O_NONBLOCK, 0o600)
+        except OSError as exc:
+            if exc.errno == errno.ELOOP:
+                raise RuntimeError(f"Test port slice lock {path} is a symlink") from exc
+            raise
+        try:
+            lock = os.fstat(fd)
+            if not stat.S_ISREG(lock.st_mode) or lock.st_uid != uid:
+                raise RuntimeError(f"Test port slice lock {path} must be a regular file owned by uid {uid}")
+            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
         except BlockingIOError:
-            lock.close()
+            os.close(fd)
             continue
-        return 20000 + n * _PORT_SLICE_SIZE, lock
+        except BaseException:
+            os.close(fd)
+            raise
+        return 20000 + n * _PORT_SLICE_SIZE, fd
     raise RuntimeError(f"All {_PORT_SLICE_COUNT} test port slices are held by other test processes")
 
 
 def free_range():
-    """Give each parallel test process its own ports because port free --stop acts host-wide."""
+    """Give each parallel test process its own ports because port free --stop acts host-wide.
+
+    Ports 20000-29999 lie below the default ephemeral ranges (macOS 49152+, Linux 32768+),
+    so the kernel does not assign them to bind(0). A host configured otherwise breaks this assumption.
+    """
     global _port_slice, _port_offset
     if _port_slice is None:
         _port_slice = _claim_port_slice()
@@ -405,13 +430,26 @@ class Server:
         if name:  # the server shows up in `ps` under this name
             argv = ["bash", "-c", 'exec -a "$0" "$@"', name, *argv]
         self.proc = subprocess.Popen(argv, start_new_session=True)
-        for _ in range(100):
-            with socket.socket() as s:
-                s.settimeout(0.2)
-                if s.connect_ex(("127.0.0.1", port)) == 0:
-                    break
-            time.sleep(0.1)
-        self.worker = int(self.pidfile.read_text())
+        try:
+            for _ in range(100):
+                with socket.socket() as s:
+                    s.settimeout(0.2)
+                    if s.connect_ex(("127.0.0.1", port)) == 0:
+                        break
+                time.sleep(0.1)
+            else:
+                raise AssertionError(f"Test server did not start listening on port {port}")
+            self.worker = int(self.pidfile.read_text())
+        except BaseException:
+            try:
+                with suppress(ProcessLookupError):
+                    os.killpg(self.proc.pid, 9)
+                # Preserve the startup failure if the worker PID is unavailable.
+                with suppress(OSError, ValueError):
+                    os.kill(int(self.pidfile.read_text()), 9)
+            finally:
+                self.proc.wait()
+            raise
 
     def alive(self):
         return pid_alive(self.proc.pid) and self.proc.poll() is None
@@ -510,7 +548,7 @@ def test_port_check_reports_servers_still_listening_on_the_holders_ports(tmp_pat
     try:
         r = m(tmp_path, "port", "check", "--holder", "a")
         assert r.returncode == 7 and f"port {mine}" in r.stdout and str(s1.proc.pid) in r.stdout
-        assert str(other) not in r.stdout  # the other holder's server is none of its business
+        assert f"port {other}:" not in r.stdout  # the other holder's server is none of its business
         assert m(tmp_path, "port", "check", "--holder", "c").returncode == 0
         m(tmp_path, "port", "free", str(mine), "--holder", "a", "--stop")
         assert m(tmp_path, "port", "check", "--holder", "a").returncode == 0

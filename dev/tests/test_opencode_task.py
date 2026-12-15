@@ -774,7 +774,7 @@ class OpencodeTaskTests(unittest.TestCase):
         self.assertEqual(self.quota().stdout.split()[0], "unknown")
         with refused_url() as url:
             r = self.quota(env={"DEV_OPENCODE_USAGE_URL": url})
-        self.assertEqual(r.stdout.split()[0], "unknown")
+        self.assertEqual((r.returncode, r.stdout.split()[0]), (1, "unknown"))
         r = self.quota(env={"OPENCODE_API_KEY": None})
         self.assertEqual((r.returncode, r.stdout.split()[0]), (1, "unknown"))
         self.assertIn("key", r.stdout)
