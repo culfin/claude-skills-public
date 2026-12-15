@@ -98,9 +98,9 @@ Otherwise the user decides:
 
 Other production deploys, releases and tags, with their usual build, registry push and CI credentials: no halt (`ci.md`, "Live deploy").
 
-Procedure: stop, say in one sentence what cannot be undone, propose with a rollback plan (trigger,
-steps, time to restore), get approval (OpenBot: the card in `openbot-lead.md`). An approval must name the action: "looks
-fine" to another question is none; it covers that work's later commits and fix rounds unless the step changes. Decided is never asked again.
+Procedure: stop, say in one sentence what cannot be undone, propose a rollback plan (trigger,
+steps, time to restore), get approval (OpenBot: the card in `openbot-lead.md`; a task runs it). An approval must name the action: "looks
+fine" to another question or a wish at kickoff ("then to the store") is none; it covers that work's later commits and fix rounds unless the step changes. Decided is never asked again.
 
 Only the chat the user reads asks the user; child tasks ask their starter (`runtime.md`, "Asking for the user").
 
@@ -119,12 +119,12 @@ task asks its phase's questions in one report. **OpenBot task:** each turn end i
 
 Never for another fix round (`gate.md` Step B).
 
-CI `red` or `timeout` halts its repairer (`ci.md`), then the run continues; `none` does not halt.
+CI `red` or `timeout` halts its repairer (`ci.md`), then the run continues.
 
 Everything else goes on without asking: no spec or plan approval, no "continue?" between steps or phases.
 
-**Context hint.** Note the context size after onboarding. Stop after 3 completed
-phases, ~350k tokens of growth since that note, or ~60% of the model's window — only at a phase end or
+**Context hint.** Stop after 3 completed
+phases, ~350k tokens of growth since onboarding, or ~60% of the window — only at a phase end or
 between 4c tasks, never from the end of 4c to the gate commit: "Context is large —
 `/clear`, then `/dev next`; the position is in `## Position` of the phase file." As a child task: `runtime.md`, "Child tasks" instead.
 
