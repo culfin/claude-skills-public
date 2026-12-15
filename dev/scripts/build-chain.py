@@ -85,11 +85,13 @@ def preflight():
 def record_failure(reason):
     """Logs a fallback that codex-build.sh never saw (codex-failures.py, kind build); never fails."""
     r = subprocess.run(["git", "rev-parse", "--path-format=absolute", "--git-common-dir"], capture_output=True,
-                       text=True, stdin=subprocess.DEVNULL)
-    if r.returncode == 0 and r.stdout.strip():
-        subprocess.run([sys.executable, os.path.join(HERE, "codex-failures.py"), "record", "--repo",
-                        os.path.realpath(r.stdout.strip()), "--kind", "build", "--reason", reason],
-                       capture_output=True, stdin=subprocess.DEVNULL)
+                       stdin=subprocess.DEVNULL)
+    path = r.stdout.removesuffix(b"\n")
+    if r.returncode or not path or b"\n" in path or b"\r" in path:
+        return
+    subprocess.run([sys.executable, os.path.join(HERE, "codex-failures.py"), "record", "--repo",
+                    os.path.realpath(os.fsdecode(path)), "--kind", "build", "--reason", reason],
+                   capture_output=True, stdin=subprocess.DEVNULL)
 
 
 def call(cmd, limit):

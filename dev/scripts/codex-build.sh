@@ -116,6 +116,19 @@ set -uo pipefail
 RULE_REV=10     # bump when the profile or the check changes: invalidates cached checks
 
 usage() { echo "usage: codex-build.sh --brief <file> --head <sha> --out <file> [--timeout-min N] [--keep-partial] [--roadmap <path> | --task --allow <glob>...]${1:+ ($1)}" >&2; exit 2; }
+read_path() {
+    local path target=$1 label=$2
+    shift 2
+    path=$("$@" 2>/dev/null && printf x) || return
+    path=${path%x}                 # Keep trailing line breaks until they can be checked.
+    path=${path%$'\n'}
+    [[ $path != *$'\n'* && $path != *$'\r'* ]] || usage "$label path contains a line break"
+    [[ -n "$path" ]] && printf -v "$target" '%s' "$path"
+}
+physical_dir() (
+    case $1 in /*) d=$1 ;; *) d=./$1 ;; esac
+    CDPATH= cd -P -- "$d" >/dev/null && pwd -P
+)
 q() { local s=${1//\\/\\\\}; s=${s//\"/\\\"}; printf '"%s"' "$s"; }     # TOML string
 real() { python3 -c 'import os,sys; print(os.path.realpath(sys.argv[1]))' "$1"; }
 
@@ -126,6 +139,11 @@ while [[ $# -gt 0 ]]; do
         --task) kind=task; shift; continue ;;
         --brief|--head|--out|--timeout-min|--roadmap|--allow) [[ $# -ge 2 ]] || usage ;;
         *) usage ;;
+    esac
+    case "$1" in
+        --brief|--out)
+            [[ -n ${2##*/} ]] || usage "$1 needs a file name"
+            [[ $2 != *$'\n'* && $2 != *$'\r'* ]] || usage "$1 path contains a line break" ;;
     esac
     case "$1" in
         --brief) brief=$2 ;; --head) head=$2 ;; --out) out=$2 ;; --timeout-min) timeout_min=$2 ;;
@@ -143,20 +161,31 @@ if [[ "$kind" == task ]]; then
 else
     (( ${#allows[@]} == 0 )) || usage "--allow only with --task"
 fi
-[[ -d "$(dirname "$out")" ]] || usage "no directory for --out"
 [[ "$timeout_min" =~ ^[1-9][0-9]*$ ]] || usage
 limit=${DEV_CODEX_TIMEOUT_SEC:-$((timeout_min * 60))}
 [[ "$limit" =~ ^[1-9][0-9]*$ ]] || usage
 
 here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)
 util="$here/codex-build-util.py"
-top=$(git rev-parse --show-toplevel 2>/dev/null) || usage "not a git worktree"
-top=$(cd "$top" && pwd -P)
+read_path top worktree git rev-parse --show-toplevel || usage "not a git worktree"
+read_path top worktree physical_dir "$top" || usage
+# The git layout, recorded before Codex runs; afterwards git runs only against it (g).
+read_path gitdir 'git dir' git -C "$top" rev-parse --absolute-git-dir || usage
+read_path gitdir 'git dir' physical_dir "$gitdir" || usage
+read_path common 'git common dir' git -C "$top" rev-parse --git-common-dir || usage
+[[ "$common" == /* ]] || common="$top/$common"
+read_path common 'git common dir' physical_dir "$common" || usage
+read_path brief_dir --brief dirname -- "$brief" || usage
+read_path brief_dir --brief physical_dir "$brief_dir" || usage
+read_path out_dir --out dirname -- "$out" || usage "no directory for --out"
+read_path out_dir --out physical_dir "$out_dir" || usage "no directory for --out"
 commit=$(git -C "$top" rev-parse --verify --quiet "$head^{commit}") || usage "unknown --head"
 [[ "$(git -C "$top" rev-parse HEAD)" == "$commit" ]] || usage "worktree is not at --head"
 [[ -z "$(git -C "$top" status --porcelain -uall)" ]] || usage "worktree has uncommitted changes"
-brief=$(cd "$(dirname "$brief")" && pwd -P)/$(basename "$brief")
-out=$(cd "$(dirname "$out")" && pwd -P)/$(basename "$out")
+brief=${brief_dir%/}/${brief##*/}
+out=${out_dir%/}/${out##*/}
+[[ "$out" == "$gitdir" || "$out" == "$gitdir"/* || "$out" == "$common" || "$out" == "$common"/* ]] \
+    && usage "--out inside git metadata"
 [[ "$out" == "$top"/* ]] && usage "--out inside the worktree"
 if [[ "$kind" == build ]]; then     # the opt-in guards phase builds; --task is scoped by --allow
 case "/$roadmap/" in /../*|*/../*|*/./*|//*|*//*) usage "--roadmap must be a relative path without .. inside the worktree" ;; esac
@@ -180,12 +209,9 @@ for line in block.splitlines():
 sys.exit(0)
 ' || usage "$roadmap frontmatter sets defaults.builder to another builder than codex"
 fi
-rm -f "$out"
 cd "$top" || usage
+rm -f "$out"
 
-# The git layout, recorded before Codex runs; afterwards git runs only against it (g).
-gitdir=$(git rev-parse --absolute-git-dir) && gitdir=$(cd "$gitdir" && pwd -P) || usage
-common=$(cd "$(git rev-parse --git-common-dir)" && pwd -P) || usage
 main=; [[ "$(basename "$common")" == .git ]] && main=$(dirname "$common")
 orig_sym=$(git symbolic-ref -q HEAD)
 g() { GIT_DIR="$gitdir" GIT_WORK_TREE="$top" GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null \

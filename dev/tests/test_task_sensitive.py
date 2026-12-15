@@ -180,6 +180,78 @@ class ScopeCommand(unittest.TestCase):
             rc, out = self.scope(None, top, raw=f"files:\n- {raw}\n")
             self.assertEqual(rc, 3, (raw, out))
 
+    def checkout(self, name, gitdir=None, own=True):
+        """A repository at root/name (its git directory at root/gitdir when given), with the checker
+        committed when own. Returns (top, checker inside it or None)."""
+        top = self.root / name
+        top.mkdir()
+        git(top, "init", "-q", *(["--separate-git-dir", str(self.root / gitdir)] if gitdir else []))
+        (top / "README.md").write_text("x\n")
+        git(top, "add", "README.md")
+        checker = None
+        if own:
+            checker = top / "dev" / "scripts" / "codex-build-util.py"
+            checker.parent.mkdir(parents=True)
+            checker.write_text(UTIL.read_text())
+            git(top, "add", "dev/scripts/codex-build-util.py")
+        git(top, "commit", "-q", "-m", "base")
+        return top, checker
+
+    # Names that differ from a neighbour only by white space or a line break at an edge: the match is by inode,
+    # so the name must reach git and stat() byte for byte (no strip(), no lost trailing newline).
+    EDGE_NAMES = ("repo ", " repo", "repo\n", "\nrepo", "re po", "repo\t")
+
+    def test_own_repository_whose_folder_name_has_edge_white_space(self):
+        for name in self.EDGE_NAMES:
+            with self.subTest(name=name):
+                top, checker = self.checkout(name)
+                self.assertEqual(self.scope(["dev/scripts/xcrun-seed.sh"], top, checker=checker), (0, ""))
+
+    # git trims the end of the `gitdir:` line in a `.git` file, so a git dir whose name ends in a line break
+    # cannot be reached through one (git refuses that repository; the checker then fails closed).
+    GIT_DIR_NAMES = tuple(n for n in EDGE_NAMES if not n.endswith("\n"))
+
+    def test_own_repository_whose_git_dir_name_has_edge_white_space(self):
+        for i, name in enumerate(self.GIT_DIR_NAMES):
+            with self.subTest(gitdir=name):
+                top, checker = self.checkout(f"top{i}", gitdir=name)
+                self.assertEqual(self.scope(["dev/scripts/xcrun-seed.sh"], top, checker=checker), (0, ""))
+
+    def test_a_git_dir_that_differs_from_the_own_one_only_by_edge_white_space_is_another_repository(self):
+        # own: git dir "gd"; the other repository's git dir is "gd" with white space or a line break added.
+        _, checker = self.checkout("own", gitdir="gd")
+        for i, other in enumerate(("gd ", " gd", "\ngd", "gd\t", "g d")):
+            with self.subTest(gitdir=other):
+                top, _ = self.checkout(f"other{i}", gitdir=other, own=False)
+                rc, out = self.scope(["dev/scripts/xcrun-seed.sh"], top, checker=checker)
+                self.assertEqual(rc, 3, out)
+
+    def test_a_folder_that_differs_from_the_own_one_only_by_edge_white_space_is_another_repository(self):
+        _, checker = self.checkout("own")
+        for i, other in enumerate(("own ", " own", "own\n", "own\t")):
+            with self.subTest(top=other):
+                top, _ = self.checkout(other, own=False)
+                rc, out = self.scope(["dev/scripts/xcrun-seed.sh"], top, checker=checker)
+                self.assertEqual(rc, 3, out)
+
+    def test_a_symlink_to_the_own_repository_counts_and_one_to_another_does_not(self):
+        top, checker = self.checkout("own ")
+        other, _ = self.checkout("other", own=False)
+        (self.root / "to-own").symlink_to(top)
+        (self.root / "to-other ").symlink_to(other)
+        self.assertEqual(self.scope(["dev/scripts/xcrun-seed.sh"], self.root / "to-own", checker=checker), (0, ""))
+        rc, out = self.scope(["dev/scripts/xcrun-seed.sh"], self.root / "to-other ", checker=checker)
+        self.assertEqual(rc, 3, out)
+
+    def test_the_checker_started_through_a_symlink_still_finds_its_own_repository(self):
+        top, checker = self.checkout("own")
+        link = self.root / "bin " / "codex-build-util.py"
+        link.parent.mkdir()
+        link.symlink_to(checker)
+        self.assertEqual(self.scope(["dev/scripts/xcrun-seed.sh"], top, checker=link), (0, ""))
+        other, _ = self.checkout("other", own=False)
+        self.assertEqual(self.scope(["dev/scripts/xcrun-seed.sh"], other, checker=link)[0], 3)
+
     def test_a_seed_file_is_refused(self):
         rc, out = self.scope(["README.md", "prisma/seed.ts"], self.repo(own=True))
         self.assertEqual(rc, 3, out)

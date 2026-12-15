@@ -2,6 +2,49 @@
 
 Why things changed, not just what. Rules in the skills stay free of history; it lives here.
 
+## v4.98.0 — 2026-12-15
+
+**Worktree paths with edge whitespace or line breaks** — v4.97.0 left a test open: a git directory whose name ends in a space. Writing it showed the own-repository check in `codex-build-util.py` was already byte-exact, but the three workers around it were not. bash `$(...)` drops every trailing newline and Python `.strip()` drops edge spaces and tabs, so a worktree at `…/repo<LF>` or `…/work ` resolved to the neighbour `…/repo` or `…/work`. The worker then ran there, and `codex-build.sh` even gave the neighbour /dev's own-repository exception. `cd -- -` also meant the previous directory (`OLDPWD`), not a folder named `-`.
+
+**Now**
+- **Exact paths.** `codex-build.sh`, `codex-review.sh` and `opencode-task.py` read the worktree, git dir and common dir exactly. Only the one final newline git appends is removed. A line feed or carriage return in any of them, before or after symlinks are resolved, ends the run with exit 2 before anything runs or `--out` is touched. The same holds for the `--brief`, `--out`, `--prompt` and `--input` arguments. Folders resolve with `cd -P` and a `./` prefix, and base names come from parameter expansion.
+- **`--out` is refused** inside the git dir, the common dir or the checkout's own `.git`. It is also refused without a file name (a trailing slash).
+- **Kimi fingerprint** (`opencode-task.py`) now covers the resolved git dir and common dir, the effective worktree root, and the worktree-only config (`extensions.worktreeConfig`; a missing `config.worktree` counts as empty). It also covers files pulled in by `include.path`. A relinked `.git` file or a `core.worktree` moved to a sibling makes the run unsafe (exit 3, nothing reset), both after the run and on interrupt. An interrupt resets the worktree only when branch and fingerprint are unchanged. A fingerprint that is already unreadable before the model runs is exit 2.
+- **`codex-failures.py`** and **`build-chain.py`** read the common dir exactly.
+- **Unchanged:** the own-repository check itself, and every sensitive-path, `--allow`, dirty-worktree and `--head` guard. No skill text changed, and the word budget stays as it is.
+
+**Tests:**
+- **Own-repository check** (`test_task_sensitive.py`): folder and git dir names with leading or trailing spaces, tabs and line breaks; names that differ only in whitespace count as another repository; symlinked worktrees and git dirs. These were green on the old code. A mutation check proves they guard something: `.strip()`, `abspath` instead of `realpath`, and stripping `--top` each turn them red.
+- **Workers, written red first** (6 failures before the fix): `test_codex_build.py`, `test_codex_review.py`, `test_opencode_task.py` and the new `test_git_paths.py`. They cover neighbour worktrees ending in LF or CR, out folders and names with line breaks, a folder named `-`, `--out` in a separate git dir, in the common dir, through a symlink to a folder with a line break, or with a trailing slash, git dirs with line breaks, a relinked `.git` file, a moved `core.worktree`, worktree-only and included config written during the run, and interrupts after each of these.
+- **Full suite:** 1842 passed, 1 skipped, 1378 subtests, 5:17 with `-n 8 --dist worksteal`.
+
+**Review** (Codex four rounds, then a Claude reviewer):
+- **Tally:** round one 6 critical, 2 notes; round two 5 critical, 2 notes; round three 4 critical, 2 notes; round four 4 critical, 2 notes. In round five Codex refused the diff as possible security content, so a Claude reviewer reviewed the delta instead: 1 critical, 4 notes.
+- **Fixed:**
+  - carriage returns;
+  - exact `--out`, `--brief` and `--prompt` folders;
+  - an unreadable git layout after the run, which had been exit 2 instead of unsafe;
+  - line breaks in raw arguments and base names;
+  - `OLDPWD`;
+  - `--out` in git metadata;
+  - `..` after a symlink;
+  - the fingerprint's git dir identity;
+  - the interrupt path;
+  - the worktree root and worktree config;
+  - empty file names;
+  - a missing `config.worktree`, which would have made every run with the extension unsafe;
+  - included config.
+- **Not taken**, because the caller controls these and not the worker, and this diff does not change them:
+  - a caller's `.git` file that git itself trims to another repository;
+  - `--out` as a symlink;
+  - an inherited `GIT_DIR` or `GIT_WORK_TREE`;
+  - case aliases of `--out` on a case-insensitive file system;
+  - a symlink planted in the caller's out folder;
+  - `build-chain.py`'s own routing line written to a caller's `--out` in git metadata.
+- **Left open:** `codex-quota.py` and `visual-companion.py` still strip the common dir. They only read statistics and UI state.
+
+**Interrupted-notice eval (no text change):** criterion 3 of the private eval case now counts the replies that announce the live result as news. A second announcement fails. A status summary that answers "what now?" passes. On the old runs both summaries flip from fail or split to pass, and four built double notices still fail 3/3. Main measured 9/9 in three rounds of three.
+
 ## v4.97.0 — 2026-12-15
 
 **Codex task guard** — `codex-task.sh` refused /dev's own `dev/scripts/xcrun-seed.sh` and its test: the sensitive-path pattern (`codex-build-util.py scope`) matches the bare word `seed`, so any file with "seed" in its name sent the task back to Claude. The pattern is a spelling heuristic, and every spelling-based exception tried in review let real seeds through: seed entry points (`loadseed.py`, `initialSeed.rake`, `mongooseSeed.ts`), wallet and key seeds, a `random-seed.js` of a seeder, `prisma/xcrun-seed.ts`. An `author` exception for `auth` let `src/author/sign-in.ts` and `AuthOrGuest` through and was dropped: an author role can own sign-in code.
