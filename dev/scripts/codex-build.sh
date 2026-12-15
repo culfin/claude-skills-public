@@ -7,7 +7,7 @@
 #
 # --task: no ROADMAP check; every changed path must match an --allow glob (fnmatch, `*` crosses
 # `/`) and none may look sensitive (auth, sessions, secrets, credentials, crypto, permissions,
-# migrations, seeds, SQL, payments, `.env*`) or change hooks or package.json scripts
+# migrations, database seeds, SQL, payments, `.env*`) or change hooks or package.json scripts
 # (codex-build-util.py scope); else exit 3 and the reset below. No change is fine (a report-only
 # task, e.g. triage). --out starts with `worker: codex-task`. Same profile, checks and sweep.
 #
