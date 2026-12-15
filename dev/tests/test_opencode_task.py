@@ -121,6 +121,12 @@ FAKE = textwrap.dedent('''\
         open("a.txt", "w").write("a\\n")
         subprocess.run(["git", "config", "--worktree", "core.worktree", os.environ["FAKE_RELINK"]], check=True)
         time.sleep(float(os.environ.get("FAKE_SLEEP", "0")))
+    elif mode == "wtkey":           # a worktree-only key that does not move the root
+        open("a.txt", "w").write("a\\n")
+        subprocess.run(["git", "config", "--worktree", "core.hooksPath", "/tmp/x"], check=True)
+    elif mode == "incl":            # writes into a config file the caller's config already includes
+        open("a.txt", "w").write("a\\n")
+        open(os.environ["FAKE_RELINK"], "a").write("[core]\\n\\thooksPath = /tmp/x\\n")
     elif mode == "config":
         open("a.txt", "w").write("a\\n")
         subprocess.run(["git", "config", "core.hooksPath", "/tmp/x"], check=True)
@@ -723,8 +729,10 @@ class OpencodeTaskTests(unittest.TestCase):
         pass_env = self.env["DEV_OPENCODE_PASS_ENV"] + ",FAKE_RELINK,FAKE_SLEEP"
         for sleep in ("0", "300"):
             with self.subTest(interrupted=sleep != "0"):
-                git(self.work, "config", "--worktree", "--unset", "core.worktree", check=False)
+                (self.repo / ".git" / "worktrees" / "work" / "config.worktree").write_text("")
                 git(self.work, "clean", "-qfd")
+                if os.path.exists(self.out):
+                    os.remove(self.out)
                 (other / "m.py").write_text("x = 2\n")
                 e = dict(self.env, FAKE_kimi="wtcfg", FAKE_RELINK=str(other.resolve()), FAKE_SLEEP=sleep,
                          DEV_OPENCODE_PASS_ENV=pass_env)
@@ -745,6 +753,30 @@ class OpencodeTaskTests(unittest.TestCase):
                 self.assertIn("unsafe", out + (self.out.read_text() if self.out.exists() else ""))
                 self.assertTrue((self.work / "a.txt").exists())          # left for the caller to inspect
                 self.assertEqual((other / "m.py").read_text(), "x = 2\n")
+
+    def test_worktree_config_on_without_a_config_worktree_file_is_a_normal_run(self):
+        git(self.repo, "config", "extensions.worktreeConfig", "true")
+        self.assertFalse((self.repo / ".git" / "worktrees" / "work" / "config.worktree").exists())
+        r = self.run_task(env={"FAKE_kimi": "ok"}, models="kimi")
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+
+    def test_a_worktree_only_config_key_written_during_the_run_is_unsafe(self):
+        git(self.repo, "config", "extensions.worktreeConfig", "true")
+        (self.repo / ".git" / "worktrees" / "work" / "config.worktree").write_text("")
+        r = self.run_task(env={"FAKE_kimi": "wtkey"}, models="kimi")
+        self.assertEqual(r.returncode, 3, r.stdout + r.stderr)
+        self.assertIn("unsafe", r.stdout + self.out.read_text())
+        self.assertTrue((self.work / "a.txt").exists())
+
+    def test_config_in_an_included_file_written_during_the_run_is_unsafe(self):
+        inc = self.t / "inc.cfg"
+        inc.write_text("")
+        git(self.repo, "config", "include.path", str(inc))
+        r = self.run_task(env={"FAKE_kimi": "incl", "FAKE_RELINK": str(inc),
+                               "DEV_OPENCODE_PASS_ENV": self.env["DEV_OPENCODE_PASS_ENV"] + ",FAKE_RELINK"},
+                          models="kimi")
+        self.assertEqual(r.returncode, 3, r.stdout + r.stderr)
+        self.assertIn("unsafe", r.stdout + self.out.read_text())
 
     def test_an_out_in_the_common_git_dir_is_refused(self):
         cfg = self.repo / ".git" / "config"
