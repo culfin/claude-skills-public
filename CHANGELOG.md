@@ -2,6 +2,23 @@
 
 Why things changed, not just what. Rules in the skills stay free of history; it lives here.
 
+## v4.99.0 — 2026-12-15
+
+**The OpenBot lead fills free slots on its own** — After a merge `lead-register.py merge-end` only said "start a queued task". With an empty queue the lead stopped and waited, although slots and phases were free and the owner had said to keep going. `/dev parallel` without numbers also asked a multiSelect question over the free phases.
+
+**Now**
+- **`lead-register.py next <repo> [--root <ROADMAP.md's folder>]`** names what to start, in this order: hold → free slots (no git when full) → read ROADMAP.md and STATE.md from `origin/<main>` after a fetch (unreadable: start nothing) → pause marker → Milestone End gate → queued tasks → free `[ ]` phases of the current milestone in roadmap order. Each free phase is printed with its own `slots --take <N>` and `/dev next <N>`.
+- **Skipped:** a phase that builds on one not yet `[x]` (its line, the lines below it or its `Goal:` name that phase, also when the named phase comes later in the file), a phase claimed on any branch, and a phase the register still holds. A stale claim (older than 7 days) and a `[~]`/`[!]` without a claim are an owner question for that phase only; the rest still starts. `quality:`/`cause:` phases still go first (`state-check.py check`).
+- **`hold <repo>`** keeps the owner's pause words (stdin, verbatim) until `hold --off`; while it holds, `next` names nothing and `slots --take` exits 5. The line says not to ask the owner to resume.
+- **Printed by** `report`, `merge-end` (closed, live, deploy-red) and `set --status closed|dropped`; an error in these lines prints "start lines unavailable" and keeps exit 0. `--root` and `--main` are remembered per repo. Broken register rows and duplicate ids are tolerated.
+- **openbot-lead.md:** "Fill free slots, no question" at every report, merge-end, `/dev` and routine run, not while the owner pauses (`/dev pause` or their own words → `hold`). A phase that `next` says to ask about is asked; the others start. `/dev parallel` without numbers takes `next`'s list without a question: the roadmap order is the owner's, and `/dev reorder` changes it. Word budget unchanged (40696 of 40700).
+
+**Eval** (Sonnet, judge Opus, 3 rounds × 3 runs, old text vs new): fill after merge 0/9 → 9/9, skip a dependent phase 0/9 → 9/9, stale claim asked 0/9 → 7/9, no free slot 7/9 → 7/9, pause 9/9 → 9/9 (criterion clarified for both arms: stating that the owner's go-on word lifts the pause is no question; before that 9/9 → 7/9, both misses started nothing and asked nothing), regressions (live deploy normal, decided question) 9/9 → 9/9. The stale misses built garbled task briefs; the no-slot misses in both arms claimed an exit code their log did not show. A first run of the new text showed slots taken under the branch name (a second, queued row for the same phase) and leads telling the owner to say go on; the start line now spells each `--take` key, and the hold line says not to ask.
+
+**Tests:** `test_lead_register.py` (written red first): order and dependencies, free slots, queued first, recent vs stale claims, hold and pause marker, Milestone End, `origin/<main>` only, claims on old branches, broken data, duplicate ids, `--take` under hold, follow-on errors; `test_dev_docs.py` for the new lead text. Full suite: 1868 passed, 1 skipped, 1378 subtests, 5:14 with `-n 8 --dist worksteal`.
+
+**Review** (Codex): 13 findings. Fixed (10): a dependency on a later-listed phase, claims on old branches, fetch fallback to the local file, git before the capacity check, the Milestone End gate, live/deploy-red/manual close, `--take` under hold, broken register data, duplicate ids, the exit code after follow-on errors. Not taken (3): queued tasks before new phases (they are earlier lead decisions), an open owner question blocking every start (it blocks only its own phase, the existing rule), the race of two parallel `--take` (existing behaviour; the second one prints "already reserved").
+
 ## v4.98.0 — 2026-12-15
 
 **Worktree paths with edge whitespace or line breaks** — v4.97.0 left a test open: a git directory whose name ends in a space. Writing it showed the own-repository check in `codex-build-util.py` was already byte-exact, but the three workers around it were not. bash `$(...)` drops every trailing newline and Python `.strip()` drops edge spaces and tabs, so a worktree at `…/repo<LF>` or `…/work ` resolved to the neighbour `…/repo` or `…/work`. The worker then ran there, and `codex-build.sh` even gave the neighbour /dev's own-repository exception. `cd -- -` also meant the previous directory (`OLDPWD`), not a folder named `-`.
