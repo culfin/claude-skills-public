@@ -828,6 +828,7 @@ def test_a_live_task_closes_at_its_done_also_after_a_wait_or_question(tmp_path):
     assert "openbot.close_task t-9" in r.stdout and "tell the owner" in r.stdout and "nothing to merge" not in r.stdout
     assert "origin/trunk" in r.stdout
     assert "0 of 3" in reg(tmp_path, "slots", "shop").stdout
+    assert reg(tmp_path, "told", "shop", "22").returncode == 0
     again = report(tmp_path, "DONE from phase-22: live c0ffee1 checked; PR none; CI none pending; open none; own calls none")
     assert "closed already" in again.stdout and data(tmp_path)["tasks"][0]["status"] == "closed"
 
@@ -1177,3 +1178,59 @@ def test_slots_ignores_an_old_live_reservation_in_both_counts(tmp_path):
     for repo in ("shop", "other"):
         r = reg(tmp_path, "slots", repo)
         assert r.returncode == 0 and f"0 of 3 in {repo}, 0 of 6 on the machine" in r.stdout
+
+
+LIVE_DONE = "DONE from phase-22: live c0ffee1 checked; PR none; CI none pending; open none; own calls none"
+
+
+def test_a_live_done_keeps_the_owner_notice_open_until_told(tmp_path):
+    # v4.93.0: the lead may stop between `report` (entry closed) and its line to the owner; the line must survive.
+    live_merge(tmp_path)
+    out = report(tmp_path, LIVE_DONE).stdout
+    (t,) = data(tmp_path)["tasks"]
+    assert t["status"] == "closed" and t["notice"]["text"] == LIVE_DONE and t["notice"]["at"]
+    assert f"tell the owner in one line, no question: {LIVE_DONE}" in out
+    assert "lead-register.py told shop 22" in out
+    assert out.index("tell the owner") < out.index("lead-register.py told") < out.index("openbot.close_task t-9")
+    for args in (("list", "shop", "--open"), ("list", "shop")):
+        listed = reg(tmp_path, *args).stdout
+        assert f"tell the owner (22): {LIVE_DONE}" in listed and "lead-register.py told shop 22" in listed
+
+
+def test_a_repeated_live_done_before_told_shows_the_notice_again_once(tmp_path):
+    live_merge(tmp_path)
+    report(tmp_path, LIVE_DONE)
+    again = report(tmp_path, LIVE_DONE).stdout
+    assert "closed already" not in again
+    assert f"tell the owner in one line, no question: {LIVE_DONE}" in again and "openbot.close_task t-9" in again
+    (t,) = data(tmp_path)["tasks"]
+    assert t["notice"]["text"] == LIVE_DONE and t["status"] == "closed"
+
+
+def test_told_clears_the_notice_and_twice_changes_nothing(tmp_path):
+    live_merge(tmp_path)
+    report(tmp_path, LIVE_DONE)
+    first = reg(tmp_path, "told", "shop", "22")
+    assert first.returncode == 0 and "notice" not in data(tmp_path)["tasks"][0]
+    assert data(tmp_path)["tasks"][0]["told"][0]["text"] == LIVE_DONE
+    second = reg(tmp_path, "told", "shop", "22")
+    assert second.returncode == 0 and "nothing to tell" in second.stdout
+    assert len(data(tmp_path)["tasks"][0]["told"]) == 1
+    assert "tell the owner" not in reg(tmp_path, "list", "shop").stdout
+    assert "closed already" in report(tmp_path, LIVE_DONE).stdout
+
+
+def test_told_without_an_entry_is_a_usage_error(tmp_path):
+    r = reg(tmp_path, "told", "shop", "99")
+    assert r.returncode == 2 and "no entry 99" in r.stderr
+
+
+def test_a_rolled_back_live_done_also_keeps_its_notice(tmp_path):
+    started(tmp_path)
+    merged(tmp_path, 8, "--live", "yes")
+    done = ("DONE from phase-22: live red, rolled back to beef042, checks green; PR none; CI none pending; "
+            "open debug task; own calls none")
+    out = report(tmp_path, done).stdout
+    assert f"tell the owner in one line, no question: {done}" in out
+    assert data(tmp_path)["tasks"][0]["notice"]["text"] == done
+    assert f"tell the owner (22): {done}" in reg(tmp_path, "list", "shop", "--open").stdout
