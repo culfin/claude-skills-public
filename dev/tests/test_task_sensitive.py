@@ -101,7 +101,10 @@ class ScopeCommand(unittest.TestCase):
         self.root = Path(self.tmp.name)
 
     def repo(self, own, worktree_only=False):
-        """A git worktree; own = its committed HEAD holds dev/scripts/codex-build-util.py."""
+        """A git worktree whose committed HEAD holds a copy of the checker when own (or vendored) is set.
+
+        own: the scope check runs that copy, so the worktree is the checker's own repository.
+        Otherwise the scope check runs the checker of this checkout, a different repository."""
         top = self.root / ("own" if own else "other")
         (top / "dev" / "scripts").mkdir(parents=True)
         git(top, "init", "-q")
@@ -109,17 +112,20 @@ class ScopeCommand(unittest.TestCase):
         git(top, "add", "README.md")
         checker = top / "dev" / "scripts" / "codex-build-util.py"
         if own:
-            checker.write_text("# checker\n")
+            checker.write_text(UTIL.read_text())
             git(top, "add", "dev/scripts/codex-build-util.py")
         git(top, "commit", "-q", "-m", "base")
         if worktree_only:                     # a worker that writes the checker cannot make the repo "own"
-            checker.write_text("# checker\n")
+            checker.write_text(UTIL.read_text())
         return top
 
-    def scope(self, files, top=None, raw=None):
+    def scope(self, files, top=None, raw=None, checker=None):
         report = self.root / "report"
         report.write_text(raw if raw is not None else "files:\n" + "".join(f"- {f}\n" for f in files))
-        args = [sys.executable, str(UTIL), "scope", "--report", str(report), "--allow", "*"]
+        if checker is None:                   # the checker of the worktree's own repo when it holds one, else ours
+            own = top / "dev" / "scripts" / "codex-build-util.py" if top else None
+            checker = own if own and own.exists() and top.name == "own" else UTIL
+        args = [sys.executable, str(checker), "scope", "--report", str(report), "--allow", "*"]
         if top is not None:
             args += ["--top", str(top)]
         r = subprocess.run(args, capture_output=True, text=True)
@@ -134,6 +140,11 @@ class ScopeCommand(unittest.TestCase):
             rc, out = self.scope(["dev/scripts/xcrun-seed.sh"], top)
             self.assertEqual(rc, 3, out)
             self.assertIn("task touched a sensitive path: dev/scripts/xcrun-seed.sh", out)
+
+    def test_a_repository_that_vendors_the_checker_is_not_the_own_repository(self):
+        top = self.repo(own=True)             # HEAD holds a copy, but the running checker lives elsewhere
+        rc, out = self.scope(["dev/scripts/xcrun-seed.sh"], top, checker=UTIL)
+        self.assertEqual(rc, 3, out)
 
     def test_a_checker_written_by_the_worker_does_not_count(self):
         top = self.repo(own=False, worktree_only=True)
