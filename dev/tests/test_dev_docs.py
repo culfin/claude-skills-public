@@ -1728,7 +1728,7 @@ class DevDocsTests(unittest.TestCase):
         self.assertIn("a `QUESTION` a decision settles", lead)
         self.assertIn("--decided", lead)
         # v4.91.0: the owner's answer is stored with the question's step by one command; an exact match settles.
-        self.assertIn("`<reg> answer <repo> <N or branch>`", lead)
+        self.assertIn("`<reg> answer <repo> <N or branch> --id <question id>`", lead)
         self.assertIn("[; step: <live-db|store-release|payment|message|secret|…> <exact target>]", lead)
         # v4.91.0: no automatic live merge without the task's rollback; live comes from its DONE.
         self.assertIn("live <no | after merge | by merge>; rollback <trigger, steps, time to restore | none>", lead)

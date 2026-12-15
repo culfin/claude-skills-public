@@ -5,7 +5,8 @@
       [--worktree PATH] [--pr URL] [--status S] [--question TEXT | --no-question] [--note TEXT]
       [--decided TEXT [--action A --scope S]]
   python3 lead-register.py report <repo> <phase> < report      what a task's report asks of the lead (below)
-  python3 lead-register.py answer <repo> <phase> < answer      store and relay the owner's dated answer verbatim
+  python3 lead-register.py answer <repo> <phase> --id <question id> < answer
+      store and relay the owner's dated answer to that question verbatim
   python3 lead-register.py merge-end <repo> <phase> --exit <code> [--on-main yes|no] [--main main]
       [--live yes|no] [--sha SHA]    after merge-when-green.py; defaults to deriving live from the task's DONE
   python3 lead-register.py list <repo> [--open]
@@ -27,7 +28,7 @@ It lets a new lead chat find its tasks again and a dashboard read them without a
 `set --decided` keeps an owner's answer or approval with the entry it came for (repeatable over time; a finished
 phase's decisions stay). `--action` and `--scope` must accompany each other and `--decided`. Actions: live-db,
 store-release, payment, message, external-storage, secret, force-push, branch-delete, product, rule. Scope is
-casefolded, with leading and trailing whitespace removed and internal whitespace collapsed. `list` prints
+case-sensitive, with leading and trailing whitespace removed and internal whitespace collapsed. `list` prints
 decisions as `decided (<phase>): <text>` for the lead to bring into new tasks' briefs.
 
 `report` settles a QUESTION with a step when exactly one decision anywhere in this register has the same action and
@@ -42,14 +43,15 @@ candidate. Where either lacks a step, the lead reads each candidate and relays a
 enough), writes status, question, PR, link and own calls to the register and prints what to do next. A QUESTION has
   QUESTION <id>: <phase name — area>: <background>. <question>; options <a (recommended): effect | b: effect>;
   owner: <product | rule | beyond dev | access>, <why only the owner can decide>[; step: <action> <scope>]
-The optional step can appear anywhere after options. Completeness is checked without the step field. An unknown
-action is treated as an absent step.
+The optional step can appear anywhere after options. Completeness is checked without the step fields.
+An unknown action or multiple step fields are treated as an absent step.
 One that lacks a part goes back to its task once (`send back`, with the message to send); without `owner:` the task is
 told to take its recommended option itself and to name it as its own call. A second incomplete one is asked as it is.
-`answer` requires status `question` (exit 2 otherwise). It reads the owner's dated words from stdin, records the
-answer and prints the verbatim message to relay. A single open QUESTION with a valid step supplies action and scope.
-With other open question text the decision is unstructured. The answer sets status `running` and clears the open
-question and send-back history. `ownCalls` collects [{"at", "text"}] for the morning report.
+`answer --id` requires status `question` and an id from an open QUESTION (exit 2 otherwise). It records the owner's
+dated words from stdin and prints the verbatim message to relay. A blank answer exits 2. The selected question's
+valid step supplies action and scope. The remaining questions stay open. After the last answer, status becomes
+`running` and the open question and send-back history are cleared.
+`ownCalls` collects [{"at", "text"}] for the morning report.
 
 A task finishes with `DONE from phase-<N>: <result>; PR <url|none>; CI <sha|none> pending;
 live <no | after merge | by merge>; rollback <trigger, steps, time to restore | none>; open <…>; own calls <…>`.
@@ -73,9 +75,10 @@ unused of other repos' `phase_reserve` (machine.py: that repo keeps them free; i
 Live, question and paused statuses hold no slot by themselves. A `live` task can run its deploy on CI and check
 the result, a `question` task waits for the owner, and a `paused` task waits for a date or an outside event.
 `slots` and `list` name each task silent for 12 h that still holds a slot.
-`slots --take <phase>` checks and takes the slot in one step under a lock for all projects, so two leads never get the
-last one: exit 0 writes `reserved` (the time) into the entry (a new one is created `queued`), and it counts as working
-until `set --status` ends it or 15 min pass without a start. The machine count also skips a task
+`slots --take <phase>` skips `live` and `question` tasks. It checks and takes a slot in one step under a lock for all
+projects, so two leads never get the last one. Taking a slot writes `reserved` (the time) into the entry (a new one
+is created `queued`), and it counts as working until `set --status` ends it or 15 min pass without a start.
+The machine count also skips a task
 untouched for 12 h or without a valid `updated` (it died without a report: the lead updates the register at every
 report, so a live one is younger); that one still counts for the project cap. An unreadable register of another project is skipped. `worktrees` prints per
 worktree beside the main checkout
@@ -170,7 +173,8 @@ def new_entry(key):
 def working(t):
     """The task holds a slot: it builds, repairs or waits for its own background job, not for the owner or a date;
     or the slot is reserved for its start."""
-    return t.get("kind") in SLOT_KINDS and (t.get("status") in WORKING or reserved(t))
+    status = t.get("status")
+    return t.get("kind") in SLOT_KINDS and status != "live" and (status in WORKING or reserved(t))
 
 
 def silent_lines(tasks):
@@ -274,7 +278,7 @@ def related(decision, question):
 
 
 def normalize_scope(scope):
-    return " ".join(scope.casefold().split())
+    return " ".join(scope.split())
 
 
 def question_step(question):
@@ -282,8 +286,14 @@ def question_step(question):
     options = re.search(r";\s*options\b", question, re.I)
     if not options:
         return question, None
-    step = re.compile(r";\s*step:\s*([^;]*)", re.I).search(question, options.end())
-    if not step:
+    field = re.compile(r";\s*step:\s*([^;]*)", re.I)
+    steps = list(field.finditer(question))
+    if not steps:
+        return question, None
+    if len(steps) > 1:
+        return field.sub("", question), None
+    step = steps[0]
+    if step.start() < options.end():
         return question, None
     action, scope = (*step[1].split(maxsplit=1), "", "")[:2]
     scope = normalize_scope(scope)
@@ -319,14 +329,23 @@ def settling(tasks, t, question, step):
     return None, [(p, d.get("text", "")) for p, d in exact] + candidates
 
 
-def answer(t, text):
+def answer(t, question_id, text):
     questions = re.split(r" \|\| (?=QUESTION\b)|\n", t.get("question") or "")
-    step = None
-    if len(questions) == 1 and re.match(r"^QUESTION\s+[^\s:]+\s*:", questions[0]):
-        _, step = question_step(questions[0])
+    matching = []
+    for i, question in enumerate(questions):
+        match = re.match(r"^QUESTION\s+([^\s:]+)\s*:", question)
+        if match and match[1] == question_id:
+            matching.append(i)
+    if len(matching) != 1:
+        return None
+    _, step = question_step(questions.pop(matching[0]))
     record_decision(t, text, step)
-    t.update(status="running", question=None)
-    t.pop("sentBack", None)
+    remaining = " || ".join(q for q in questions if q.strip())
+    if remaining:
+        t["question"] = remaining
+    else:
+        t.update(status="running", question=None)
+        t.pop("sentBack", None)
     return [f'relay verbatim: openbot.message_task to {t.get("taskId") or "<task id>"} "{text}"']
 
 
@@ -453,7 +472,8 @@ def judge(t, text, repo="<repo>", tasks=()):
         deploy = live[1].lower()
         field = re.search(r";\s*rollback\s+([^;]+)", first, re.I)
         rollback = field[1].strip() if field else ""
-        if deploy != "no" and (not rollback or rollback.casefold() == "none"):
+        if deploy != "no" and (rollback.casefold() in {"", "tbd", "todo", "n/a", "-", "?", "none", "…", "..."}
+                               or re.fullmatch(r"<[^<>]*>", rollback)):
             return out + [f'send back, no merge yet: {send} "a merge that goes live needs its rollback first: '
                           f'add to DONE: {ROLLBACK_FIELD}"']
         if deploy == "no":
@@ -551,6 +571,7 @@ def main():
     an = sub.add_parser("answer")
     an.add_argument("repo")
     an.add_argument("phase")
+    an.add_argument("--id", required=True, help="the id of the open QUESTION to answer")
     me = sub.add_parser("merge-end")
     me.add_argument("repo")
     me.add_argument("phase")
@@ -601,7 +622,13 @@ def main():
                 if a.cmd == "report":
                     out = judge(t, text, a.repo, d["tasks"])
                 elif a.cmd == "answer":
-                    out = answer(t, text)
+                    if not text.strip():
+                        print("answer: give the owner's answer on stdin", file=sys.stderr)
+                        return 2
+                    out = answer(t, a.id, text)
+                    if out is None:
+                        print(f"answer: no open question with id {a.id} for {a.phase} in {a.repo}", file=sys.stderr)
+                        return 2
                 else:
                     out = merge_end(t, a.code, a.on_main, a.main, a.live, a.sha)
                 if t.get("status") != "paused":  # a late report: the resume still needs its slot
@@ -643,6 +670,9 @@ def main():
                     own = next((t for t in tasks if t["phase"] == a.take), None) or new_entry(a.take)
                     if own["kind"] not in SLOT_KINDS:
                         print(f"no slot needed: {a.take} is a {own['kind']} task")
+                        return 0
+                    if own["status"] in ("live", "question"):
+                        print(f"no slot needed: {a.take} is {own['status']}")
                         return 0
                     if own["status"] in FINISHED:
                         print(f"{a.take} is {own['status']}: a new task needs its own entry", file=sys.stderr)

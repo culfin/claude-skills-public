@@ -67,7 +67,7 @@ def timed_variable(org, name, parse, fetch):
         return None
 
 
-def runner_counts(org, cfg, fetch, pages):
+def runner_counts(org, cfg, fetch, pages, *, require_online=False):
     """Return pool size and busy online runner count, or None for a broken read.
 
     The fetch callback returns a JSON object and pages returns (items, total_count).
@@ -86,7 +86,10 @@ def runner_counts(org, cfg, fetch, pages):
         return None
     if not matched:
         return None
-    busy = sum(1 for runner in matched if runner.get("status") == "online" and runner.get("busy"))
+    online = [runner for runner in matched if runner.get("status") == "online"]
+    if require_online and not online:
+        return None
+    busy = sum(1 for runner in online if runner.get("busy"))
     return instances, busy
 
 
@@ -108,7 +111,7 @@ def merge(org, cfg, fetch, pages):
 
 def rerun(org, cfg, fetch, pages):
     """Return (free, detail), applying the pressure limit when configured."""
-    counts = runner_counts(org, cfg, fetch, pages)
+    counts = runner_counts(org, cfg, fetch, pages, require_online=True)
     if counts is None:
         return None, f"{cfg['instancesVar']} or runner list unreadable"
     instances, busy = counts
@@ -126,9 +129,12 @@ def rerun(org, cfg, fetch, pages):
 
 
 def gh_json(path):
+    """Fetch one API response, using the current DEV_CI_GH_TIMEOUT in seconds."""
     try:
-        result = subprocess.run([os.environ.get("DEV_GH_BIN", "gh"), "api", path], capture_output=True, text=True)
-    except (OSError, UnicodeError):
+        timeout = seconds(os.environ.get("DEV_CI_GH_TIMEOUT", "60"))
+        result = subprocess.run([os.environ.get("DEV_GH_BIN", "gh"), "api", path], capture_output=True, text=True,
+                                timeout=timeout)
+    except (OSError, ValueError, argparse.ArgumentTypeError, subprocess.TimeoutExpired):
         return None
     return None if result.returncode else json_object(result.stdout)
 

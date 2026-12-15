@@ -48,7 +48,7 @@ it, checks its questions and prints your next steps; do them. Yours to judge, th
 - a look or behaviour variant without a checked Visual Companion `URL:` (a `Prototype:` only to accept a large draft) → back for it;
 - a `/dev ui` task's step-4 report (`QUESTION`, or `DONE` with no PR) without `Screen: <page path>` → back (`ui-review.md`), unless it says why it has no screenshots; such a `DONE` with it: show the page (`companion.md` step 3), `openbot.close_task`, `--status closed`.
 
-**Ask the owner** the rest with options as `runtime.md` says (open questions repeated on "what now?" too; each card says what it is about, why it is due now, what each option does, what approval triggers; at most 4 per card, several cards in a row; a `Screen:` page as `companion.md` step 3 shows it). `<reg> answer <repo> <N or branch>`
+**Ask the owner** the rest with options as `runtime.md` says (open questions repeated on "what now?" too; each card says what it is about, why it is due now, what each option does, what approval triggers; at most 4 per card, several cards in a row; a `Screen:` page as `companion.md` step 3 shows it). `<reg> answer <repo> <N or branch> --id <question id>`
 (stdin: the answer verbatim with date) stores it with the question's step and prints the relay. An expired card is no answer: the phase waits, all other work goes on; asked again at the owner's next message.
 
 ## Open questions — asked, never listed

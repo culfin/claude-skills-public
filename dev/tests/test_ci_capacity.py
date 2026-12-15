@@ -11,18 +11,26 @@ SCRIPT = HERE.parent / "scripts" / "ci_capacity.py"
 CI_CONFIG = {"queueVar": "CI_QUEUE", "runnerPrefix": "pool-runner-", "instancesVar": "CI_POOL_SIZE"}
 
 
-def run(tmp_path, *, mode="rerun", config=None, target=("--org", "org"), state=None, extra=()):
+def run(tmp_path, *, mode="rerun", config=None, target=("--org", "org"), state=None, extra=(), **env_overrides):
     state_file = tmp_path / "state.json"
     state_file.write_text(json.dumps({"variable": "8", "busy_seq": [3], **(state or {})}))
     log = tmp_path / "gh.log"
     env = {**os.environ, "HOME": str(tmp_path), "DEV_CI_CONFIG": "",
-           "DEV_GH_BIN": str(HERE / "fake_gh.py"), "FAKE_GH_STATE": str(state_file), "FAKE_GH_LOG": str(log)}
+           "DEV_GH_BIN": str(HERE / "fake_gh.py"), "FAKE_GH_STATE": str(state_file), "FAKE_GH_LOG": str(log),
+           **env_overrides}
     cmd = [sys.executable, str(SCRIPT), mode, *target, "--gap", "0", "--poll", "0", *extra]
     if config is not None:
         cfg = tmp_path / "ci.json"
         cfg.write_text(json.dumps(config))
         cmd += ["--ci-config", str(cfg)]
     return subprocess.run(cmd, capture_output=True, text=True, env=env, timeout=10)
+
+
+def fake_gh(tmp_path, source):
+    script = tmp_path / "gh"
+    script.write_text(f"#!{sys.executable}\n{source}")
+    script.chmod(0o755)
+    return str(script)
 
 
 @pytest.mark.parametrize(("pressure", "busy", "code", "final"), [
@@ -55,6 +63,42 @@ def test_rerun_unreadable(tmp_path, state):
     p = run(tmp_path, config={**CI_CONFIG, "pressureVar": "CI_PRESSURE"}, state=state)
     assert p.returncode == 7, p.stdout + p.stderr
     assert "unreadable" in p.stdout.splitlines()[-1]
+
+
+def test_rerun_with_only_offline_pool_runners_is_unreadable(tmp_path):
+    gh = fake_gh(tmp_path, """\
+import json
+import sys
+
+if "/actions/runners?" in sys.argv[2]:
+    print(json.dumps({"runners": [
+        {"name": "pool-runner-1", "status": "offline", "busy": False},
+        {"name": "pool-runner-2", "status": "offline", "busy": False},
+        {"name": "other-runner", "status": "online", "busy": False},
+    ]}))
+else:
+    print(json.dumps({"value": "8"}))
+""")
+    p = run(tmp_path, config=CI_CONFIG, DEV_GH_BIN=gh)
+    assert p.returncode == 7, p.stdout + p.stderr
+    assert p.stdout.splitlines()[-1] == "unreadable: CI_POOL_SIZE or runner list unreadable"
+
+
+def test_rerun_treats_a_gh_timeout_as_unreadable(tmp_path):
+    gh = fake_gh(tmp_path, """\
+import json
+import sys
+import time
+
+if "/actions/runners?" in sys.argv[2]:
+    time.sleep(1.5)
+    print(json.dumps({"runners": [{"name": "pool-runner-1", "status": "online", "busy": False}]}))
+else:
+    print(json.dumps({"value": "8"}))
+""")
+    p = run(tmp_path, config=CI_CONFIG, DEV_GH_BIN=gh, DEV_CI_GH_TIMEOUT="1")
+    assert p.returncode == 7, p.stdout + p.stderr
+    assert p.stdout.splitlines()[-1] == "unreadable: CI_POOL_SIZE or runner list unreadable"
 
 
 @pytest.mark.parametrize(("busy", "code"), [(4, 5), (3, 0)])

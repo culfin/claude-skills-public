@@ -132,7 +132,7 @@ Build the work list as the **union** of both, per package:
 3. **Discard** any row whose `Latest` ≤ installed — a lagging `latest` dist-tag, not a downgrade to apply (observed: `jsdom` installed `30.0.1`, npm `Latest 29.1.1`).
    A backport can move `latest` back, so `Latest` is not always the newest release: for every direct dependency
    (listed or not) the target is the highest version without a prerelease suffix in `npm view <pkg> versions --json`,
-   when that is higher than both installed and `Latest` (one call per package; the release-age policy still applies).
+   when that is higher than installed and than a stable `Latest` (a prerelease `Latest` is never the target; one call per package; the release-age policy still applies).
 4. Ignore npm's `Wanted` column in a pnpm workspace — only `Current` vs `Latest` are meaningful.
 
 Then reconcile against the open PRs: **a package named in an open PR is not automatically covered at that version.** Compare each PR's target version against the union's `Latest` — group PRs are routinely stale hours after being opened (observed: a same-morning group PR carried `lucide-react 1.30.0` / `tsx 4.23.11` while latest were `1.31.0` / `4.23.12`). Merge the PR anyway, and fold the remaining delta into the same wave.
@@ -188,7 +188,7 @@ If status changed from green to pending → skip this PR for now, add to "CI pen
 
 **Diagnose red CI before skipping (see pattern 23 in `patterns-ci.md`):** many PRs red at once + same
 failing step + sub-minute failure = transient CI-infra outage, not broken updates. Comment
-`@dependabot rebase` on each, wait for fresh runs, merge on green. After the rebase push the
+`@dependabot rebase` on each (with a pool: once `ci_capacity.py rerun` says free), wait for fresh runs, merge on green. After the rebase push the
 old checks vanish — an EMPTY `statusCheckRollup` means "new run not registered yet", not
 "complete"; require an explicit SUCCESS/FAILURE conclusion per PR before deciding.
 
@@ -468,7 +468,7 @@ stop, and report the evidence to the user.
 - Report the failure with details (which test failed, error message)
 - **STOP processing** — do not merge further PRs
 - Then the repair: a failure our code can fix (a moved import, a renamed API, changed config) goes like a Wave 3
-  step 4 migration on the PR's branch (build chain, your review, validation, CI, merge helper); then go on with the
+  step 4 migration, on a fresh branch from `origin/$DEV_BRANCH` with the bump again (build chain, your review, validation, CI, merge helper); then go on with the
   waiting PRs. Not fixable that way (a bug in the package, a missing peer) → skipped, with the reason, in the report.
 - Generate partial report for all PRs processed before the failure
 
@@ -552,7 +552,7 @@ it on its branch, nothing to revert.
 Bisect points at a commit, not at a cause: confirm the failure on that commit and a green run on its
 parent before reverting. An install that fails for unrelated reasons is not a "bad" revision
 (`git bisect skip`).
-Update the report: mark the identified package as "reverted after local validation failure".
+Update the report: mark the identified package as "reverted after local validation failure", then repair it as "f) Revert strategy" says.
 
 ### Wait for CI (E2E validation)
 

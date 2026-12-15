@@ -850,11 +850,11 @@ def register_entry(tmp_path, phase="22"):
     return next(t for t in data(tmp_path)["tasks"] if t["phase"] == phase)
 
 
-STEP = MIGRATION.replace("; owner:", "; step: live-db   Migration 0042  ; owner:")
+STEP = MIGRATION.replace("; owner:", "; step: live-db   migration 0042  ; owner:")
 DECISION = "Migration der Live-Datenbank approved (2026-12-12)"
 
 
-def decide(tmp_path, phase="22", action="live-db", scope="  MIGRATION   0042  "):
+def decide(tmp_path, phase="22", action="live-db", scope="  migration   0042  "):
     return reg(tmp_path, "set", "shop", phase, "--decided", DECISION, "--action", action, "--scope", scope)
 
 
@@ -892,6 +892,16 @@ def test_report_settles_exact_action_and_normalized_scope(tmp_path):
     assert t["status"] == "running" and t["question"] is None
 
 
+def test_report_preserves_the_case_of_branch_scopes(tmp_path):
+    started(tmp_path)
+    decide(tmp_path, action="branch-delete", scope="release/Foo")
+    question = MIGRATION + "; step: branch-delete release/foo"
+    out = report(tmp_path, question).stdout
+    assert "ask the owner: Q4" in out and "settled Q4" not in out
+    assert register_entry(tmp_path)["question"] == question
+    assert register_entry(tmp_path)["decisions"][0]["scope"] == "release/Foo"
+
+
 def test_report_settles_from_another_entry_of_the_register(tmp_path):
     started(tmp_path)
     reg(tmp_path, "set", "shop", "21", "--status", "closed", "--decided", "Approved", "--action", "live-db",
@@ -906,7 +916,7 @@ def test_report_two_exact_decisions_are_no_unique_match(tmp_path):
     reg(tmp_path, "set", "shop", "21", "--status", "closed", "--decided", "Approved", "--action", "live-db",
         "--scope", "migration 0042")
     reg(tmp_path, "set", "shop", "22", "--status", "closed", "--decided", "Withdrawn: not live", "--action",
-        "live-db", "--scope", "Migration  0042")
+        "live-db", "--scope", "migration  0042")
     out = report(tmp_path, MIGRATION + "; step: live-db migration 0042").stdout
     assert "settled Q4" not in out and "ask the owner: Q4" in out
     assert "Q4 <- (21) Approved" in out and "Q4 <- (22) Withdrawn: not live" in out
@@ -949,6 +959,16 @@ def test_report_treats_an_unknown_action_as_no_step(tmp_path):
     assert register_entry(tmp_path)["question"] == q
 
 
+def test_report_treats_multiple_step_fields_as_no_step(tmp_path):
+    started(tmp_path)
+    decide(tmp_path)
+    question = STEP + "; STEP: live-db migration 0043"
+    out = report(tmp_path, question).stdout
+    assert f"Q4 <- (22) {DECISION}" in out and "ask the owner: Q4" in out
+    assert "settled Q4" not in out and "send back" not in out
+    assert register_entry(tmp_path)["question"] == question
+
+
 def test_report_keeps_and_asks_only_the_unsettled_questions(tmp_path):
     started(tmp_path)
     decide(tmp_path)
@@ -959,8 +979,11 @@ def test_report_keeps_and_asks_only_the_unsettled_questions(tmp_path):
     assert t["status"] == "question" and t["question"] == GOOD
 
 
-def answer(tmp_path, text):
-    return subprocess.run([sys.executable, str(SCRIPT), "answer", "shop", "22"], input=text, capture_output=True,
+def answer(tmp_path, text, question_id="Q4"):
+    cmd = [sys.executable, str(SCRIPT), "answer", "shop", "22"]
+    if question_id is not None:
+        cmd += ["--id", question_id]
+    return subprocess.run(cmd, input=text, capture_output=True,
                           text=True, env={**os.environ, "DEV_LEAD_HOME": str(tmp_path)}, timeout=30)
 
 
@@ -983,14 +1006,50 @@ def test_answer_stores_a_single_step_and_later_report_settles_it(tmp_path):
     assert r"\nUse the original plan.\n" in line
 
 
-def test_answer_to_two_questions_is_unstructured(tmp_path):
+def test_answer_uses_only_the_selected_open_question(tmp_path):
     started(tmp_path)
-    report(tmp_path, STEP + "\n" + GOOD)
-    owner = "Approved both steps (2026-12-12)"
-    r = answer(tmp_path, owner)
+    q1 = STEP.replace("Q4:", "Q1:").replace("migration 0042", "scope A")
+    q2 = q1.replace("Q1:", "Q2:").replace("scope A", "scope B")
+    report(tmp_path, q2 + "\n" + q1)
+    owner = "Approved scope A (2026-12-12)"
+    r = answer(tmp_path, owner, "Q1")
     assert r.returncode == 0, r.stderr
-    (decision,) = register_entry(tmp_path)["decisions"]
-    assert decision == {"at": decision["at"], "text": owner}
+    t = register_entry(tmp_path)
+    (decision,) = t["decisions"]
+    assert (decision["text"], decision["action"], decision["scope"]) == (owner, "live-db", "scope A")
+    assert t["status"] == "question" and t["question"] == q2
+    out = report(tmp_path, q2).stdout
+    assert "ask the owner: Q2" in out and "settled Q2" not in out
+
+
+def test_answer_requires_id(tmp_path):
+    started(tmp_path)
+    report(tmp_path, STEP)
+    path = tmp_path / "shop.json"
+    before = path.read_bytes()
+    r = answer(tmp_path, "Approved", None)
+    assert r.returncode == 2 and "--id" in r.stderr
+    assert path.read_bytes() == before
+
+
+def test_answer_rejects_an_id_that_is_not_open(tmp_path):
+    started(tmp_path)
+    report(tmp_path, STEP)
+    path = tmp_path / "shop.json"
+    before = path.read_bytes()
+    r = answer(tmp_path, "Approved", "Q1")
+    assert r.returncode == 2 and "no open question with id Q1" in r.stderr
+    assert path.read_bytes() == before
+
+
+def test_answer_rejects_empty_or_whitespace_only_input(tmp_path):
+    started(tmp_path)
+    report(tmp_path, STEP)
+    path = tmp_path / "shop.json"
+    before = path.read_bytes()
+    for owner in ("", " \t\r\n"):
+        r = answer(tmp_path, owner)
+        assert r.returncode == 2 and path.read_bytes() == before
 
 
 def test_answer_requires_an_open_question(tmp_path):
@@ -1024,6 +1083,18 @@ def test_report_live_pr_without_rollback_sends_back_without_merging(tmp_path):
         assert "send back, no merge yet: openbot.message_task to t-9" in out
         assert "a merge that goes live needs its rollback first:" in out
         assert "\nmerge:" not in out and register_entry(tmp_path)["status"] == "running"
+
+
+def test_report_live_pr_treats_rollback_placeholders_as_missing(tmp_path):
+    started(tmp_path)
+    placeholders = ("TBD", "todo", "N/A", "-", "?", "None", "…", "...", "<fill in rollback>")
+    for mode in ("after merge", "by merge"):
+        expected = report(tmp_path, pr_done(f"live {mode}")).stdout
+        assert "a merge that goes live needs its rollback first:" in expected
+        for placeholder in placeholders:
+            r = report(tmp_path, pr_done(f"live {mode}", f"rollback {placeholder}"))
+            assert r.returncode == 0 and r.stdout == expected, placeholder
+            assert register_entry(tmp_path)["status"] == "running"
 
 
 def test_merge_end_derives_live_after_merge_and_relays_rollback(tmp_path):
@@ -1083,5 +1154,26 @@ def test_slots_excludes_live_tasks_from_project_and_machine_counts(tmp_path):
     r = reg(tmp_path, "slots", "b")
     assert r.returncode == 5 and "3 of 3 in b, 5 of 6 on the machine" in r.stdout
     assert "no free slot: project cap reached" in r.stdout
-    r = take(tmp_path, "a", "3", "--max", "2")
-    assert r.returncode == 5 and "holds its slot already" not in r.stdout
+
+
+def test_slots_take_skips_live_and_question_tasks(tmp_path):
+    running(tmp_path, "shop", 1)
+    for phase, status in (("2", "live"), ("3", "question")):
+        reg(tmp_path, "set", "shop", phase, "--status", status)
+        path = tmp_path / "shop.json"
+        before = path.read_bytes()
+        for cap in ("1", "3"):
+            r = take(tmp_path, "shop", phase, "--max", cap)
+            assert r.returncode == 0 and f"no slot needed: {phase} is {status}" in r.stdout
+            assert path.read_bytes() == before
+
+
+def test_slots_ignores_an_old_live_reservation_in_both_counts(tmp_path):
+    reg(tmp_path, "set", "shop", "1", "--status", "live")
+    register = data(tmp_path)
+    (task,) = register["tasks"]
+    task["reserved"] = task["updated"]
+    (tmp_path / "shop.json").write_text(json.dumps(register))
+    for repo in ("shop", "other"):
+        r = reg(tmp_path, "slots", repo)
+        assert r.returncode == 0 and f"0 of 3 in {repo}, 0 of 6 on the machine" in r.stdout
