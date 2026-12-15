@@ -35,20 +35,21 @@ def entry_scripts():
 
 class SelfEditGuard(unittest.TestCase):
     def assert_entry_script(self, path):
-        lines = path.read_bytes().decode().removesuffix("\n").split("\n")
-        self.assertEqual(lines[-1], LAST, "last line")
-        self.assertEqual(lines[-2:-1], ["}"], "top-level structure")
+        lines = path.read_bytes().removesuffix(b"\n").split(b"\n")
+        self.assertEqual(lines[-1], LAST.encode(), "last line")
+        self.assertEqual(lines[-2:-1], [b"}"], "top-level structure")
         main_start = next(i for i, line in enumerate(lines)
-                          if line.strip(" \t") and not line.lstrip(" \t").startswith("#"))
-        self.assertEqual(lines[main_start], "main() {", "top-level structure")
+                          if line.strip(b" \t") and not line.lstrip(b" \t").startswith(b"#"))
+        self.assertEqual(lines[main_start], b"main() {", "top-level structure")
 
-        body = "\n".join(lines[main_start + 1:-2]) + "\n"
+        body = b"\n".join(lines[main_start + 1:-2]) + b"\n"
         body_syntax = subprocess.run(["bash", "-n"], input=body, capture_output=True,
-                                     text=True, timeout=30)
-        self.assertEqual(body_syntax.returncode, 0, f"top-level structure: {body_syntax.stderr}")
+                                     timeout=30)
+        self.assertEqual(body_syntax.returncode, 0,
+                         f"top-level structure: {body_syntax.stderr.decode(errors='replace')}")
         syntax = subprocess.run(["bash", "-n", str(path)], stdin=subprocess.DEVNULL,
-                                capture_output=True, text=True, timeout=30)
-        self.assertEqual(syntax.returncode, 0, syntax.stderr)
+                                capture_output=True, timeout=30)
+        self.assertEqual(syntax.returncode, 0, syntax.stderr.decode(errors="replace"))
 
     def test_every_entry_script_runs_its_body_from_one_parsed_main(self):
         scripts = entry_scripts()
@@ -73,11 +74,11 @@ class SelfEditGuard(unittest.TestCase):
                 "grouped main": f"{{ main() {{ :; }}; }} > {shlex.quote(str(marker))}\n",
                 "trailing helper": "main() {\n:\n}\nsleep 1\nx() {\n:\n}\n",
             }
-            path.write_text(good + LAST + "\n")
+            path.write_bytes((good + LAST + "\n").encode("utf-8"))
             self.assert_entry_script(path)
             for name, body in samples.items():
                 with self.subTest(sample=name):
-                    path.write_text(body + LAST + "\n")
+                    path.write_bytes((body + LAST + "\n").encode("utf-8"))
                     with self.assertRaises(AssertionError) as error:
                         self.assert_entry_script(path)
                     expected_error = "top-level structure" if name == "nbsp comment" else "top-level structure|last line"
