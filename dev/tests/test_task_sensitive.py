@@ -2,8 +2,9 @@
 
 A path heuristic, fail closed: `seed` stays refused everywhere (database seeds, key and wallet seeds, random seeds
 a seeder may use). The only exception is /dev's own xcrun cache seed at its exact repository paths
-(`dev/scripts/xcrun-seed.sh` and its test), and only in /dev's own repository (its committed HEAD holds the
-checker): a /dev run there must be able to change them. The same paths in another repository, and the same
+(`dev/scripts/xcrun-seed.sh` and its test), and only in /dev's own repository (same git directory as the
+running checker, HEAD holds it): a /dev run there must be able to change them. A repo that vendors the
+checker is not /dev's own. The same paths in another repository, and the same
 name anywhere else, are refused. `auth` keeps matching inside `author`: an author role can own sign-in code,
 and spelling cannot tell the two apart. Every path refused before for auth, sessions, secrets, crypto,
 permissions, migrations, payments, SQL or `.env` still is.

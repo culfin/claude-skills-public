@@ -52,21 +52,29 @@ def sensitive(path, own_repo=False):
     return bool(SENSITIVE.search(path))
 
 
-def own_repo(top):
-    """True when the worktree is /dev's own repository: its committed HEAD (not the worker's files) holds this
-    checker at dev/scripts/codex-build-util.py. No --top or no git answer: False (fail closed)."""
-    if not top:
-        return False
+def _git_out(cwd, *args):
     env = dict(os.environ, GIT_CONFIG_NOSYSTEM="1", GIT_CONFIG_GLOBAL="/dev/null")
-    for k in ("GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_OBJECT_DIRECTORY"):
+    for k in ("GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_OBJECT_DIRECTORY", "GIT_COMMON_DIR"):
         env.pop(k, None)
     try:
-        r = subprocess.run(["git", "-C", top, "-c", "core.hooksPath=/dev/null", "-c", "core.fsmonitor=",
-                            "cat-file", "-e", "HEAD:dev/scripts/codex-build-util.py"],
-                           env=env, stdin=subprocess.DEVNULL, capture_output=True, timeout=30)
+        r = subprocess.run(["git", "-C", str(cwd), "-c", "core.hooksPath=/dev/null", "-c", "core.fsmonitor=", *args],
+                           env=env, stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=30)
     except (OSError, subprocess.SubprocessError):
+        return None
+    return r.stdout.strip() if r.returncode == 0 else None
+
+
+def own_repo(top):
+    """True when the worktree is /dev's own repository: it shares one git directory with the running checker,
+    and its committed HEAD (not the worker's files) holds dev/scripts/codex-build-util.py. A repository that
+    only vendors a copy, no --top or no git answer: False (fail closed)."""
+    if not top:
         return False
-    return r.returncode == 0
+    mine = _git_out(os.path.dirname(os.path.realpath(__file__)), "rev-parse", "--path-format=absolute", "--git-common-dir")
+    theirs = _git_out(top, "rev-parse", "--path-format=absolute", "--git-common-dir")
+    if not mine or not theirs or os.path.realpath(mine) != os.path.realpath(theirs):
+        return False
+    return _git_out(top, "cat-file", "-e", "HEAD:dev/scripts/codex-build-util.py") is not None
 
 
 def git(a, *args):

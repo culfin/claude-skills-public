@@ -270,6 +270,8 @@ for act in actions:
         os.chmod(os.path.join(root, "build/locked"), 0)
     if act == "authedit":
         write("src/auth/login.py", "ok = True\n")
+    if act == "xcrunseed":
+        write("dev/scripts/xcrun-seed.sh", "echo seed\n")
     if act == "locators":
         write("e2e/a.spec.py", "role('button', name='Save')\n")
     if act == "deps":
@@ -972,6 +974,24 @@ class CodexBuildTests(unittest.TestCase):
         self.assertEqual(rc, 3, out + err)
         self.assertIn("sensitive path: src/auth/login.py", out)
         self.assertEqual(self.status(), "")
+
+    def test_task_passes_the_worktree_to_the_scope_check(self):
+        """/dev's own xcrun seed passes only when the checker learns the worktree (--top) and it is its own."""
+        shutil.copytree(DEV / "scripts", self.root / "dev" / "scripts",
+                        ignore=shutil.ignore_patterns("__pycache__", "xcrun-seed.sh"))
+        with open(self.root / ".gitignore", "a") as fh:
+            fh.write("__pycache__/\n")
+        git(self.root, "add", "-A")
+        git(self.root, "commit", "-qm", "dev scripts")
+        self.head = git(self.root, "rev-parse", "HEAD").strip()
+        own_task = self.root / "dev" / "scripts" / "codex-task.sh"
+        rc, out, err = self.run_build("xcrunseed", ["--allow", "*"], script=own_task)
+        self.assertEqual(rc, 0, out + err)
+        self.assertIn("?? dev/scripts/xcrun-seed.sh", self.status())
+        (self.root / "dev" / "scripts" / "xcrun-seed.sh").unlink()
+        rc, out, err = self.run_build("xcrunseed", ["--allow", "*"], script=TASK)   # a checker of another repo
+        self.assertEqual(rc, 3, out + err)
+        self.assertIn("sensitive path: dev/scripts/xcrun-seed.sh", out)
 
     def test_task_hook_change_is_refused(self):
         rc, out, err = self.run_build("hooks", ["--allow", "*"], script=TASK)
