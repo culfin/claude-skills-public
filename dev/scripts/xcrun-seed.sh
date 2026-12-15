@@ -30,6 +30,8 @@ if [[ ! -f "$seed" || ! -s "$seed" || -n "$(find "$seed" -mtime +0 2>/dev/null)"
             # Bounded: a hanging shim (an install prompt) must not stall the review or the build.
             xcrun_db="$tmp/xcrun-db" perl -e 'alarm shift; exec @ARGV or exit 127' \
                 "${DEV_XCRUN_TIMEOUT_SEC:-20}" "$shims/$tool" --version </dev/null >/dev/null 2>&1 || ok=
+        done
+        for tool in git python3 make; do     # in the final file: a later write may have dropped one
             grep -aqE "/usr/bin/$tool([^[:alnum:]_.-]|\$)" "$tmp/xcrun-db" 2>/dev/null || ok=
         done
         if [[ -n "$ok" && -s "$tmp/xcrun-db" && ! -d "$seed" ]]; then

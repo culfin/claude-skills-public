@@ -92,6 +92,7 @@ class XcrunSeedTests(unittest.TestCase):
 case "${SHIM_BROKEN:-}" in
   "${0##*/}") exit 0 ;;                       # exits 0 without writing the cache
   "hang-${0##*/}") exec sleep 30 ;;
+  "alone") printf '/usr/bin/%s\\n' "${0##*/}" > "$xcrun_db"; exit 0 ;;   # drops the earlier entries
 esac
 { [ -f "$xcrun_db" ] && cat "$xcrun_db"; printf '/usr/bin/%s\\n' "${0##*/}"; } > "$xcrun_db.new"
 mv -f "$xcrun_db.new" "$xcrun_db"
@@ -118,6 +119,11 @@ mv -f "$xcrun_db.new" "$xcrun_db"
     def test_a_lookup_that_writes_no_entry_publishes_nothing(self):
         # A shim can exit 0 although it could not write its cache (a full disk).
         out, _ = self.run_shims("make")
+        self.assertEqual(out, "")
+        self.assertEqual(list(self.seed.parent.iterdir()), [])
+
+    def test_a_lookup_that_drops_earlier_entries_publishes_nothing(self):
+        out, _ = self.run_shims("alone")
         self.assertEqual(out, "")
         self.assertEqual(list(self.seed.parent.iterdir()), [])
 
