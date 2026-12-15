@@ -47,11 +47,12 @@ _SENSITIVE_BUT_SEED = re.compile(f"({_SENSITIVE.format(seed='')})", re.I)
 
 
 def sensitive(path, own_repo=False):
-    """A path keeps the full report line (U+2028 and the like stay in it); its splitlines() pieces are checked too,
-    so a separator cannot hide a `.sql` or `.env` match."""
+    """A path keeps the full report line (U+2028 and the like stay in it); its splitlines() pieces, also without
+    a leading `- ` list marker, are checked too, so a separator cannot hide a `.sql` or `.env` match."""
     if own_repo and path in SEED_TOOL_FILES:
         return bool(_SENSITIVE_BUT_SEED.search(path))
-    return any(SENSITIVE.search(x) for x in [path, *path.splitlines()])
+    pieces = path.splitlines()
+    return any(SENSITIVE.search(x) for x in [path, *pieces, *(x.removeprefix("- ") for x in pieces)])
 
 
 def _git_dir(cwd):
