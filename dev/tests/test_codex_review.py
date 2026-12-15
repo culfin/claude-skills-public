@@ -5,10 +5,12 @@ answers according to STUB_MODE. No test talks to the real Codex.
 """
 import json
 import os
+import re
 import signal
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 import tomllib
 import unittest
@@ -77,6 +79,11 @@ rec = {"kind": kind, "argv": args, "cwd": cwd, "env_in_cwd": os.path.exists(os.p
                   for f in fs},
        "analyzers": sorted(os.listdir(os.path.join(cwd, "..", "analyzers")))
                     if os.path.isdir(os.path.join(cwd, "..", "analyzers")) else []}
+import tomllib
+envset = [a for a in args if a.startswith("shell_environment_policy.set=")]
+xdb = tomllib.loads("x = " + envset[0].split("=", 1)[1])["x"].get("xcrun_db") if envset else None
+rec["xcrun_db"] = (open(xdb, "rb").read().decode("latin-1")
+                   if xdb and os.path.isfile(xdb) else None)   # the cache copy Codex starts with
 with open(os.environ["STUB_LOG"], "a") as fh:
     fh.write(json.dumps(rec) + "\n")
 out = args[args.index("-o") + 1] if "-o" in args else None
@@ -335,6 +342,89 @@ class CodexReviewTests(unittest.TestCase):
             self.assertIn("--output-schema", call["argv"])
             perm = [a for a in call["argv"] if a.startswith("permissions.dev-review.filesystem=")][0]
             self.assertIn(f'"{Path(call["cwd"]).parent}"="read"', perm)   # its own temp dir only
+
+    # xcrun's lookup cache: one seed per user, shared by every review and build on the machine.
+    XCRUN_TOOLS = ("/usr/bin/git", "/usr/bin/python3", "/usr/bin/make")
+
+    def seed(self):
+        return self.cache / "dev-codex" / "xcrun-db"
+
+    def full(self, data):
+        """A seed is complete when xcrun found all three tools a review refreshes it with."""
+        return data is not None and all(re.search(rf"/usr/bin/{Path(t).name}(?![\w.-])", data)
+                                        for t in self.XCRUN_TOOLS)
+
+    def build_seed(self, path):
+        path.parent.mkdir(parents=True, exist_ok=True)
+        for t in self.XCRUN_TOOLS:
+            subprocess.run([t, "--version"], env=dict(os.environ, xcrun_db=str(path)),
+                           stdin=subprocess.DEVNULL, capture_output=True)
+
+    @unittest.skipUnless(sys.platform == "darwin" and os.path.exists("/usr/bin/xcrun"), "macOS xcrun")
+    def test_stale_xcrun_seed_is_renewed(self):
+        # xcrun rewrites its cache only when an entry is new: a complete seed older than a day kept its
+        # old mtime for good, so every review refreshed it again and codex-build.sh never took it.
+        self.build_seed(self.seed())
+        self.assertTrue(self.full(self.seed().read_bytes().decode("latin-1")))   # else a review adding an entry renews it
+        old = time.time() - 3 * 86400
+        os.utime(self.seed(), (old, old))
+        rc, out, err = self.run_review()
+        self.assertEqual(rc, 0, out + err)
+        self.assertGreater(self.seed().stat().st_mtime, time.time() - 600)
+        self.assertTrue(self.full(self.seed().read_bytes().decode("latin-1")))
+
+    @unittest.skipUnless(sys.platform == "darwin" and os.path.exists("/usr/bin/xcrun"), "macOS xcrun")
+    def test_xcrun_seed_is_never_seen_half_built(self):
+        # Another review or a build copies the seed whenever it is there: it must never show a state
+        # between the first and the last tool of a refresh.
+        seen, stop = set(), threading.Event()
+
+        def watch():
+            while not stop.is_set():
+                try:
+                    seen.add(self.seed().read_bytes().decode("latin-1"))
+                except OSError:
+                    pass
+        t = threading.Thread(target=watch)
+        t.start()
+        try:
+            rc, out, err = self.run_review()
+        finally:
+            stop.set()
+            t.join()
+        self.assertEqual(rc, 0, out + err)
+        self.assertTrue(seen)
+        self.assertEqual([d for d in seen if not self.full(d)], [])
+
+    @unittest.skipUnless(sys.platform == "darwin" and os.path.exists("/usr/bin/xcrun"), "macOS xcrun")
+    def test_two_reviews_at_once_each_hand_codex_a_full_cache(self):
+        # Does not force the interleaving (xcrun has no hook for that); the half-built state itself
+        # is caught by test_xcrun_seed_is_never_seen_half_built. This one guards the end state.
+        procs = [subprocess.Popen(self.args(self.out.with_name(f"review-{i}.md")), cwd=self.root,
+                                  stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
+                                  env=self.env()) for i in range(2)]
+        for p in procs:
+            out, err = p.communicate(timeout=120)
+            self.assertEqual(p.returncode, 0, out + err)
+        calls = self.calls()
+        self.assertEqual(len(calls), 2)
+        for call in calls:
+            self.assertTrue(self.full(call["xcrun_db"]), call["xcrun_db"])
+        self.assertEqual([p.name for p in self.seed().parent.iterdir()], ["xcrun-db"])   # no leftovers
+
+    @unittest.skipUnless(sys.platform == "darwin" and os.path.exists("/usr/bin/xcrun"), "macOS xcrun")
+    def test_no_seed_still_gives_codex_a_writable_cache(self):
+        # Without a seed (cache dir not writable) Codex must still get a cache in its scratch dir:
+        # else every /usr/bin/git call in the sandbox takes 20-45 s.
+        blocked = self.cache / "blocked"
+        blocked.write_text("a file, not a directory\n")
+        rc, out, err = self.run_review(XDG_CACHE_HOME=str(blocked))
+        self.assertEqual(rc, 0, out + err)
+        call, = self.calls()
+        overrides = [call["argv"][i + 1] for i, a in enumerate(call["argv"]) if a == "-c"]
+        env = [o for o in overrides if o.startswith("shell_environment_policy.set=")][0]
+        env = tomllib.loads("x = " + env.split("=", 1)[1])["x"]
+        self.assertEqual(env["xcrun_db"], env["TMPDIR"] + "/xcrun_db")
 
     def test_codex_install_dir_readable(self):
         # Codex re-executes its own binary inside the sandbox: its directory must be readable.

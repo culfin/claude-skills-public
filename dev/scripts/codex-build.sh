@@ -412,11 +412,12 @@ toolenv() {
 run_codex() {
     local dir=$1 tmp=$2 log=$3 ans=$4 xdb= seed; shift 4
     # macOS xcrun shims (/usr/bin/git …) ignore $TMPDIR for their lookup cache: unwritable in the
-    # sandbox, each call took 20-45 s. The cache lives in the scratch dir, seeded from the one
-    # codex-review.sh keeps (≤ 1 day) when there is one; else Codex fills it on the first call.
+    # sandbox, each call took 20-45 s. The cache lives in the scratch dir, seeded with a copy of the
+    # per-user seed (xcrun-seed.sh); without one Codex fills it on the first call.
     if [[ -x /usr/bin/xcrun && "$(uname)" == Darwin ]]; then
-        seed="${XDG_CACHE_HOME:-$home/.cache}/dev-codex/xcrun-db"
-        [[ -s "$seed" && -z "$(find "$seed" -mtime +0 2>/dev/null)" ]] && cp "$seed" "$tmp/xcrun_db"
+        seed=$("$here/xcrun-seed.sh" "$home")
+        # A failed copy must not leave a truncated cache: xcrun then starts an empty one itself.
+        [[ -n "$seed" ]] && { cp "$seed" "$tmp/xcrun_db.part" && mv -f "$tmp/xcrun_db.part" "$tmp/xcrun_db" || rm -f "$tmp/xcrun_db.part"; }
         xdb=", xcrun_db=$(q "$tmp/xcrun_db")"
     fi
     set -m      # own process group, so the watchdog and the trap reach every Codex child

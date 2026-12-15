@@ -32,8 +32,10 @@ while [[ $# -gt 0 ]]; do
     esac
 done
 export DEV_CODEX_EFFORT="${DEV_CODEX_EFFORT:-low}"
+base=
+[[ -n "$keep" ]] || trap '[[ -z "$base" ]] || rm -rf "$base"' EXIT     # set before mktemp: no window
+trap 'exit 130' INT; trap 'exit 143' TERM      # through the EXIT trap: bash skips it on a plain signal
 base=$(mktemp -d "${TMPDIR:-/tmp}/codex-build-smoke-XXXXXX") && base=$(cd "$base" && pwd -P) || exit 1
-[[ -n "$keep" ]] || trap 'rm -rf "$base"' EXIT
 fails=0
 check() { if eval "$2"; then echo "ok    $1"; else echo "FAIL  $1"; fails=$((fails + 1)); fi; }
 
