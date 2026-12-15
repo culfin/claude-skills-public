@@ -25,10 +25,11 @@ LAST = 'main "$@"; exit $?'
 EDIT = "# changed while it ran\n"
 CHECK_STRUCTURE = r'''
 f=$1
+report=$2
 src=$(sed '$d' "$f") || exit 2
 shopt -s extdebug
 set -T
-trap 'case $BASH_COMMAND in "eval \"\$src\""|"trap - DEBUG") ;; *) printf "cmd:%s\n" "$BASH_COMMAND"; false ;; esac' DEBUG
+trap 'case $BASH_COMMAND in "eval \"\$src\""|"trap - DEBUG") ;; *) printf "cmd:%s\n" "$BASH_COMMAND" >>"$report"; false ;; esac' DEBUG
 eval "$src"
 trap - DEBUG
 declare -F | sed 's/^declare -f /fn:/'
@@ -50,10 +51,13 @@ class SelfEditGuard(unittest.TestCase):
         syntax = subprocess.run(["bash", "-n", str(path)], stdin=subprocess.DEVNULL,
                                 capture_output=True, text=True)
         self.assertEqual(syntax.returncode, 0, syntax.stderr)
-        structure = subprocess.run(["bash", "-c", CHECK_STRUCTURE, "check", str(path)],
-                                   stdin=subprocess.DEVNULL, capture_output=True)
-        self.assertEqual(structure.returncode, 0, structure.stderr)
-        self.assertEqual(structure.stdout, b"fn:main\n", "top-level structure")
+        with tempfile.TemporaryDirectory() as t:
+            report = Path(t) / "report"
+            structure = subprocess.run(["bash", "-c", CHECK_STRUCTURE, "check", str(path), str(report)],
+                                       stdin=subprocess.DEVNULL, capture_output=True)
+            self.assertEqual(structure.returncode, 0, f"top-level structure: {structure.stderr!r}")
+            self.assertEqual(structure.stdout, b"fn:main\n", "top-level structure")
+            self.assertEqual(report.read_bytes() if report.exists() else b"", b"", "top-level structure")
 
     def test_every_entry_script_runs_its_body_from_one_parsed_main(self):
         scripts = entry_scripts()
@@ -70,6 +74,7 @@ class SelfEditGuard(unittest.TestCase):
             samples = {
                 "command before helper": "main() {\necho main; }\nsleep 60\nhelper() {\necho h\n}\n",
                 "conditional command": good + f"if true; then touch {shlex.quote(str(marker))}; fi\n",
+                "redirected group": good + f"{{ sleep 60; touch {shlex.quote(str(marker))}; }} >/dev/null 2>&1\n",
                 "extra function": good + "helper() {\n:\n}\n",
             }
             path.write_text(good + LAST + "\n")

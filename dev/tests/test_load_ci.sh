@@ -20,12 +20,17 @@ DEV_LOAD=30 DEV_CORES=10 DEV_WAIT_STEP=0 DEV_WAIT_MAX=0 bash "$here/scripts/load
 DEV_LOAD=30 DEV_CORES=10 DEV_WAIT_STEP=1 DEV_WAIT_MAX=2 bash "$here/scripts/load-ok.sh" --wait >/dev/null && bad "wait: high load passed (2 s)" || ok "wait: polls, then exit 1"
 copy="$tmp/load-ok.sh"
 cp "$here/scripts/load-ok.sh" "$copy"
-DEV_LOAD=30 DEV_CORES=10 DEV_WAIT_STEP=1 DEV_WAIT_MAX=2 bash "$copy" --wait >/dev/null &
-load_pid=$!
-sleep 0.5
-: > "$copy"
-wait "$load_pid"
-[[ $? -eq 1 ]] && ok "wait: truncated script still exits 1" || bad "wait: truncated script did not exit 1"
+mkdir -p "$tmp/load-bin"
+cat > "$tmp/load-bin/sleep" <<'S'
+#!/usr/bin/env bash
+: > "$LOAD_COPY"
+exit 0
+S
+chmod +x "$tmp/load-bin/sleep"
+PATH="$tmp/load-bin:$PATH" LOAD_COPY="$copy" DEV_LOAD=30 DEV_CORES=10 DEV_WAIT_STEP=1 DEV_WAIT_MAX=2 \
+  bash "$copy" --wait >/dev/null
+[[ $? -eq 1 && -f "$copy" && ! -s "$copy" ]] && ok "wait: truncated script still exits 1" \
+  || bad "wait: expected exit 1 and an empty script"
 
 # ci-watch: gh stub answers from $STUB_DIR/answer (or fails if $STUB_DIR/fail exists)
 mkdir -p "$tmp/bin" "$tmp/stub"
