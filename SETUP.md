@@ -202,6 +202,8 @@ self-hosted runners it is treated as GitHub-hosted and skips the capacity check.
 An unlisted organization with organization runners stays unreadable until you add it to `owners` or supply
 its own config via `--ci-config`.
 Without `owners`, the legacy behavior reads every owner at organization level, so a personal account is unreadable.
+Use `--repo` to check capacity for a personal account.
+A self-hosted pool that scales to zero runners looks GitHub-hosted here; give such an owner its own config through `--ci-config`.
 
 `queueVar` holds the number of jobs waiting for a runner (kept current by the
 pool's own monitor), `runnerPrefix` the name prefix of the pool's runners, `instancesVar` a variable

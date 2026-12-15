@@ -743,8 +743,8 @@ class DevDocsTests(unittest.TestCase):
                        "**never runs a deploy or release**: its task does.",
                        "a changed step (other migration, data, target or recipients; not a new sha)",
                        "(or the owner's words, not a wish when work starts)",
-                       "approve → `message_task` \"approved <date>: run it, then the `ci.md` checks\"",
-                       "a live `DONE` (checked, rolled back): first one line to the owner, no question, then `close_task`",
+                       "approve → `message_task` \"approved <date>: <the owner's words>; run it, then the `ci.md` checks\"",
+                       "a live `DONE`, checked or rolled back: first one line to the owner, no question, then `close_task`",
                        "the register is the lead's memory", "`<reg> list <repo> --open`"):
             self.assertIn(needle, lead)
         self.assertNotIn("--max-min", lead)
@@ -1722,10 +1722,10 @@ class DevDocsTests(unittest.TestCase):
         # v4.91.0 (owner 2026-12-15): staging is decided like dev; only production databases keep the card.
         self.assertIn("Migrations and data changes on production databases, also inside a deploy", skill)
         self.assertNotIn("staging or production databases", skill)
-        self.assertIn("it covers that work's later commits and fix rounds unless the step changes. Decided is never asked again.", skill)
+        self.assertIn("it covers later commits and fix rounds unless the step changes. Decided is never asked again.", skill)
         # v4.92.0: leads ran store releases themselves and took an earlier wish as the approval.
         flat = " ".join(skill.split())
-        self.assertIn("the card in `openbot-lead.md`; a task runs it). An approval must name the action", flat)
+        self.assertIn("the card in `openbot-lead.md`; a task runs it, never the lead). An approval must name the action", flat)
         self.assertIn("or a wish at kickoff (\"then to the store\") is none", flat)
         self.assertNotIn("A plan describing the step is not approval.", skill)
         ci = " ".join(text("ci.md").split())

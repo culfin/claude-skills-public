@@ -429,6 +429,15 @@ def test_rate_limit_on_merge_rechecks_capacity_before_retry(tmp_path):
     assert sum("actions/runners" in l for l in lines) == 4
 
 
+def test_merge_retry_resolves_new_repository_runner_pool(tmp_path):
+    r, log, _ = run(tmp_path, "--rl-backoff", "0.05", config={**CI_CONFIG, "owners": ["pool-org"]},
+                    other="offline", extra_state={**rl(match="/merge"), "owner_type": "User",
+                                                 "repo_busy_seq": [-1, 0]})
+    assert r.returncode == 7 and not merged(log), r.stdout + r.stderr
+    assert "repository variable CI_QUEUE unreadable" in r.stdout
+    assert log.count(f"repos/{tmp_path.name}/origin/actions/runners") == 2
+
+
 def test_rate_limit_on_pin_recheck_goes_back_to_capacity(tmp_path):
     # pulls/7 call 1 = initial read, call 2 = the pin re-check (rate limited here)
     r, log, _ = run(tmp_path, "--rl-backoff", "0.05", extra_state=rl(match="pulls/7", times=1, skip=1))

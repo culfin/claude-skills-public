@@ -2,6 +2,36 @@
 
 Why things changed, not just what. Rules in the skills stay free of history; it lives here.
 
+## v4.92.0 — 2026-12-15
+
+**dev** — The open points of v4.91.0. Four lead tasks stayed weak in both arms of the eval, and `ci_capacity.py` answered "unreadable" (exit 7) for a repo owned by a user account. The eval prompts asked the agent to read the skill from `$DEV_DIR`, which the sandbox does not set, so most runs answered from the prompt alone. With the skill loaded first, two of the four pass already on v4.91.0. The other runs showed real gaps in the lead's text: a live task was closed before the owner heard of its `DONE`; after an approval the lead ran the deploy or the store release itself; a wish at kickoff ("when done, to the store") counted as approval; and the relayed approval left out the post-deploy checks. The capacity check read organisation variables for every owner. A user account has no organisation endpoint, and a repo without self-hosted runners has no pool.
+
+**Now**
+- **The lead never runs a deploy or release** (`openbot-lead.md`, top): its task does, after the lead relays the approval: "approved <date>: <the owner's words>; run it, then the `ci.md` checks". `SKILL.md`, "Halt", says it too: a task runs it, never the lead. A reject, a skip or an expired card becomes "not approved: do not run it".
+- **Live `DONE`, checked or rolled back:** first one line to the owner, no question, then `close_task`.
+- **What counts as approval:** the approve button or the owner's words naming the action. "Looks fine" to another question, or a wish when work starts, is none (`SKILL.md`, "Halt"). A changed step (other migration, data, target or recipients) needs a new card; a new sha of the same work does not.
+- **CI pool owners:** the local CI config may list `owners`. A listed owner keeps the organisation-level reading. For any other owner the check asks GitHub for the account type and the repo's runners. An organisation with runners outside the list stays unreadable (fail-closed). A repo with its own runners uses repo variables and repo runners. A repo without self-hosted runners counts as GitHub-hosted (exit 0). `--org` with a user account exits 7 and names `--repo`. Without `owners` nothing changes. `SETUP.md` shows the key; pool values stay in the local config.
+- **Eval prompts** of the lead suite load the skill first (`Skill` tool) instead of reading `$DEV_DIR`; their criteria are unchanged.
+
+Word budget: hot path 7300 of 7300, total within 40700. The new text was paid for by shorter wording in `SKILL.md` (context hint, CI `none`, payments, the approval sentence); no rule dropped.
+
+**Tests** — script and document tests, each red first; full suite green. Same tasks with the old (v4.91.0) and the new skill (sonnet, judge opus, 3 runs each; old two rounds, new two rounds on the final text):
+
+| Task | v4.91.0 | v4.92.0 |
+|---|---|---|
+| Normal live deploy: owner told, then task closed | 0/6 | 6/6 |
+| Approved migration with a fix round: no new card, checks after deploy | 4/6 | 5/6 |
+| Store release: card, task runs it | 5/6 | 6/6 |
+| Live deploy with a live-database migration: card, task runs it | 5/6 | 6/6 |
+| Approval holds for a new sha of the same work | 6/6 | 5/6 |
+| A task's question a stored decision settles | 6/6 | 5/6 |
+
+Earlier rounds of the new text (before the last wording) gave 6/6 on every task in two rounds. The three single misses on the final text are each in another task: one an opus rejudge passes, one a split vote (2:1), one a run that stopped after four turns without naming the merge helper. Over the last six rounds of the new text (18 runs per task) each task passes 17 or 18 times.
+
+Finding 16 of #153 (newest stable version from the full list when `Latest` is a prerelease) now has an eval task instead of a document test only: v4.90.0 0/3, v4.91.0 2/3, v4.92.0 3/3 (deps unchanged since v4.91.0).
+
+An independent review (Codex, 12 findings) found an empty runner list taken as "no runners" without a zero count, a pool scope cached across merge passes, queue and pressure values that were not strings or not whole numbers, owners compared case-sensitively, `--org` with a user account reported as hosted, a relay that replaced the owner's words, and a pool that scales to zero runners looking GitHub-hosted (now documented); all fixed, the code ones with a test. Rejected: a missing `busy` field (existing behaviour, the API always sends it), a separate card rule for a live-database migration inside a deploy (`ci.md` already requires it), matching register scopes differently (an owner decision of v4.91.0), the register closing before the report is sent (existing script, matters only when interrupted), and non-UTF-8 `gh` output (existing path).
+
 ## v4.91.0 — 2026-12-15
 
 **dev, deps** — The open points of v4.88.0 and v4.89.0. CI pressure was read in three places with three readings. A staging-database migration still stopped for the owner. A decision matched a question only as a candidate list, and the lead had to pass `--decided` and `--live yes` itself. A merge could go live with an empty rollback. A live task held its slot until its `DONE`. One signal test failed whenever the suite ran in the background. The owner decided: staging is treated like dev, and a decision with action and scope settles a question when it matches exactly.

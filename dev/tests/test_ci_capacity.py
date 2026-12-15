@@ -178,6 +178,14 @@ def test_listed_owner_uses_organization_pool(tmp_path):
     assert "users/" not in log and "repos/" not in log
 
 
+def test_listed_owner_matches_case_insensitively(tmp_path):
+    p = run(tmp_path, mode="merge", config={**CI_CONFIG, "owners": ["ORG"]}, state={"queue": "0"})
+    assert p.returncode == 0, p.stdout + p.stderr
+    log = (tmp_path / "gh.log").read_text()
+    assert log.count("orgs/org/actions/variables/CI_QUEUE") == 2
+    assert "users/" not in log
+
+
 def test_unlisted_user_without_runners_is_hosted(tmp_path):
     p, log = run_repo(tmp_path, state={"owner_type": "User", "repo_busy_seq": [-1], "other": "offline"})
     assert p.returncode == 0, p.stdout + p.stderr
@@ -220,6 +228,28 @@ def test_missing_repository_variable_is_unreadable(tmp_path, mode, state, variab
     assert "unreadable" in p.stdout and f"repository variable {variable}" in p.stdout
 
 
+@pytest.mark.parametrize("queue", [False, 0.9, "-1", "1_0"], ids=["boolean", "float", "negative", "underscore"])
+def test_invalid_organization_queue_is_unreadable(tmp_path, queue):
+    p = run(tmp_path, mode="merge", config=CI_CONFIG, state={"queue": queue})
+    assert p.returncode == 7, p.stdout + p.stderr
+    assert p.stdout.splitlines()[-1] == "unreadable: CI_QUEUE unreadable"
+
+
+@pytest.mark.parametrize("queue", [False, 0.9], ids=["boolean", "float"])
+def test_non_string_repository_queue_is_unreadable(tmp_path, queue):
+    p, _ = run_repo(tmp_path, state={"owner_type": "User", "queue": queue})
+    assert p.returncode == 7, p.stdout + p.stderr
+    assert p.stdout.splitlines()[-1] == "unreadable: repository variable CI_QUEUE unreadable"
+
+
+@pytest.mark.parametrize("pressure", [False, 0.25], ids=["boolean", "float"])
+def test_non_string_pressure_is_unreadable(tmp_path, pressure):
+    p = run(tmp_path, config={**CI_CONFIG, "pressureVar": "CI_PRESSURE"},
+            state={"pressure_seq": [pressure]})
+    assert p.returncode == 7, p.stdout + p.stderr
+    assert "pressure unreadable or stale (CI_PRESSURE)" in p.stdout.splitlines()[-1]
+
+
 @pytest.mark.parametrize(("state", "endpoint"), [
     ({}, "users/someone"),
     ({"owner_type": "User", "repo_busy_seq": [None]}, "repos/someone/repo/actions/runners"),
@@ -230,6 +260,23 @@ def test_unreadable_scope_is_unreadable(tmp_path, state, endpoint):
     assert p.returncode == 7, p.stdout + p.stderr
     assert p.stdout.startswith("unreadable:") and endpoint in log
     assert "actions/variables" not in log
+
+
+@pytest.mark.parametrize("total", [None, 1, False], ids=["missing", "mismatch", "boolean"])
+def test_empty_organization_runner_list_requires_zero_count(tmp_path, total):
+    p, log = run_repo(tmp_path, state={"owner_type": "Organization", "busy_seq": [-1],
+                                      "other": "offline", "runner_total": total})
+    assert p.returncode == 7, p.stdout + p.stderr
+    assert p.stdout.strip() == "unreadable: organization runner list for someone"
+    assert "repos/" not in log
+
+
+@pytest.mark.parametrize("total", [None, 1, False], ids=["missing", "mismatch", "boolean"])
+def test_empty_repository_runner_list_requires_zero_count(tmp_path, total):
+    p, _ = run_repo(tmp_path, state={"owner_type": "User", "repo_busy_seq": [-1],
+                                    "other": "offline", "runner_total": total})
+    assert p.returncode == 7, p.stdout + p.stderr
+    assert p.stdout.strip() == "unreadable: repository runner list for someone/repo"
 
 
 def test_unlisted_organization_with_runners_is_unreadable(tmp_path):
@@ -252,6 +299,14 @@ def test_unlisted_org_target_without_runners_is_hosted(tmp_path):
             state={"owner_type": "Organization", "busy_seq": [-1], "other": "offline"})
     assert p.returncode == 0, p.stdout + p.stderr
     assert p.stdout.strip() == 'no pool: org has no organization runners (org not in "owners")'
+
+
+def test_unlisted_personal_org_target_requires_repo(tmp_path):
+    p = run(tmp_path, config={**CI_CONFIG, "owners": ["pool-org"]}, target=("--org", "someone"),
+            state={"owner_type": "User"})
+    assert p.returncode == 7, p.stdout + p.stderr
+    assert p.stdout.strip() == "unreadable: someone is a personal account; use --repo"
+    assert (tmp_path / "gh.log").read_text().splitlines() == ["api users/someone"]
 
 
 @pytest.mark.parametrize("owners", ["org", [], [""], [1]])

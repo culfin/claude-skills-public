@@ -69,7 +69,7 @@ UI files but no checked `Design check` in the gate record → back to the task.
 `python3 "$DEV_DIR/scripts/merge-when-green.py" --repo <main checkout path> --pr <n> --follow-deploy`, its
 default limits, `run_in_background`, `timeout` 7200000, output to a log. Never `gh pr merge`, not after an abort either:
 start the helper again. At its end a Shell runner, given the log and the exit code you got, verifies it (`runner.md`, "Merge"); act on its verdict, not on the raw log:
-`<reg> merge-end <repo> <N> --exit <code> --on-main <yes|no>` (`--sha <merge sha>`; live from the task's `DONE`) sets the status and prints your next steps (message to the task, live deploy without a card, owner, close, new task); do them. `close_task` only when it says so or the owner drops the phase; a live `DONE` (checked, rolled back): first one line to the owner, no question, then `close_task`.
+`<reg> merge-end <repo> <N> --exit <code> --on-main <yes|no>` (`--sha <merge sha>`; live from the task's `DONE`) sets the status and prints your next steps (message to the task, live deploy without a card, owner, close, new task); do them. `close_task` only when it says so or the owner drops the phase; a live `DONE`, checked or rolled back: first one line to the owner, no question, then `close_task`.
 
 ## Approvals beyond dev
 
@@ -77,7 +77,7 @@ Each step of `SKILL.md`, "Halt on Irreversible Actions": its own `openbot.ask_ui
 title = the exact action, fields **Scope** (repo, target, sha or version), **Risk** (what cannot be undone),
 **Rollback** (trigger, steps, time to restore), approve (`confirm: true`) and reject. The approve button
 (or the owner's words, not a wish when work starts), with title and date, covers that action for that work, its later commits and fix rounds too
-(`answer`; by hand `--decided "approved: <title> (<date>)" --action <a> --scope <target>`); a changed step (other migration, data, target or recipients; not a new sha), another action, a skipped or expired card is none. Relay the answer verbatim: approve → `message_task` "approved <date>: run it, then the `ci.md` checks"; reject, skip or expiry → `message_task` "not
+(`answer`; by hand `--decided "approved: <title> (<date>)" --action <a> --scope <target>`); a changed step (other migration, data, target or recipients; not a new sha), another action, a skipped or expired card is none. Relay the answer verbatim: approve → `message_task` "approved <date>: <the owner's words>; run it, then the `ci.md` checks"; reject, skip or expiry → `message_task` "not
 approved: do not run it".
 
 ## Overview and clean-up

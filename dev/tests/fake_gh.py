@@ -4,6 +4,7 @@ driven by a JSON file ($FAKE_GH_STATE) and logging calls to $FAKE_GH_LOG.
 
 State keys: owner_type (type served by users/<owner>, absent or null = unreadable),
 repo_busy_seq (like busy_seq, overrides it for repository runner queries),
+runner_total (overrides the runner list's total_count; null omits it),
 variable (str|null), pressure_seq (one value per query, last repeats, null = missing),
 pressure_age (seconds since pressure was updated), busy_seq (list of ints, consumed one per runner query, last
 repeats; null = unreadable), other ("free"|"busy"|"offline"), checks_seq (per check-runs query (also NONE, STALE, PENDPAGE2, MISMATCH = total_count 5),
@@ -280,6 +281,10 @@ elif path.endswith("actions/runners"):
         runners.append({"status": "online", "busy": False})
     if h != "offline":
         runners.append({"name": "other-runner", "status": "online", "busy": h == "busy"})
-    emit(200, {"total_count": len(runners), "runners": runners[(page - 1) * per:page * per]})
+    result = {"runners": runners[(page - 1) * per:page * per]}
+    total = st.get("runner_total", len(runners))
+    if total is not None:
+        result["total_count"] = total
+    emit(200, result)
 else:
     emit(404, message="unexpected " + path)

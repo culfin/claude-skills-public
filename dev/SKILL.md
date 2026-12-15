@@ -92,15 +92,15 @@ Otherwise the user decides:
 
 - Migrations and data changes on production databases, also inside a deploy
 - App-store releases, force-pushes, deleting branches (except the run's own task and agent branches)
-- outgoing messages to real recipients (mail, push, webhooks) and payment transactions
+- outgoing messages to real recipients (mail, push, webhooks) and payments
 - writing to external storage or registries
 - creating or changing secrets, keys or credentials
 
 Other production deploys, releases and tags, with their usual build, registry push and CI credentials: no halt (`ci.md`, "Live deploy").
 
 Procedure: stop, say in one sentence what cannot be undone, propose a rollback plan (trigger,
-steps, time to restore), get approval (OpenBot: the card in `openbot-lead.md`; a task runs it). An approval must name the action: "looks
-fine" to another question or a wish at kickoff ("then to the store") is none; it covers that work's later commits and fix rounds unless the step changes. Decided is never asked again.
+steps, time to restore), get approval (OpenBot: the card in `openbot-lead.md`; a task runs it, never the lead). An approval must name the action: "looks
+fine" to another question or a wish at kickoff ("then to the store") is none; it covers later commits and fix rounds unless the step changes. Decided is never asked again.
 
 Only the chat the user reads asks the user; child tasks ask their starter (`runtime.md`, "Asking for the user").
 

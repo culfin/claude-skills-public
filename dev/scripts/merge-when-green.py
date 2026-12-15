@@ -53,8 +53,8 @@ twice --gap seconds apart; skipped when the merge starts no workflow -> merge ->
 Capacity (self-hosted runner pools only) comes from a JSON file: --ci-config, else $DEV_CI_CONFIG, else
 ~/.config/dev/ci.json (a named file that is missing exits 2). Keys: "queueVar" (variable holding the number of jobs waiting for a runner, kept
 current by the pool's own monitor), "runnerPrefix" (name prefix of the pool's runners, followed by a digit) and
-"instancesVar" (variable with the pool size). The rule: queueVar == 0; when the variable is older than 10 min
-or the organization queue is unreadable, busy pool runners <= floor(0.75 * instancesVar).
+"instancesVar" (variable with the pool size). Each pass resolves the pool scope and requires queueVar == 0,
+or busy pool runners <= floor(0.75 * instancesVar) when the queue is stale (over 10 min) or missing at organization level.
 No file -> no capacity check (GitHub-hosted runners).
 The optional "pressureVar" names a variable holding the pool load (0 to 1), updated by the pool's
 monitor. Use `ci_capacity.py rerun` with the same config to check for capacity before rerunning CI.
@@ -1301,7 +1301,6 @@ def run(a, slug):
         return False
 
     methods = [a.method] if a.method else merge_methods(slug)
-    capacity_resolution = None
     while True:  # one pass per observed PR head; a moved head starts over
         info = pr_info(slug, a.pr)
         if not info:
@@ -1391,9 +1390,7 @@ def run(a, slug):
         elif not merge_triggers_ci_needed:
             say(f"the merge triggers no workflow on {base} (base and PR head: only dispatch/schedule triggers) -> no capacity check")
         else:
-            if capacity_resolution is None:
-                capacity_resolution = ci_capacity.resolve_scope(slug, CFG, capacity_variable, pages)
-            scope, code, detail = capacity_resolution
+            scope, code, detail = ci_capacity.resolve_scope(slug, CFG, capacity_variable, pages)
             if scope is None:
                 say(detail)
                 if code:
