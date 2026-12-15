@@ -2,8 +2,8 @@
 
 A path heuristic, fail closed: `seed` stays refused everywhere (database seeds, key and wallet seeds, random seeds
 a seeder may use). The only exception is /dev's own xcrun cache seed at its exact repository paths
-(`dev/scripts/xcrun-seed.sh` and its test), and only in /dev's own repository (same git directory as the
-running checker, HEAD holds it): a /dev run there must be able to change them. A repo that vendors the
+(`dev/scripts/xcrun-seed.sh` and its test), and only in /dev's own repository (same git common directory
+as the running checker, so linked worktrees count): a /dev run there must be able to change them. A repo that vendors the
 checker is not /dev's own. The same paths in another repository, and the same
 name anywhere else, are refused. `auth` keeps matching inside `author`: an author role can own sign-in code,
 and spelling cannot tell the two apart. Every path refused before for auth, sessions, secrets, crypto,
@@ -141,6 +141,13 @@ class ScopeCommand(unittest.TestCase):
             rc, out = self.scope(["dev/scripts/xcrun-seed.sh"], top)
             self.assertEqual(rc, 3, out)
             self.assertIn("task touched a sensitive path: dev/scripts/xcrun-seed.sh", out)
+
+    def test_a_linked_worktree_of_the_own_repository_counts(self):
+        top = self.repo(own=True)
+        wt = self.root / "wt"
+        git(top, "worktree", "add", "-q", "-b", "phase", str(wt))
+        checker = top / "dev" / "scripts" / "codex-build-util.py"
+        self.assertEqual(self.scope(["dev/scripts/xcrun-seed.sh"], wt, checker=checker), (0, ""))
 
     def test_a_repository_that_vendors_the_checker_is_not_the_own_repository(self):
         top = self.repo(own=True)             # HEAD holds a copy, but the running checker lives elsewhere

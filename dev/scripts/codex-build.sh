@@ -8,9 +8,9 @@
 # --task: no ROADMAP check; every changed path must match an --allow glob (fnmatch, `*` crosses
 # `/`) and none may look sensitive (auth, sessions, secrets, credentials, crypto, permissions,
 # migrations, seeds, SQL, payments, `.env*`) or change hooks or package.json scripts
-# (codex-build-util.py scope); else exit 3 and the reset below. One exception: /dev's own
-# xcrun-seed.sh and its test, by exact path, only in /dev's own repository (same git directory as
-# the checker) and still within --allow. No change is fine (a report-only
+# (codex-build-util.py scope); else exit 3 and the reset below. One exception: exactly
+# dev/scripts/xcrun-seed.sh and dev/tests/test_xcrun_seed.py, only in /dev's own repository (the
+# worktree shares the running checker's git common directory) and still within --allow. No change is fine (a report-only
 # task, e.g. triage). --out starts with `worker: codex-task`. Same profile, checks and sweep.
 #
 # Run from inside the phase worktree, clean and at --head. --brief is the phase brief (spec,

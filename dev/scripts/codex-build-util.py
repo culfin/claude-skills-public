@@ -47,34 +47,41 @@ _SENSITIVE_BUT_SEED = re.compile(f"({_SENSITIVE.format(seed='')})", re.I)
 
 
 def sensitive(path, own_repo=False):
+    """A path keeps the full report line (U+2028 and the like stay in it); its splitlines() pieces are checked too,
+    so a separator cannot hide a `.sql` or `.env` match."""
     if own_repo and path in SEED_TOOL_FILES:
         return bool(_SENSITIVE_BUT_SEED.search(path))
-    return bool(SENSITIVE.search(path))
+    return any(SENSITIVE.search(x) for x in [path, *path.splitlines()])
 
 
-def _git_out(cwd, *args):
+def _git_dir(cwd):
+    """Absolute git common directory for cwd, or None. Raw bytes, only the final newline removed."""
     env = dict(os.environ, GIT_CONFIG_NOSYSTEM="1", GIT_CONFIG_GLOBAL="/dev/null")
     for k in ("GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_OBJECT_DIRECTORY", "GIT_COMMON_DIR"):
         env.pop(k, None)
     try:
-        r = subprocess.run(["git", "-C", str(cwd), "-c", "core.hooksPath=/dev/null", "-c", "core.fsmonitor=", *args],
-                           env=env, stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=30)
+        r = subprocess.run(["git", "-C", cwd, "-c", "core.hooksPath=/dev/null", "-c", "core.fsmonitor=",
+                            "rev-parse", "--path-format=absolute", "--git-common-dir"],
+                           env=env, stdin=subprocess.DEVNULL, capture_output=True, timeout=30)
     except (OSError, subprocess.SubprocessError):
         return None
-    return r.stdout.strip() if r.returncode == 0 else None
+    out = r.stdout[:-1] if r.stdout.endswith(b"\n") else r.stdout
+    if r.returncode != 0 or not out:
+        return None
+    try:
+        return os.stat(os.fsdecode(out))
+    except OSError:
+        return None
 
 
 def own_repo(top):
-    """True when the worktree is /dev's own repository: it shares one git directory with the running checker,
-    and its committed HEAD (not the worker's files) holds dev/scripts/codex-build-util.py. A repository that
-    only vendors a copy, no --top or no git answer: False (fail closed)."""
+    """True when the worktree is /dev's own repository: it shares its git common directory (same inode)
+    with the running checker. Worker files cannot change that; a repository that vendors a copy of the
+    checker has its own git directory. No --top or no git answer: False (fail closed)."""
     if not top:
         return False
-    mine = _git_out(os.path.dirname(os.path.realpath(__file__)), "rev-parse", "--path-format=absolute", "--git-common-dir")
-    theirs = _git_out(top, "rev-parse", "--path-format=absolute", "--git-common-dir")
-    if not mine or not theirs or os.path.realpath(mine) != os.path.realpath(theirs):
-        return False
-    return _git_out(top, "cat-file", "-e", "HEAD:dev/scripts/codex-build-util.py") is not None
+    mine, theirs = _git_dir(os.path.dirname(os.path.realpath(__file__))), _git_dir(top)
+    return bool(mine and theirs and (mine.st_dev, mine.st_ino) == (theirs.st_dev, theirs.st_ino))
 
 
 def git(a, *args):
