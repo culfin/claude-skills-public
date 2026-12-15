@@ -2,8 +2,9 @@
 
 A path heuristic, fail closed: `seed` stays refused everywhere (database seeds, key and wallet seeds, random seeds
 a seeder may use). The only exception is /dev's own xcrun cache seed at its exact repository paths
-(`dev/scripts/xcrun-seed.sh` and its test), which a /dev run on this repository must be able to change; the
-same name anywhere else is refused. `auth` keeps matching inside `author`: an author role can own sign-in code,
+(`dev/scripts/xcrun-seed.sh` and its test), and only in /dev's own repository (its committed HEAD holds the
+checker): a /dev run there must be able to change them. The same paths in another repository, and the same
+name anywhere else, are refused. `auth` keeps matching inside `author`: an author role can own sign-in code,
 and spelling cannot tell the two apart. Every path refused before for auth, sessions, secrets, crypto,
 permissions, migrations, payments, SQL or `.env` still is.
 """
@@ -40,6 +41,9 @@ SEEDS = [
     "a/dev/scripts/xcrun-seed.sh", "dev/scripts/xcrun-seed.sh.bak", "dev/scripts/xcrun-seeds.sh",
     "dev/scripts/notxcrun-seed.sh", "dev/tests/test_xcrun_seed.py.orig", "dev/scripts/xcrun-seed.shx",
     "dev/scripts/xcrun-seed.sh/../../../prisma/seed.ts",
+    # case-only variants of the exact paths (review, round 3)
+    "Dev/scripts/xcrun-seed.sh", "dev/scripts/Xcrun-seed.sh", "dev/scripts/xcrun-seed.SH",
+    "DEV/TESTS/TEST_XCRUN_SEED.PY", "dev/tests/test_xcrun_seed.Py",
 ]
 NOT_SEEDS = ["dev/scripts/xcrun-seed.sh", "dev/tests/test_xcrun_seed.py"]
 STILL_SENSITIVE = [
@@ -63,32 +67,85 @@ STILL_SENSITIVE = [
 
 class SensitivePattern(unittest.TestCase):
     def test_database_seeds_are_refused(self):
-        missed = [p for p in SEEDS if not util.SENSITIVE.search(p)]
-        self.assertEqual(missed, [])
+        for own in (False, True):
+            missed = [p for p in SEEDS if not util.sensitive(p, own_repo=own)]
+            self.assertEqual(missed, [], f"own_repo={own}")
 
-    def test_seed_in_a_name_alone_is_not_refused(self):
-        hit = [p for p in NOT_SEEDS if util.SENSITIVE.search(p)]
-        self.assertEqual(hit, [])
+    def test_the_xcrun_seed_passes_only_in_the_own_repository(self):
+        self.assertEqual([p for p in NOT_SEEDS if util.sensitive(p, own_repo=True)], [])
+        self.assertEqual([p for p in NOT_SEEDS if not util.sensitive(p, own_repo=False)], NOT_SEEDS)
+        self.assertEqual([p for p in NOT_SEEDS if not util.SENSITIVE.search(p)], [])
+
+    def test_exception_is_exact_string_equality(self):
+        for p in ("dev/scripts/xcrun-seed.sh\n", "dev/scripts/xcrun-seed.sh ", "./dev/scripts/xcrun-seed.sh",
+                  "dev//scripts/xcrun-seed.sh", "dev/scripts/xcrun-seed.sh\u2028bak"):
+            self.assertTrue(util.sensitive(p, own_repo=True), repr(p))
 
     def test_other_kinds_stay_refused(self):
-        missed = [p for p in STILL_SENSITIVE if not util.SENSITIVE.search(p)]
-        self.assertEqual(missed, [])
+        for own in (False, True):
+            missed = [p for p in STILL_SENSITIVE if not util.sensitive(p, own_repo=own)]
+            self.assertEqual(missed, [], f"own_repo={own}")
+
+
+def git(cwd, *args):
+    env = {"GIT_CONFIG_NOSYSTEM": "1", "GIT_CONFIG_GLOBAL": "/dev/null", "HOME": str(cwd), "PATH": "/usr/bin:/bin",
+           "GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@example.invalid",
+           "GIT_COMMITTER_NAME": "t", "GIT_COMMITTER_EMAIL": "t@example.invalid"}
+    subprocess.run(["git", *args], cwd=cwd, env=env, check=True, capture_output=True)
 
 
 class ScopeCommand(unittest.TestCase):
-    def scope(self, *files):
-        with tempfile.TemporaryDirectory() as d:
-            report = Path(d) / "report"
-            report.write_text("files:\n" + "".join(f"- {f}\n" for f in files))
-            r = subprocess.run([sys.executable, str(UTIL), "scope", "--report", str(report), "--allow", "*"],
-                               capture_output=True, text=True)
-            return r.returncode, r.stdout + r.stderr
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.root = Path(self.tmp.name)
 
-    def test_xcrun_seed_script_passes(self):
-        self.assertEqual(self.scope("dev/scripts/xcrun-seed.sh"), (0, ""))
+    def repo(self, own, worktree_only=False):
+        """A git worktree; own = its committed HEAD holds dev/scripts/codex-build-util.py."""
+        top = self.root / ("own" if own else "other")
+        (top / "dev" / "scripts").mkdir(parents=True)
+        git(top, "init", "-q")
+        (top / "README.md").write_text("x\n")
+        git(top, "add", "README.md")
+        checker = top / "dev" / "scripts" / "codex-build-util.py"
+        if own:
+            checker.write_text("# checker\n")
+            git(top, "add", "dev/scripts/codex-build-util.py")
+        git(top, "commit", "-q", "-m", "base")
+        if worktree_only:                     # a worker that writes the checker cannot make the repo "own"
+            checker.write_text("# checker\n")
+        return top
+
+    def scope(self, files, top=None, raw=None):
+        report = self.root / "report"
+        report.write_text(raw if raw is not None else "files:\n" + "".join(f"- {f}\n" for f in files))
+        args = [sys.executable, str(UTIL), "scope", "--report", str(report), "--allow", "*"]
+        if top is not None:
+            args += ["--top", str(top)]
+        r = subprocess.run(args, capture_output=True, text=True)
+        return r.returncode, r.stdout + r.stderr
+
+    def test_xcrun_seed_passes_in_the_own_repository(self):
+        top = self.repo(own=True)
+        self.assertEqual(self.scope(["dev/scripts/xcrun-seed.sh", "dev/tests/test_xcrun_seed.py"], top), (0, ""))
+
+    def test_xcrun_seed_is_refused_in_another_repository(self):
+        for top in (self.repo(own=False), None):
+            rc, out = self.scope(["dev/scripts/xcrun-seed.sh"], top)
+            self.assertEqual(rc, 3, out)
+            self.assertIn("task touched a sensitive path: dev/scripts/xcrun-seed.sh", out)
+
+    def test_a_checker_written_by_the_worker_does_not_count(self):
+        top = self.repo(own=False, worktree_only=True)
+        self.assertEqual(self.scope(["dev/scripts/xcrun-seed.sh"], top)[0], 3)
+
+    def test_a_unicode_line_separator_does_not_split_a_path(self):
+        top = self.repo(own=True)
+        rc, out = self.scope(None, top, raw="files:\n- dev/scripts/xcrun-seed.sh\u2028bak\n")
+        self.assertEqual(rc, 3, out)
 
     def test_a_seed_file_is_refused(self):
-        rc, out = self.scope("README.md", "prisma/seed.ts")
+        rc, out = self.scope(["README.md", "prisma/seed.ts"], self.repo(own=True))
         self.assertEqual(rc, 3, out)
         self.assertIn("task touched a sensitive path: prisma/seed.ts", out)
 
