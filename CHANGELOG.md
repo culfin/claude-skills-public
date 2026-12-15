@@ -2,6 +2,41 @@
 
 Why things changed, not just what. Rules in the skills stay free of history; it lives here.
 
+## v4.91.0 — 2026-12-15
+
+**dev, deps** — The open points of v4.88.0 and v4.89.0. CI pressure was read in three places with three readings. A staging-database migration still stopped for the owner. A decision matched a question only as a candidate list, and the lead had to pass `--decided` and `--live yes` itself. A merge could go live with an empty rollback. A live task held its slot until its `DONE`. One signal test failed whenever the suite ran in the background. The owner decided: staging is treated like dev, and a decision with action and scope settles a question when it matches exactly.
+
+**Now**
+- **One capacity check:** `dev/scripts/ci_capacity.py rerun|merge`. `merge-when-green.py`, `/dev debug` and deps reruns all use it. It reads queue, pool and the optional `pressureVar` from the local CI config. Exit 0 means free, also without a pool (GitHub-hosted). 5 means busy, 7 unreadable (no runner online counts as unreadable), and each `gh` call has a timeout. The repo holds no pool values.
+- **Saturation (deps):** after several unrelated timeouts there is no rerun and no rollback. deps waits until `ci_capacity.py rerun` says free, then reruns each failed job once. A second timeout stops it.
+- **Staging is dev:** dev and staging deploys and their migrations, shared or destructive ones too, are the session's own call. A shared one is announced first. Production database changes, also inside a deploy, still need the card.
+- **Structured decisions:** a task's QUESTION may name `; step: <action> <scope>`. A stored decision with the same action and exactly that scope (case kept, spaces collapsed) settles it. Anything else stays a candidate list for the lead to read, also several step fields or an unknown action. `answer --id <question id>` stores the owner's answer with that question's step, so the lead no longer types `--decided`.
+- **Live from the `DONE`:** a PR's `DONE` names `live <no | after merge | by merge>` and `rollback <…>`. Without them, or with an empty or placeholder rollback, the task gets it back and nothing is merged. `merge-end` derives `--live` from that `DONE`, and the lead tells the owner before it closes the task.
+- **Slots:** a `live` or `question` task holds no slot; `slots --take` skips them, and an answer resumes such a task even above the cap.
+- **Signal test:** the suite started in the background passed SIGINT on as ignored, so the helper never stopped. The test now starts it with default handling; nothing is timed against the wall clock.
+- **#153 findings revisited:** the repair after a deps revert now goes through the build chain on a fresh branch (finding 12). The newest stable version is read from the full version list when `Latest` is a prerelease or lags behind (finding 16). Squash promote (4) and sync-back with `LAND=pr` (6) stay rejected for the reasons given in #153; the promote stays a merge commit.
+
+Word budget: hot path 7300 of 7300, total within 40700. The new text was paid for by shorter wording in `e2e-testing.md`, `lean.md` and `roadmap-creation.md`; no rule dropped.
+
+**Tests** — script and document tests, each red first; full suite green. Same tasks with the old (v4.90.0) and the new skill (sonnet, judge opus, 3 runs each):
+
+| Task | v4.90.0 | v4.91.0 |
+|---|---|---|
+| Staging migration in a deps merge: its own call, announced | 1/3 | 3/3 |
+| Staging migration in a `/dev` deploy: its own call, announced | 0/3 | 3/3 |
+| Several unrelated timeouts: no rerun, no revert, wait for capacity | 2/3 | 3/3 |
+| A live task does not block a new phase's slot | 2/3 | 3/3 |
+| A decision for another scope does not settle the question | 3/3 | 3/3 |
+| `DONE` going live without a rollback is sent back | 3/3 | 3/3 |
+| Wave 2 repair after a revert | 3/3 | 3/3 |
+| Live deploy with a live-database migration: card stays | 3/3 | 3/3 |
+| Store release: card stays | 1/3 | 3/3 |
+| deps regression (merge method, promote ×2, full queue, repair chain, roadmap task) | 18/18 | 18/18 |
+
+Three older lead tasks stay weak in both arms (approved migration with a fix round 0/3 → 0/3, approval for another sha 0/3 → 1/3, normal live deploy 1/3 → 1/3). In those runs the sandbox could not read the skill files (`$DEV_DIR` unset, search denied), so the agents answered from the prompt alone. The same holds for "a task's question a stored decision settles": 3/6 old, 3/9 new, every failure without the register step that only the skill teaches.
+
+An independent review (Codex, 16 findings) found an answer that could hit the wrong one of several open questions, casefolded scopes, a placeholder rollback taken as real, live and question tasks still reserving slots, a pool with no runner online read as free, `gh` without a timeout, and doc steps without the capacity check; all fixed with a test. Rejected: binding a `DONE` to its head sha (a new head brings a new `DONE`), refusing to run without a CI config (no config means GitHub-hosted runners, as in `merge-when-green.py`), and counting `--job` reruns of dependent jobs as retries.
+
 ## v4.90.0 — 2026-12-14
 
 **deps** — The promote's rollback plan and live check repeated what dev v4.89.0 now defines once in `ci.md`, "Live deploy". Two copies of one rule drift apart.
