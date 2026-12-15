@@ -271,13 +271,31 @@ class OpencodeTaskTests(unittest.TestCase):
                 self.assertEqual(self.status(), "")
 
     def test_a_worktree_whose_path_ends_in_a_line_break_is_refused(self):
-        wt = self.t / "work\n"                       # its neighbour "work" is self.work
-        git(self.repo, "worktree", "add", "-q", "--detach", str(wt), self.head)
-        r = self.run_task(cwd=wt)
-        self.assertNotEqual(r.returncode, 0, r.stdout + r.stderr)
-        self.assertEqual(self.calls(), [])
-        self.assertEqual(self.status(), "")
-        self.assertEqual(git(wt, "status", "--porcelain", "-uall").stdout, "")
+        for name in ("work\n", "work\r"):              # the neighbour "work" is self.work
+            with self.subTest(worktree=repr(name)):
+                wt = self.t / name
+                git(self.repo, "worktree", "add", "-q", "--detach", str(wt), self.head)
+                self.out.write_text("keep\n")
+                r = self.run_task(cwd=wt)
+                self.assertEqual(r.returncode, 2, r.stdout + r.stderr)
+                self.assertIn("line break", r.stdout + r.stderr)
+                self.assertEqual(self.out.read_text(), "keep\n")
+                self.assertEqual(self.calls(), [])
+                self.assertEqual(self.status(), "")
+                self.assertEqual(git(wt, "status", "--porcelain", "-uall").stdout, "")
+
+    def test_a_common_dir_that_cannot_be_read_after_the_run_changes_the_fingerprint(self):
+        # A git layout that turns unreadable while the model ran is a change (unsafe, exit 3), not a call error.
+        import importlib.util
+        spec = importlib.util.spec_from_file_location("oct_fp", SCRIPT)
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+        before = mod.fingerprint(str(self.work))
+
+        def broken(*a, **k):
+            raise mod.GitPathError("git common dir path contains a line break")
+        mod.git_path = broken
+        self.assertNotEqual(mod.fingerprint(str(self.work)), before)
 
 
     def test_done_leaves_changes_uncommitted_and_reports(self):

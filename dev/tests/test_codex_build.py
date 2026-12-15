@@ -1027,11 +1027,36 @@ class CodexBuildTests(unittest.TestCase):
         git(self.base, "clone", "-q", str(self.root), str(other))
         own_root, self.root = self.root, other
         before = git(own_root, "status", "--porcelain", "-uall")
+        self.out.write_text("keep\n")
         rc, out, err = self.run_build("xcrunseed", ["--allow", "*"], script=own_task)
-        self.assertNotEqual(rc, 0, out + err)
+        self.assertEqual(rc, 2, out + err)
+        self.assertIn("line break", err)
+        self.assertEqual(self.out.read_text(), "keep\n")
         self.assertEqual(git(own_root, "status", "--porcelain", "-uall"), before)
         self.assertFalse((own_root / "dev" / "scripts" / "xcrun-seed.sh").exists())
         self.assertEqual(git(other, "status", "--porcelain", "-uall"), "")
+
+    def test_task_refuses_a_worktree_whose_path_ends_in_a_carriage_return(self):
+        other = self.base / "repo\r"
+        git(self.base, "clone", "-q", str(self.root), str(other))
+        self.root = other
+        self.out.write_text("keep\n")
+        rc, out, err = self.run_build("edit", ["--allow", "*"], script=TASK)
+        self.assertEqual(rc, 2, out + err)
+        self.assertIn("line break", err)
+        self.assertEqual(self.out.read_text(), "keep\n")
+        self.assertEqual(git(other, "status", "--porcelain", "-uall"), "")
+
+    def test_an_out_folder_ending_in_a_line_break_never_touches_its_neighbour(self):
+        near, far = self.base / "outdir", self.base / "outdir\n"
+        near.mkdir()
+        far.mkdir()
+        (near / "report.md").write_text("neighbour\n")
+        self.out = far / "report.md"
+        rc, out, err = self.run_build("edit")
+        self.assertEqual(rc, 2, out + err)
+        self.assertEqual((near / "report.md").read_text(), "neighbour\n")
+        self.assertEqual(self.status(), "")
 
     def test_task_hook_change_is_refused(self):
         rc, out, err = self.run_build("hooks", ["--allow", "*"], script=TASK)

@@ -569,10 +569,32 @@ class CodexReviewTests(unittest.TestCase):
         # $(...) drops a final line break: from "repo\n" the review must not run on "repo".
         clone = self.root.parent / "repo\n"
         subprocess.run(["git", "clone", "-q", str(self.root), str(clone)], check=True, capture_output=True)
+        self.out.write_text("keep\n")
         p = subprocess.run(self.args(), cwd=clone, capture_output=True, text=True, env=self.env(), timeout=60)
-        self.assertNotEqual(p.returncode, 0, p.stdout + p.stderr)
+        self.assertEqual(p.returncode, 2, p.stdout + p.stderr)
+        self.assertIn("line break", p.stderr)
         self.assertEqual(self.calls(), [])
-        self.assertFalse(self.out.exists())
+        self.assertEqual(self.out.read_text(), "keep\n")
+
+    def test_never_reviews_a_worktree_whose_path_ends_in_a_carriage_return(self):
+        clone = self.root.parent / "repo\r"
+        subprocess.run(["git", "clone", "-q", str(self.root), str(clone)], check=True, capture_output=True)
+        self.out.write_text("keep\n")
+        p = subprocess.run(self.args(), cwd=clone, capture_output=True, text=True, env=self.env(), timeout=60)
+        self.assertEqual(p.returncode, 2, p.stdout + p.stderr)
+        self.assertIn("line break", p.stderr)
+        self.assertEqual(self.calls(), [])
+        self.assertEqual(self.out.read_text(), "keep\n")
+
+    def test_an_out_folder_ending_in_a_line_break_never_touches_its_neighbour(self):
+        near, far = self.root.parent / "outdir", self.root.parent / "outdir\n"
+        near.mkdir()
+        far.mkdir()
+        (near / "review.md").write_text("neighbour\n")
+        rc, out, err = self.run_review(out=far / "review.md")
+        self.assertEqual(rc, 2, out + err)
+        self.assertEqual((near / "review.md").read_text(), "neighbour\n")
+        self.assertEqual(self.calls(), [])
 
     # Review Focus 1: exit 0 without having read anything is a fallback, not "no findings"
     def test_exit0_but_unverified_is_fallback(self):
