@@ -1191,7 +1191,8 @@ def test_a_live_done_keeps_the_owner_notice_open_until_told(tmp_path):
     assert t["status"] == "closed" and t["notice"]["text"] == LIVE_DONE and t["notice"]["at"]
     assert f"tell the owner in one line, no question: {LIVE_DONE}" in out
     assert "lead-register.py told shop 22" in out
-    assert out.index("tell the owner") < out.index("lead-register.py told") < out.index("openbot.close_task t-9")
+    # told last: a stop anywhere before it repeats the line (and close_task), never loses it
+    assert out.index("tell the owner") < out.index("openbot.close_task t-9") < out.index("lead-register.py told")
     for args in (("list", "shop", "--open"), ("list", "shop")):
         listed = reg(tmp_path, *args).stdout
         assert f"tell the owner (22): {LIVE_DONE}" in listed and "lead-register.py told shop 22" in listed
@@ -1203,8 +1204,10 @@ def test_a_repeated_live_done_before_told_shows_the_notice_again_once(tmp_path):
     again = report(tmp_path, LIVE_DONE).stdout
     assert "closed already" not in again
     assert f"tell the owner in one line, no question: {LIVE_DONE}" in again and "openbot.close_task t-9" in again
-    (t,) = data(tmp_path)["tasks"]
-    assert t["notice"]["text"] == LIVE_DONE and t["status"] == "closed"
+    assert again.count("tell the owner") == 1
+    before = (tmp_path / "shop.json").read_text()
+    report(tmp_path, "DONE from phase-22: live c0ffee1 checked, other words")
+    assert (tmp_path / "shop.json").read_text() == before  # a replay writes nothing and keeps the first notice
 
 
 def test_told_clears_the_notice_and_twice_changes_nothing(tmp_path):
@@ -1234,3 +1237,41 @@ def test_a_rolled_back_live_done_also_keeps_its_notice(tmp_path):
     assert f"tell the owner in one line, no question: {done}" in out
     assert data(tmp_path)["tasks"][0]["notice"]["text"] == done
     assert f"tell the owner (22): {done}" in reg(tmp_path, "list", "shop", "--open").stdout
+
+
+def test_a_second_live_done_after_a_reopen_keeps_the_unsent_first_notice(tmp_path):
+    live_merge(tmp_path)
+    report(tmp_path, LIVE_DONE)
+    reg(tmp_path, "set", "shop", "22", "--status", "running", "--task", "t-10")
+    second = "DONE from phase-22: live d00d123 checked; PR none; CI none pending; open none; own calls none"
+    out = report(tmp_path, second).stdout
+    text = data(tmp_path)["tasks"][0]["notice"]["text"]
+    assert LIVE_DONE in text and second in text
+    assert LIVE_DONE in out and second in out
+
+
+def test_a_non_live_close_names_the_pending_notice_before_close_task(tmp_path):
+    live_merge(tmp_path)
+    report(tmp_path, LIVE_DONE)
+    reg(tmp_path, "set", "shop", "22", "--status", "merging")
+    out = merged(tmp_path, 0, "--on-main", "yes", "--live", "no").stdout
+    assert f"tell the owner in one line, no question: {LIVE_DONE}" in out
+    assert out.index("tell the owner") < out.index("openbot.close_task") < out.index("lead-register.py told shop 22")
+
+
+def test_a_replayed_live_merge_end_after_told_changes_nothing(tmp_path):
+    live_merge(tmp_path)
+    report(tmp_path, LIVE_DONE)
+    reg(tmp_path, "told", "shop", "22")
+    again = merged(tmp_path, 0, "--on-main", "yes", "--live", "yes", "--sha", "c0ffee1")
+    assert "closed already" in again.stdout and "message_task" not in again.stdout
+    assert data(tmp_path)["tasks"][0]["status"] == "closed"
+    assert "closed already" in report(tmp_path, LIVE_DONE).stdout
+
+
+def test_a_replayed_live_done_after_told_repeats_no_warning(tmp_path):
+    live_merge(tmp_path)
+    report(tmp_path, LIVE_DONE + "\nWarning: disk almost full")
+    reg(tmp_path, "told", "shop", "22")
+    again = report(tmp_path, LIVE_DONE + "\nWarning: disk almost full").stdout
+    assert "closed already" in again and "tell the owner" not in again

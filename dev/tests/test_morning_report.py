@@ -135,3 +135,12 @@ def test_notices_the_owner_was_not_told_yet_from_the_lead_register(tmp_path):
         .replace("<repo>", tmp_path.name))
     (tmp_path / "lead" / f"{tmp_path.name}.json").write_text(json.dumps({"tasks": [{"phase": "1"}]}))
     assert section(run(tmp_path, {"pr_list": [], "run_list": []}).stdout, "Owner not told yet").strip() == "- none"
+
+
+def test_owner_notices_still_show_when_github_fails(tmp_path):
+    (tmp_path / "lead").mkdir()
+    reg = {"tasks": [{"phase": "23", "status": "closed", "notice": {"at": "2026-01-09T20:00:00Z", "text": "DONE live x"}}]}
+    (tmp_path / "lead" / f"{tmp_path.name}.json").write_text(json.dumps(reg))
+    r = run(tmp_path, {"pr_list_fail": True})
+    assert r.returncode == 7 and "morning report FAILED" in r.stdout
+    assert "- 23: DONE live x" in section(r.stdout, "Owner not told yet")
