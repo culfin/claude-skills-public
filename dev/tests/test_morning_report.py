@@ -48,7 +48,7 @@ def test_sections(tmp_path):
 
 def test_empty_sections_say_none(tmp_path):
     r = run(tmp_path, {"pr_list": [], "run_list": []})
-    assert r.returncode == 0 and r.stdout.count("- none") == 6
+    assert r.returncode == 0 and r.stdout.count("- none") == 7  # v4.93.0: Owner not told yet
 
 
 def test_gh_failure_is_one_line_exit_7(tmp_path):
@@ -119,3 +119,28 @@ def test_own_calls_of_the_period_from_the_lead_register(tmp_path):
     (tmp_path / "lead" / f"{tmp_path.name}.json").write_text("{broken")
     r = run(tmp_path, {"pr_list": [], "run_list": []})
     assert r.returncode == 0 and "register unreadable" in section(r.stdout, "Own calls (24 h)")
+
+
+def test_notices_the_owner_was_not_told_yet_from_the_lead_register(tmp_path):
+    # v4.93.0: a live DONE whose line to the owner never went out (the lead stopped after `report`).
+    (tmp_path / "lead").mkdir()
+    reg = {"tasks": [{"phase": "23", "title": "phase-23-reminders", "status": "closed",
+                      "notice": {"at": "2026-01-09T20:00:00Z", "text": "DONE from phase-23: live c0ffee1 checked"}},
+                     {"phase": "24", "status": "closed", "told": [{"at": "2026-01-09T21:00:00Z", "text": "x"}]}]}
+    (tmp_path / "lead" / f"{tmp_path.name}.json").write_text(json.dumps(reg))
+    r = run(tmp_path, {"pr_list": [], "run_list": []})
+    assert r.returncode == 0, r.stderr
+    assert section(r.stdout, "Owner not told yet").strip() == (
+        "- phase-23-reminders: DONE from phase-23: live c0ffee1 checked (lead: `lead-register.py told <repo> 23`)"
+        .replace("<repo>", tmp_path.name))
+    (tmp_path / "lead" / f"{tmp_path.name}.json").write_text(json.dumps({"tasks": [{"phase": "1"}]}))
+    assert section(run(tmp_path, {"pr_list": [], "run_list": []}).stdout, "Owner not told yet").strip() == "- none"
+
+
+def test_owner_notices_still_show_when_github_fails(tmp_path):
+    (tmp_path / "lead").mkdir()
+    reg = {"tasks": [{"phase": "23", "status": "closed", "notice": {"at": "2026-01-09T20:00:00Z", "text": "DONE live x"}}]}
+    (tmp_path / "lead" / f"{tmp_path.name}.json").write_text(json.dumps(reg))
+    r = run(tmp_path, {"pr_list_fail": True})
+    assert r.returncode == 7 and "morning report FAILED" in r.stdout
+    assert "- 23: DONE live x" in section(r.stdout, "Owner not told yet")

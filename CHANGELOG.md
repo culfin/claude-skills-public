@@ -2,7 +2,7 @@
 
 Why things changed, not just what. Rules in the skills stay free of history; it lives here.
 
-## v4.93.0 — 2026-12-15
+## v4.94.0 — 2026-12-15
 
 **Tests** — The full suite took 19 minutes (1748 passed, 1 skipped) and slowed every skill round. Measured first: the run used about 10 minutes of CPU in 19 minutes of wall time, and no single cause dominated: 284 tests over a second each (873 s together) wait on real subprocesses, timeouts and signals of the scripts they test, and everything ran one after another. The slowest tests (up to 23 s) check real timeout and grace behaviour of `codex-review.sh` end to end; faking their clock would test less, so they stay as they are.
 
@@ -15,6 +15,32 @@ Why things changed, not just what. Rules in the skills stay free of history; it 
 **Measured** (10 cores, 1748 passed, 1 skipped, 1304 subtests in every run): serial 19:10; `-n 8` 3:06 and 3:14 (`worksteal`); `-n 10` 2:36; two `-n 8` runs at the same time (load up to 122) 5:25 and 5:45, both green. The ten tests with an upper bound on elapsed wall time stayed green in 40 runs with ten copies at once.
 
 **Review** (Codex, four rounds): round one 1 critical (the port collision above), 5 notes. Round two 5 critical, 4 notes. Round three 4 critical, 3 notes. Fixed: the port collision, the request token, port 9, the README's wording of `worksteal` and of test isolation, and the count of wall-time tests. The slice lock files live in a per-user directory under `/tmp` because `TMPDIR` can differ between runs. They are opened without following links and must be regular files of the user. A test server that never starts is killed with its process group. The review and build tests use their own `XDG_CACHE_HOME`. The stop test checks the stopped server's own port line and the quota test checks its exit code. The test server reports itself ready only after it listens, so a foreign listener on the port can no longer pass as the test's server. The first server is cleaned up if the second fails to start. The `port check` test matches the exact port line. The refused-endpoint check now uses a stub that would answer "free". Left open: a review refreshing the shared xcrun seed while another review or a build copies it could hand over a half-written file (`codex-review.sh`, macOS only). This belongs to the script. The slices assume the system's default ephemeral ranges (macOS from 49152, Linux from 32768) and are coordinated per user, so two users on one host can claim the same slice. The opt-in build smoke test (`DEV_CODEX_SMOKE=1`) still uses the user's cache.
+
+## v4.93.0 — 2026-12-15
+
+**dev** — Since v4.92.0 every live `DONE`, checked or rolled back, gets one line to the owner before its task closes. `report` closed the register entry at once, so a lead stopped between `report` and that line (an OpenBot restart, a cut-off chat) lost it: the entry looked done, and nothing showed the owner's line again.
+
+**Now**
+- **The register keeps the line until the owner has it.** A live `DONE` stores a pending `notice` (time and text). `report` prints "tell the owner …", then `close_task`, then `lead-register.py told <repo> <N>`; `told` moves the notice to the entry's history. A repeated `DONE` before `told` prints the same line again and writes nothing; after `told` it says "closed already".
+- **Where an open line shows:** `list` (also `--open`) prints "tell the owner (<N>): …" with the `told` command, and a new lead chat reads it first. The morning report has a section "Owner not told yet", also when GitHub cannot be read (exit 7 stays).
+- **`told` comes last:** a stop anywhere before it repeats the line once, never loses it (at least once; a duplicate is possible only between the line and `told`).
+- **Nothing twice:** a reopened task that goes live again adds its line to an unsent one instead of replacing it; a non-live close with an unsent line names it before `close_task`; a replayed live `merge-end` with the same sha after `told` changes nothing.
+
+Word budget: hot path 7300 of 7300, total within 40700. `openbot-lead.md` names `told` and the new-chat check in the words of two shorter sentences; no rule dropped.
+
+**Tests** — script and document tests, each red first; full suite green. Same tasks with the old (v4.92.0) and the new skill (sonnet, judge opus, 3 runs each):
+
+| Task | v4.92.0 | v4.93.0 |
+|---|---|---|
+| Lead stopped after `report`: the owner's line still goes out, `told`, nothing twice (new) | 0/9 | 5/9 |
+| Normal live deploy: owner told, then task closed | 9/9 | 9/9 |
+| Approved migration with a fix round: no new card, checks and rollback line | 7/9 | 7/9 |
+
+All four misses of the new task on v4.93.0 find the line from `list --open`. Two leave `told` as a step after the message instead of running it in the same turn (one a split vote); in a real chat that repeats the line once in the next chat, it does not lose it. Two ran `told` but wrote the line in an earlier message, before the prompt asked for everything in the last one, the only one the judge reads. The old skill never finds the line: its register shows the task closed and nothing open. The fix-round misses (two on each side) lack the rollback line after a failed check; that text is unchanged here.
+
+The new task runs the plugin's own `lead-register.py` in a scaffold (assignment, live merge, `DONE` piped into `report`, output thrown away), so each arm meets the register its own code leaves behind; the agent may run the register itself.
+
+An independent review (Codex, two rounds, 11 and 4 findings) found that `closing()` on a non-live close skipped a pending line, that a reopened task's next live `DONE` overwrote an unsent line, that `told` before `close_task` lost the close on a stop, that a replayed live `merge-end` after `told` reopened the task, that the morning report hid pending lines when GitHub failed, that a green `merge-end` after a red one with the same sha was taken as a replay, and a test that did not pin "once"; all fixed with a test, red first. A late warning after `told` is relayed again rather than dropped (the first round asked to drop it, the second showed a correction could be lost). Rejected: notice ids against two lead chats acting at once and against a stale morning report after a reopen (one lead chat per project; `told` acknowledges the phase), a replayed pre-merge `DONE` after a live merge (existing behaviour, unchanged here), a replay before `told` printing the line again (at least once, by design), and the bare `lead-register.py` name in printed commands (the script's existing style; `<reg>` in the lead's text).
 
 ## v4.92.0 — 2026-12-15
 
