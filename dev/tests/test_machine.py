@@ -1,12 +1,21 @@
+import errno
+import fcntl
 import json
 import os
+import re
 import socket
+import stat
 import subprocess
 import sys
 import time
+from contextlib import ExitStack, suppress
 from pathlib import Path
 
 SCRIPT = Path(__file__).resolve().parents[1] / "scripts" / "machine.py"
+_PORT_SLICE_COUNT = 40
+_PORT_SLICE_SIZE = 250
+_port_slice = None
+_port_offset = 0
 
 
 def m(tmp_path, *args, **env):
@@ -15,10 +24,61 @@ def m(tmp_path, *args, **env):
     return subprocess.run([sys.executable, str(SCRIPT), *args], capture_output=True, text=True, env=e, timeout=30)
 
 
+def _claim_port_slice():
+    uid = os.getuid()
+    lock_dir = Path("/tmp") / f"dev-tests-port-slices-{uid}"
+    try:
+        lock_dir.mkdir(mode=0o700, exist_ok=True)
+    except FileExistsError:
+        pass  # lstat below diagnoses an existing non-directory
+    directory = os.lstat(lock_dir)
+    if not stat.S_ISDIR(directory.st_mode) or directory.st_uid != uid:
+        raise RuntimeError(f"Test port slice lock directory {lock_dir} must be a real directory owned by uid {uid}")
+    for n in range(_PORT_SLICE_COUNT):
+        path = lock_dir / f"{n}.lock"
+        try:
+            fd = os.open(path, os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW | os.O_NONBLOCK, 0o600)
+        except OSError as exc:
+            if exc.errno == errno.ELOOP:
+                raise RuntimeError(f"Test port slice lock {path} is a symlink") from exc
+            raise
+        try:
+            lock = os.fstat(fd)
+            if not stat.S_ISREG(lock.st_mode) or lock.st_uid != uid:
+                raise RuntimeError(f"Test port slice lock {path} must be a regular file owned by uid {uid}")
+            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            os.close(fd)
+            continue
+        except BaseException:
+            os.close(fd)
+            raise
+        return 20000 + n * _PORT_SLICE_SIZE, fd
+    raise RuntimeError(f"All {_PORT_SLICE_COUNT} test port slices are held by other test processes")
+
+
 def free_range():
-    with socket.socket() as s:
-        s.bind(("0.0.0.0", 0))
-        return s.getsockname()[1]
+    """Give each parallel test process its own ports because port free --stop acts host-wide.
+
+    Ports 20000-29999 lie below the default ephemeral ranges (macOS 49152+, Linux 32768+),
+    so the kernel does not assign them to bind(0). A host configured otherwise breaks this assumption.
+    """
+    global _port_slice, _port_offset
+    if _port_slice is None:
+        _port_slice = _claim_port_slice()
+    slice_start, _ = _port_slice
+    start_count = _PORT_SLICE_SIZE - 50
+    for step in range(start_count):
+        offset = (_port_offset + step) % start_count
+        port = slice_start + offset
+        with socket.socket() as s:
+            try:
+                s.bind(("0.0.0.0", port))
+            except OSError:
+                continue
+        _port_offset = (offset + 51) % start_count
+        return port
+    raise RuntimeError(f"No bindable start port in test port slice {slice_start}–{slice_start + _PORT_SLICE_SIZE - 1}")
 
 
 def test_port_take_is_unique_and_stable_per_holder(tmp_path):
@@ -337,14 +397,16 @@ def test_a_signal_while_the_command_starts_reaches_the_command(tmp_path, monkeyp
 # --- servers a task started: `port take --link`, `port free --stop`, `port check` -------------------------------
 
 SERVER = """
-import socket, subprocess, sys, time
+import os, socket, subprocess, sys, time
 stubborn = len(sys.argv) > 3  # a worker that ignores SIGTERM
 child = subprocess.Popen(["sh", "-c", "trap '' TERM; sleep 300"] if stubborn else ["sleep", "300"])  # a worker, listening on nothing
-open(sys.argv[2], "w").write(str(child.pid))
 s = socket.socket()
 s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
 s.bind(("0.0.0.0", int(sys.argv[1])))
 s.listen()
+with open(sys.argv[2] + ".tmp", "w") as pidfile:
+    pidfile.write(str(child.pid))
+os.replace(sys.argv[2] + ".tmp", sys.argv[2])
 time.sleep(300)
 """
 
@@ -371,13 +433,26 @@ class Server:
         if name:  # the server shows up in `ps` under this name
             argv = ["bash", "-c", 'exec -a "$0" "$@"', name, *argv]
         self.proc = subprocess.Popen(argv, start_new_session=True)
-        for _ in range(100):
-            with socket.socket() as s:
-                s.settimeout(0.2)
-                if s.connect_ex(("127.0.0.1", port)) == 0:
+        try:
+            for _ in range(100):
+                if self.pidfile.exists():
                     break
-            time.sleep(0.1)
-        self.worker = int(self.pidfile.read_text())
+                if self.proc.poll() is not None:
+                    raise AssertionError(f"Test server exited before listening on port {port}")
+                time.sleep(0.1)
+            else:
+                raise AssertionError(f"Test server did not start listening on port {port}")
+            self.worker = int(self.pidfile.read_text())
+        except BaseException:
+            try:
+                with suppress(ProcessLookupError):
+                    os.killpg(self.proc.pid, 9)
+                # Preserve the startup failure if the worker PID is unavailable.
+                with suppress(OSError, ValueError):
+                    os.kill(int(self.pidfile.read_text()), 9)
+            finally:
+                self.proc.wait()
+            raise
 
     def alive(self):
         return pid_alive(self.proc.pid) and self.proc.poll() is None
@@ -471,18 +546,20 @@ def test_port_check_reports_servers_still_listening_on_the_holders_ports(tmp_pat
     mine, other = take(tmp_path, "a", lo), take(tmp_path, "b", lo)
     ok = m(tmp_path, "port", "check", "--holder", "a")
     assert ok.returncode == 0 and "no server" in ok.stdout
-    s1 = Server(tmp_path, mine)
-    s2 = Server(tmp_path, other)
-    try:
+    with ExitStack() as stack:
+        s1 = Server(tmp_path, mine)
+        stack.callback(s1.close)
+        s2 = Server(tmp_path, other)
+        stack.callback(s2.close)
         r = m(tmp_path, "port", "check", "--holder", "a")
-        assert r.returncode == 7 and f"port {mine}" in r.stdout and str(s1.proc.pid) in r.stdout
-        assert str(other) not in r.stdout  # the other holder's server is none of its business
+        assert r.returncode == 7
+        lines = [line for line in r.stdout.splitlines() if line.startswith(f"port {mine}:")]
+        assert len(lines) == 1
+        assert str(s1.proc.pid) in re.findall(r"\bpid (\d+)", lines[0])
+        assert f"port {other}:" not in r.stdout  # the other holder's server is none of its business
         assert m(tmp_path, "port", "check", "--holder", "c").returncode == 0
         m(tmp_path, "port", "free", str(mine), "--holder", "a", "--stop")
         assert m(tmp_path, "port", "check", "--holder", "a").returncode == 0
-    finally:
-        s1.close()
-        s2.close()
 
 
 def test_a_link_port_is_the_prototype_server_and_port_check_leaves_it(tmp_path):
@@ -491,10 +568,14 @@ def test_a_link_port_is_the_prototype_server_and_port_check_leaves_it(tmp_path):
     link = take(tmp_path, "a", lo, "--link")  # a second port for the same holder
     assert link != test_port
     assert take(tmp_path, "a", lo, "--link") == link and take(tmp_path, "a", lo) == test_port  # both stable
-    s_test, s_link = Server(tmp_path, test_port), Server(tmp_path, link)
-    try:
+    with ExitStack() as stack:
+        s_test = Server(tmp_path, test_port)
+        stack.callback(s_test.close)
+        s_link = Server(tmp_path, link)
+        stack.callback(s_link.close)
         r = m(tmp_path, "port", "check", "--holder", "a")
-        assert r.returncode == 7 and f"port {test_port}" in r.stdout and f"port {link}: still" not in r.stdout
+        assert r.returncode == 7 and f"port {link}: still" not in r.stdout
+        assert any(line.startswith(f"port {test_port}:") for line in r.stdout.splitlines())
         m(tmp_path, "port", "free", str(test_port), "--holder", "a", "--stop")
         r = m(tmp_path, "port", "check", "--holder", "a")
         assert r.returncode == 0 and f"port {link}: link" in r.stdout and s_link.alive()
@@ -504,9 +585,6 @@ def test_a_link_port_is_the_prototype_server_and_port_check_leaves_it(tmp_path):
         # the lead releases it by name
         assert m(tmp_path, "port", "free", str(link), "--holder", "a", "--stop").returncode == 0
         assert not s_link.alive()
-    finally:
-        s_test.close()
-        s_link.close()
 
 
 def test_port_check_and_stop_are_listed_commands(tmp_path):
@@ -621,6 +699,14 @@ def _until(cond, secs=5.0):
 def _host_heavy(host):
     try:
         return json.loads((host / "state.json").read_text()).get("heavy", {})
+    except FileNotFoundError:
+        return {}
+
+
+def _waiting(home):
+    # state.json is written atomically after the want file is created.
+    try:
+        return json.loads((home / "state.json").read_text()).get("waiting", {})
     except FileNotFoundError:
         return {}
 
@@ -797,10 +883,12 @@ def test_a_stopped_waiter_keeps_the_request_of_another_waiting_one(tmp_path):
                              env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True) for _ in range(2)]
     try:
         assert _until(lambda: (sbx / "host-slot.want").exists())
-        assert _until(lambda: len(json.loads((sbx / "state.json").read_text()).get("waiting", {})) == 2)
+        assert _until(lambda: len(_waiting(sbx)) == 2)
+        request = sbx / "host-slot.want"
+        token = request.read_text().strip()
         runs[0].terminate()
         assert runs[0].wait(5) != 0
-        assert (sbx / "host-slot.want").exists()             # the other one still asks
+        assert request.read_text().strip() == token          # the other one still asks
         runs[1].terminate()
         assert runs[1].wait(5) != 0
         assert not (sbx / "host-slot.want").exists()         # nobody waits any more

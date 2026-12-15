@@ -423,7 +423,7 @@ class CodexBuildTests(unittest.TestCase):
                    DEV_CODEX_FAILLOG=str(self.base / "failures.jsonl"), DEV_CODEX_STATE=str(self.state))
         for k in ("DEV_CODEX_MODEL", "DEV_CODEX_EFFORT", "DEV_CODEX_SESSIONS", "DEV_CODEX_CONFIG", "CODEX_HOME",
                   "DEV_CODEX_MAX_BUILD", "DEV_CODEX_MAX_REVIEW", "DEV_CODEX_BURN_HOURS", "DEV_CODEX_BURN_MAX",
-                  "DEV_CODEX_FINAL_HOURS", "XDG_CONFIG_HOME"):
+                  "DEV_CODEX_FINAL_HOURS", "XDG_CONFIG_HOME", "XDG_CACHE_HOME"):
             env.pop(k, None)
         env.update(env_extra)
         p = subprocess.run(["bash", str(script or SCRIPT), "--brief", str(self.brief), "--head", self.head,

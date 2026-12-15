@@ -249,15 +249,21 @@ scenarios with fixtures are in `vibepolish/evals/`; `vibepolish/evals/run.sh` ru
 Local, no cost — run from the repository root:
 
 ```bash
-uv run --no-project --with pytest python -m pytest -q -p no:cacheprovider dev/hooks dev/tests deps/tests
+uv run --no-project --with pytest --with pytest-xdist python -m pytest -q -p no:cacheprovider -n 8 --dist worksteal dev/hooks dev/tests deps/tests
 dev/tests/check-setup.sh                                     # your Claude Code installation
 ```
 
-The suite needs pytest; `uv run --with pytest` brings it without an install, or use `python3 -m pytest …` where
-pytest is installed. `python3 -m unittest discover -s dev/tests -p "test_*.py"` also runs everything in `dev/tests`
+The suite needs pytest; `uv run --with pytest --with pytest-xdist` brings both without an install, or use
+`python3 -m pytest …` where they are installed. pytest-xdist runs it in eight worker processes (`-n 8`);
+`--dist worksteal` moves queued tests to idle workers, which shortens the idle tail (a running test is not moved).
+The tests do not depend on each other or on their order. Each works in its own temporary directory. The machine tests,
+which stop servers by port, take their ports from a range their test process holds alone among this user's test runs.
+The locks are per user, so two users running the suite on the same host can claim the same range. Other servers in
+tests keep the port the system gave them bound. Without `-n 8 --dist worksteal` the same suite runs serially.
+`python3 -m unittest discover -s dev/tests -p "test_*.py"` also runs everything in `dev/tests`
 without pytest in that python: the pytest-style modules run through `dev/tests/test_pytest_modules.py`, and the
-tests that need pytest use a temporary `uv` venv (`dev/tests/pytest_support.py`). A full run takes about 15 minutes,
-longer on a busy machine.
+tests that need pytest use a temporary `uv` venv (`dev/tests/pytest_support.py`). A parallel run takes about 3 to 4
+minutes on 10 cores, a serial run about 19 minutes. Both take longer on a busy machine.
 
 With a model — each run starts sessions with the `claude` CLI and uses your plan or API credit:
 

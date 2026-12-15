@@ -166,6 +166,8 @@ class CodexReviewTests(unittest.TestCase):
         self.root.mkdir()
         self.tmpdir = base / "tmpdir"       # $TMPDIR of the script: markers and checkouts
         self.tmpdir.mkdir()
+        self.cache = base / "cache"
+        self.cache.mkdir()
         git(self.root, "init", "-q")
         git(self.root, "config", "user.email", "t@example.com")
         git(self.root, "config", "user.name", "t")
@@ -227,6 +229,7 @@ class CodexReviewTests(unittest.TestCase):
     def env(self, mode="valid", answer=None, **extra):
         env = dict(os.environ, DEV_CODEX_BIN=str(self.stub), STUB_LOG=str(self.log), STUB_MODE=mode,
                    STUB_ANSWER=json.dumps(VALID) if answer is None else answer, TMPDIR=str(self.tmpdir),
+                   XDG_CACHE_HOME=str(self.cache),
                    DEV_CODEX_FAILLOG=str(self.tmpdir / "failures.jsonl"),
                    DEV_CODEX_SESSIONS=str(self.sessions), DEV_CODEX_STATE=str(self.state),
                    DEV_CODEX_CONFIG=str(self.tmpdir / "none.json"))
