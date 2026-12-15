@@ -111,6 +111,20 @@ class CurrentRulesDocTests(unittest.TestCase):
         self.assertIn("build-chain.py", self.docs["references/merge.md"])
         self.assertNotIn("codex-task.sh", self.docs["references/merge.md"])
 
+    def test_a_failed_validation_is_repaired_after_its_revert(self):
+        # 2026-12-15: Wave 1/2 validation failures went to the revert strategy, which only stopped: the repair the
+        # Wave 2 rule promises was never reached from there.
+        merge = " ".join(self.docs["references/merge.md"].split())
+        revert = merge[merge.index("### f) Revert strategy"):merge.index("### g) Branch cleanup")]
+        self.assertIn("Wave 3 step 4", revert)
+        self.assertIn("build chain", revert)
+
+    def test_newest_stable_beyond_a_lagging_latest_tag(self):
+        # 2026-12-15: a backport moves the `latest` dist-tag back; the newest stable major was never seen.
+        merge = " ".join(self.docs["references/merge.md"].split())
+        self.assertIn("npm view <pkg> versions --json", merge)
+        self.assertIn("highest version without a prerelease suffix", merge)
+
     def test_dev_project_runs_as_a_lead_task(self):
         self.assertIn("references/who-decides.md", self.docs["SKILL.md"])
         roles = " ".join(self.docs["references/who-decides.md"].split())

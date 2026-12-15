@@ -2,10 +2,12 @@
 """The OpenBot lead's task register: which task works on which phase, branch, worktree and PR.
 
   python3 lead-register.py set <repo> <phase> [--kind phase] [--title T] [--task ID] [--branch B]
-      [--worktree PATH] [--pr URL] [--status S] [--question TEXT | --no-question] [--note TEXT] [--decided TEXT]
+      [--worktree PATH] [--pr URL] [--status S] [--question TEXT | --no-question] [--note TEXT]
+      [--decided TEXT [--action A --scope S]]
   python3 lead-register.py report <repo> <phase> < report      what a task's report asks of the lead (below)
-  python3 lead-register.py merge-end <repo> <phase> --exit <code> [--on-main yes|no] [--main main] [--live yes --sha SHA]
-      after merge-when-green.py; --live yes when the project's AGENTS.md names a live deploy or live checks
+  python3 lead-register.py answer <repo> <phase> < answer      store and relay the owner's dated answer verbatim
+  python3 lead-register.py merge-end <repo> <phase> --exit <code> [--on-main yes|no] [--main main]
+      [--live yes|no] [--sha SHA]    after merge-when-green.py; defaults to deriving live from the task's DONE
   python3 lead-register.py list <repo> [--open]
   python3 lead-register.py slots <repo> [--max 3] [--take <phase>]   the per-project cap and the machine-wide cap
   python3 lead-register.py worktrees <repo> --path <main checkout> [--main main]
@@ -18,34 +20,59 @@ It lets a new lead chat find its tasks again and a dashboard read them without a
    "tasks": [{"phase": "14", "kind": "phase", "title": "phase-14-…", "taskId": "<openbot task id>",
               "branch": "…", "worktree": "<absolute path>", "pr": "<url>", "status": "running",
               "question": "<open QUESTION line or null>", "note": "<text or null>", "updated": "<ISO>",
-              "decisions": [{"at": "<ISO>", "text": "<the owner's words with date, or approved: <card title> (<date>)>"}]}]}
+              "decisions": [{"at": "<ISO>", "text": "<the owner's words with date, or approved: <card title> (<date>)>",
+                             "action": "<optional action>", "scope": "<optional normalized scope>"}],
+              "liveDeploy": "<after merge | by merge, optional>", "rollback": "<optional rollback text>"}]}
 
 `set --decided` keeps an owner's answer or approval with the entry it came for (repeatable over time; a finished
-phase's decisions stay). `list` prints them all (`decided (<phase>): <text>`): the lead puts those a new task touches
-into its brief. `report` names per QUESTION id, before any `ask the owner`, the decisions that may settle it: all of its
-own entry, and another entry's sharing two content words or one long one (candidates: the lead reads each); the lead
-answers the task from one that settles it, without a card. An approval covers the work's later commits and fix rounds; only a changed step (another migration, other data or
-recipients) or another action is asked again.
+phase's decisions stay). `--action` and `--scope` must accompany each other and `--decided`. Actions: live-db,
+store-release, payment, message, external-storage, secret, force-push, branch-delete, product, rule. Scope is
+casefolded, with leading and trailing whitespace removed and internal whitespace collapsed. `list` prints
+decisions as `decided (<phase>): <text>` for the lead to bring into new tasks' briefs.
+
+`report` settles a QUESTION with a step when exactly one decision anywhere in this register has the same action and
+normalized scope (two or more, e.g. an approval and its withdrawal, are candidates the lead reads). It prints `settled <id> by (<phase>) <text>` with the message to send, the decision's recorded UTC date
+and the live-deploy reminder. Line breaks in a settled decision are shown as escapes so each result stays on one line.
+All settled means status `running` and no open question. Otherwise it keeps and asks only the unsettled questions.
+For each it names candidates from its own entry and from other entries sharing two content words or one long one.
+If both the question and a decision specify a step, a different action or scope excludes that decision even as a
+candidate. Where either lacks a step, the lead reads each candidate and relays a decision that applies.
 
 `report` reads a task's report on stdin (its QUESTION, DONE or WAIT lines and every `Warning:` or link line are
 enough), writes status, question, PR, link and own calls to the register and prints what to do next. A QUESTION has
   QUESTION <id>: <phase name — area>: <background>. <question>; options <a (recommended): effect | b: effect>;
-  owner: <product | rule | beyond dev | access>, <why only the owner can decide>
+  owner: <product | rule | beyond dev | access>, <why only the owner can decide>[; step: <action> <scope>]
+The optional step can appear anywhere after options. Completeness is checked without the step field. An unknown
+action is treated as an absent step.
 One that lacks a part goes back to its task once (`send back`, with the message to send); without `owner:` the task is
 told to take its recommended option itself and to name it as its own call. A second incomplete one is asked as it is.
-The owner's answer clears it: `set … --status running --no-question`. `ownCalls` collects [{"at", "text"}] for the
-morning report.
+`answer` requires status `question` (exit 2 otherwise). It reads the owner's dated words from stdin, records the
+answer and prints the verbatim message to relay. A single open QUESTION with a valid step supplies action and scope.
+With other open question text the decision is unstructured. The answer sets status `running` and clears the open
+question and send-back history. `ownCalls` collects [{"at", "text"}] for the morning report.
+
+A task finishes with `DONE from phase-<N>: <result>; PR <url|none>; CI <sha|none> pending;
+live <no | after merge | by merge>; rollback <trigger, steps, time to restore | none>; open <…>; own calls <…>`.
+For a DONE with a PR, a missing or invalid live field or a live deployment without a named rollback is sent back
+before merging, with status unchanged. Otherwise `report` records the rollback and sets `liveDeploy` for
+`after merge` or `by merge`, clearing it for `no`. A DONE without a PR, a context-full DONE and a live-closing DONE
+keep their existing paths. `merge-end` uses `liveDeploy` to decide if the task goes live, with explicit
+`--live yes|no` taking precedence. A successful live merge tells the task to deploy and check live for
+`after merge`, or to check live for `by merge` because the merge already deploys. It includes the recorded rollback.
+Exit 8 with live enabled sends the rollback and live check instruction and starts a debug task.
 
 kind: phase | roadmap (add, skip, reorder, init, archive) | milestone-end | debug | ui | check | other; a new entry
 without --kind takes it from its name (`ui-nav` = ui), else phase.
 status: queued | running | question | wait | paused | done (DONE, merge pending) | merging | repair | merged |
-live (merged with `merge-end --live yes`; its task deploys live and checks it, ci.md "Live deploy"; its next DONE closes
-it, also after a QUESTION or WAIT in between) | deploy-red | closed | dropped. `slots` counts phase, debug and ui tasks in running, wait, repair or live; exit 5 when
+live (after `merge-end` with live enabled; its task follows ci.md "Live deploy"; its next DONE closes it, also after a
+QUESTION or WAIT in between) | deploy-red | closed | dropped. `slots` counts phase, debug and ui tasks in running,
+wait or repair; exit 5 when
 --max (default 3) of them work at once in <repo>, or when phase_max (machine.py: $DEV_PHASE_MAX, else
 $DEV_MACHINE_HOME/config.json, default 6) of them work at once in all registers together, or when that count has reached phase_max minus the slots still
-unused of other repos' `phase_reserve` (machine.py: that repo keeps them free; its own lead may use them). Neither count
-holds a `question` (the session waits for the owner and costs no CPU or tokens) or a `paused` task (it waits for a date
-or an outside event; its worktree stays). `slots` and `list` name each task silent for 12 h that still holds a slot.
+unused of other repos' `phase_reserve` (machine.py: that repo keeps them free; its own lead may use them).
+Live, question and paused statuses hold no slot by themselves. A `live` task can run its deploy on CI and check
+the result, a `question` task waits for the owner, and a `paused` task waits for a date or an outside event.
+`slots` and `list` name each task silent for 12 h that still holds a slot.
 `slots --take <phase>` checks and takes the slot in one step under a lock for all projects, so two leads never get the
 last one: exit 0 writes `reserved` (the time) into the entry (a new one is created `queued`), and it counts as working
 until `set --status` ends it or 15 min pass without a start. The machine count also skips a task
@@ -72,7 +99,9 @@ import machine  # noqa: E402  (phase_max and its config.json, shared with the he
 KINDS = ("phase", "roadmap", "milestone-end", "debug", "ui", "check", "other")
 STATUSES = ("queued", "running", "question", "wait", "paused", "done", "merging", "repair", "merged", "live",
             "deploy-red", "closed", "dropped")
-WORKING = ("running", "wait", "repair", "live")
+WORKING = ("running", "wait", "repair")
+ACTIONS = ("live-db", "store-release", "payment", "message", "external-storage", "secret", "force-push",
+           "branch-delete", "product", "rule")
 SLOT_KINDS = ("phase", "debug", "ui")
 FINISHED = ("merged", "closed", "dropped")
 PHASE_TTL = 12 * 3600
@@ -219,6 +248,8 @@ def worktree_lines(tasks, top, main):
 
 
 OWNER = ("product", "rule", "beyond dev", "access")
+LIVE_REMINDER = '(a live deploy: all of `ci.md` "Live deploy", rollback plan, checks, red → roll back)'
+ROLLBACK_FIELD = 'rollback <trigger, steps, time to restore | none> (ci.md, "Live deploy")'
 # Words that say nothing about what a decision is about (a QUESTION's own frame, filler in English and German).
 FRAME = {w[:5] for w in {"recom", "optio", "owner", "produ", "beyon", "acces", "quest", "phase", "with", "that", "this", "from", "have",
          "will", "what", "when", "which", "also", "only", "then", "than", "into", "each", "should", "oder", "nicht",
@@ -242,11 +273,61 @@ def related(decision, question):
     return len(shared) >= 2 or bool(longs - FRAME)
 
 
-def settling(tasks, t, question):
-    """The stored decisions that may settle this one question: all of the asking entry's own, and another entry's
-    that are related to it (above). Candidates only: the lead reads each before it answers."""
-    return [(x.get("phase"), d.get("text", "")) for x in tasks for d in x.get("decisions") or [] if isinstance(d, dict)
-            and (x is t or related(d.get("text", ""), question))]
+def normalize_scope(scope):
+    return " ".join(scope.casefold().split())
+
+
+def question_step(question):
+    """Return the question without the step field, and its (action, scope) if recognized."""
+    options = re.search(r";\s*options\b", question, re.I)
+    if not options:
+        return question, None
+    step = re.compile(r";\s*step:\s*([^;]*)", re.I).search(question, options.end())
+    if not step:
+        return question, None
+    action, scope = (*step[1].split(maxsplit=1), "", "")[:2]
+    scope = normalize_scope(scope)
+    return question[:step.start()] + question[step.end():], (action, scope) if action in ACTIONS and scope else None
+
+
+def record_decision(t, text, step=None):
+    decision = {"at": now(), "text": text}
+    if step:
+        decision["action"], decision["scope"] = step
+    t.setdefault("decisions", []).append(decision)
+
+
+def settling(tasks, t, question, step):
+    """Find the one exact decision, or collect the usual candidates for the lead. Two or more exact decisions on the
+    same step (an approval and a later withdrawal) are no unique match: they become candidates the lead reads."""
+    candidates, exact = [], []
+    for entry in tasks:
+        for decision in entry.get("decisions") or []:
+            if not isinstance(decision, dict):
+                continue
+            action, scope = decision.get("action"), decision.get("scope")
+            phase = entry.get("phase")
+            if step and action in ACTIONS and isinstance(scope, str) and scope:
+                if step == (action, normalize_scope(scope)):
+                    exact.append((phase, decision))
+                continue
+            text = decision.get("text", "")
+            if entry is t or related(text, question):
+                candidates.append((phase, text))
+    if len(exact) == 1:
+        return exact[0], []
+    return None, [(p, d.get("text", "")) for p, d in exact] + candidates
+
+
+def answer(t, text):
+    questions = re.split(r" \|\| (?=QUESTION\b)|\n", t.get("question") or "")
+    step = None
+    if len(questions) == 1 and re.match(r"^QUESTION\s+[^\s:]+\s*:", questions[0]):
+        _, step = question_step(questions[0])
+    record_decision(t, text, step)
+    t.update(status="running", question=None)
+    t.pop("sentBack", None)
+    return [f'relay verbatim: openbot.message_task to {t.get("taskId") or "<task id>"} "{text}"']
 
 
 def closing(t, main="main"):
@@ -301,8 +382,26 @@ def judge(t, text, repo="<repo>", tasks=()):
     send = f"openbot.message_task to {t.get('taskId') or '<task id>'}"
     questions = [x for x in lines if x.startswith("QUESTION")]
     if questions:
-        ids = [(re.match(r"QUESTION\s+([^\s:]+)", q) or [None, "?"])[1] for q in questions]
-        gaps = [(i, g) for i, g in zip(ids, map(question_gaps, questions)) if g]
+        unsettled, gaps, known = [], [], []
+        for question in questions:
+            i = (re.match(r"QUESTION\s+([^\s:]+)", question) or [None, "?"])[1]
+            body, step = question_step(question)
+            exact, candidates = settling(tasks or [t], t, body, step)
+            if exact:
+                phase, decision = exact
+                date = decision["at"][:10]
+                text = decision["text"].replace("\r", r"\r").replace("\n", r"\n")
+                out.append(f'settled {i} by ({phase}) {text}: {send} '
+                           f'"{i}: decided {date}: {text}; take it, go on" {LIVE_REMINDER}')
+                continue
+            unsettled.append((i, question))
+            known.append((i, candidates))
+            if missing := question_gaps(body):
+                gaps.append((i, missing))
+        if not unsettled:
+            t.update(status="running", question=None)
+            t.pop("sentBack", None)
+            return out
         if any(i not in t.get("sentBack", []) for i, _ in gaps):
             t["sentBack"] = [*t.get("sentBack", []), *(i for i, _ in gaps)]
             out.append(f"send back, the owner is not asked: {send}:")
@@ -310,23 +409,22 @@ def judge(t, text, repo="<repo>", tasks=()):
             out.append("  If none of product | rule | beyond dev | access applies, take your recommended option now, record it "
                        "as your own call and go on; else end with all QUESTION lines again, complete.")
             return out
-        t.update(status="question", question=" || ".join(questions))
-        known = [(i, settling(tasks or [t], t, q)) for i, q in zip(ids, questions)]
+        t.update(status="question", question=" || ".join(q for _, q in unsettled))
         if any(k for _, k in known):
             out.append(f"decided already? Read each; one that settles its question: {send} \"<id>: decided <date>: <text>; "
-                       "take it, go on\" (a live deploy: all of `ci.md` \"Live deploy\", rollback plan, checks, red → roll back), "
+                       f'take it, go on" {LIVE_REMINDER}, '
                        "no card. An approval covers its work's later commits and fix rounds; a changed "
                        "step (another migration, other data, target or recipients) or another action is asked. All "
                        f"settled: `set {repo} {t['phase']} --status running --no-question`; else `--question` with the "
                        "rest, asked as below:")
             out += [f"  {i} <- ({p}) {d}" for i, k in known for p, d in k]
-        out.append(f"ask the owner: {', '.join(ids)}" + (
+        out.append(f"ask the owner: {', '.join(i for i, _ in unsettled)}" + (
             f" (still incomplete, say so: {'; '.join(f'{i} lacks ' + ', '.join(g) for i, g in gaps)})" if gaps else ""))
         out.append("not if its options touch none of product, rule, beyond dev, access, if it asks whether to fix on, or if a look "
                    f"is asked without a URL (`openbot-lead.md`): send it back, then `set <repo> {t['phase']} --status running --no-question`")
         return out
     first = next((x for x in lines if re.match(r"(DONE|WAIT)\b", x)), "")
-    if t.get("live") and first.startswith("DONE"):
+    if (t.get("live") or t.get("status") == "live") and first.startswith("DONE"):
         if t.get("status") == "closed":
             return out + ["closed already: nothing to do"]
         t.update(status="closed", question=None)
@@ -339,7 +437,6 @@ def judge(t, text, repo="<repo>", tasks=()):
                       f"`set {repo} {t['phase']} --status paused`, it frees the slot"]
     if not first.startswith("DONE"):
         return out + [f"{send}: finish with `DONE` or `QUESTION`"]
-    t["question"] = None
     own = re.search(r"\bown calls:?\s+(.+?)\s*$", first, re.I)
     if own and not re.match(r"none\b", own.group(1), re.I):
         if own.group(1) not in [c.get("text") for c in t.get("ownCalls", []) if isinstance(c, dict)]:
@@ -349,26 +446,54 @@ def judge(t, text, repo="<repo>", tasks=()):
     if "context full" in first:
         out.append(f"new task, same worktree {t.get('worktree')}: /dev next {t['phase']} on {t.get('branch')}")
     elif pr:
+        live = re.search(r";\s*live\s+(no|after merge|by merge)\s*(?=;|$)", first, re.I)
+        if not live:
+            return out + [f'send back, no merge yet: {send} "add to DONE: live <no | after merge | by merge>; '
+                          f'{ROLLBACK_FIELD}"']
+        deploy = live[1].lower()
+        field = re.search(r";\s*rollback\s+([^;]+)", first, re.I)
+        rollback = field[1].strip() if field else ""
+        if deploy != "no" and (not rollback or rollback.casefold() == "none"):
+            return out + [f'send back, no merge yet: {send} "a merge that goes live needs its rollback first: '
+                          f'add to DONE: {ROLLBACK_FIELD}"']
+        if deploy == "no":
+            t.pop("liveDeploy", None)
+        else:
+            t["liveDeploy"] = deploy
+        if rollback:
+            t["rollback"] = rollback
+        else:
+            t.pop("rollback", None)
         t.update(status="merging", pr=pr.group(0))
         out.append("merge: python3 \"$DEV_DIR/scripts/merge-when-green.py\" --repo <main checkout path> "
                    f"--pr {pr.group(1)} --follow-deploy")
     else:
         t["status"] = "done"
         out.append("no PR: nothing to merge")
+    t["question"] = None
     return out
 
 
-def merge_end(t, code, on_main, main, live="no", sha=None):
+def merge_end(t, code, on_main, main, live="derive", sha=None):
     """Write the merge helper's exit code into the entry; return the lines that say what the lead does next."""
     task = t.get("taskId") or "<task id>"
     send = f"openbot.message_task to {task}"
+    deploy = t.get("liveDeploy")
+    if live == "derive":
+        live = "yes" if deploy else "no"
     t["main"] = main
     if code != 5:
         t.pop("notReady", None)
     if code == 0 and on_main == "yes" and live == "yes":
         t.update(status="live", live=True, merged=sha)
-        return [f"{send} \"merged as {sha or '<merge sha>'} on {main}: live deploy of that commit and its checks per "
-                "ci.md, \"Live deploy\", then DONE\"; no card. Close at its DONE (`report`)."]
+        checks = 'live deploy of that commit and its checks per ci.md, "Live deploy"'
+        if deploy == "by merge":
+            checks = 'the merge already deploys: check live (ci.md, "Live deploy" steps 3-4)'
+        rollback = t.get("rollback")
+        if rollback and rollback.casefold() != "none":
+            checks += f", red → roll back by your rollback: {rollback}"
+        return [f'{send} "merged as {sha or "<merge sha>"} on {main}: {checks}, then DONE"; '
+                'no card. Close at its DONE (`report`).']
     if code == 0 and on_main == "yes":
         t["status"] = "closed"
         return closing(t, main)
@@ -418,17 +543,22 @@ def main():
     q.add_argument("--no-question", action="store_true")
     s.add_argument("--note")
     s.add_argument("--decided", metavar="TEXT", help="the owner's answer or approval, verbatim with date")
+    s.add_argument("--action", choices=ACTIONS)
+    s.add_argument("--scope")
     rp = sub.add_parser("report")
     rp.add_argument("repo")
     rp.add_argument("phase")
+    an = sub.add_parser("answer")
+    an.add_argument("repo")
+    an.add_argument("phase")
     me = sub.add_parser("merge-end")
     me.add_argument("repo")
     me.add_argument("phase")
     me.add_argument("--exit", type=int, required=True, dest="code")
     me.add_argument("--on-main", choices=("yes", "no"))
     me.add_argument("--main", default="main")
-    me.add_argument("--live", choices=("yes", "no"), default="no",
-                    help="yes: the project's AGENTS.md names a live deploy or live checks; its task runs them")
+    me.add_argument("--live", choices=("yes", "no"), default="derive",
+                    help="override whether the task goes live (default: derive from DONE)")
     me.add_argument("--sha", help="the merge commit the helper reported")
     ls = sub.add_parser("list")
     ls.add_argument("repo")
@@ -442,10 +572,15 @@ def main():
     wt.add_argument("--path", required=True)
     wt.add_argument("--main", default="main")
     a = ap.parse_args()
+    if a.cmd == "set" and (a.action is not None or a.scope is not None):
+        if a.action is None or a.scope is None or not a.decided:
+            s.error("--action and --scope must be used together with --decided")
     if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]*", a.repo):
         print("repo: a plain directory name", file=sys.stderr)
         return 2
-    text = sys.stdin.read() if a.cmd == "report" else ""
+    if a.cmd == "answer":
+        sys.stdin.reconfigure(newline="")
+    text = sys.stdin.read() if a.cmd in ("report", "answer") else ""
     if a.cmd == "report" and not text.strip("`* \n\t"):
         print("report: give the task's report on stdin", file=sys.stderr)
         return 2
@@ -455,12 +590,20 @@ def main():
     try:
         with locked(a.repo, take=getattr(a, "take", None) is not None) as path:
             d = load(path, a.repo)
-            if a.cmd in ("report", "merge-end"):
+            if a.cmd in ("report", "answer", "merge-end"):
                 t = next((x for x in d["tasks"] if x["phase"] == a.phase), None)
+                if a.cmd == "answer" and (t is None or t["status"] != "question"):
+                    print(f"answer: no open question for {a.phase} in {a.repo}", file=sys.stderr)
+                    return 2
                 if t is None:
                     print(f"no entry {a.phase} in {a.repo}: `set` it first", file=sys.stderr)
                     return 2
-                out = judge(t, text, a.repo, d["tasks"]) if a.cmd == "report" else merge_end(t, a.code, a.on_main, a.main, a.live, a.sha)
+                if a.cmd == "report":
+                    out = judge(t, text, a.repo, d["tasks"])
+                elif a.cmd == "answer":
+                    out = answer(t, text)
+                else:
+                    out = merge_end(t, a.code, a.on_main, a.main, a.live, a.sha)
                 if t.get("status") != "paused":  # a late report: the resume still needs its slot
                     t.pop("reserved", None)
                 t["updated"] = now()
@@ -486,7 +629,7 @@ def main():
                     t["question"] = None
                     t.pop("sentBack", None)
                 if a.decided:
-                    t.setdefault("decisions", []).append({"at": now(), "text": a.decided})
+                    record_decision(t, a.decided, (a.action, normalize_scope(a.scope)) if a.action else None)
                 t["updated"] = now()
                 save(path, d)
                 return 0
