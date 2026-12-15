@@ -63,8 +63,11 @@ keep their existing paths. `merge-end` uses `liveDeploy` to decide if the task g
 `--live yes|no` taking precedence. A successful live merge tells the task to deploy and check live for
 `after merge`, or to check live for `by merge` because the merge already deploys. It includes the recorded rollback.
 Exit 8 with live enabled sends the rollback and live check instruction and starts a debug task.
-A live DONE leaves a `notice` with its time and text. `report` repeats it on another DONE and `list` shows it
-even with `--open`. After sending it to the owner, run `told` to move it to the entry's notice history.
+A live DONE leaves a `notice` with its time and text. If the task was reopened, its next live DONE appends to
+any pending notice. A repeated live DONE on a closed entry or a repeated successful live merge with the same
+SHA leaves the notice as it is. Closing instructions show any pending notice before `openbot.close_task`
+and the `told` command just after it. `list` shows pending notices even with `--open`.
+After sending a notice to the owner, run `told` to move it to the entry's notice history.
 
 kind: phase | roadmap (add, skip, reorder, init, archive) | milestone-end | debug | ui | check | other; a new entry
 without --kind takes it from its name (`ui-nav` = ui), else phase.
@@ -353,13 +356,22 @@ def answer(t, question_id, text):
     return [f'relay verbatim: openbot.message_task to {t.get("taskId") or "<task id>"} "{text}"']
 
 
-def closing(t, main="main"):
+CLOSED_ALREADY = "closed already: nothing to do"
+
+
+def closing(t, main, repo):
     task = t.get("taskId") or "<task id>"
-    return [f"openbot.close_task {task}",
-            f"its link's server, if any: machine.py port free <port> --holder {t.get('branch')} --stop",
-            "clean-up: `lead-register.py worktrees`, then start a queued task (`list --open`, `slots --take`)",
-            f"every phase of the milestone [x] or [—] on origin/{main}: a `milestone-end` task, \"append `Milestone End "
-            "pending: <milestone>` to STATE.md, then `/dev`\""]
+    notice = t.get("notice")
+    out = []
+    if notice:
+        out.append(f"tell the owner in one line, no question: {notice['text']}")
+    out.append(f"openbot.close_task {task}")
+    if notice:
+        out.append(f"after that line goes out, run `lead-register.py told {repo} {t['phase']}`")
+    return out + [f"its link's server, if any: machine.py port free <port> --holder {t.get('branch')} --stop",
+                  "clean-up: `lead-register.py worktrees`, then start a queued task (`list --open`, `slots --take`)",
+                  f"every phase of the milestone [x] or [—] on origin/{main}: a `milestone-end` task, \"append `Milestone End "
+                  "pending: <milestone>` to STATE.md, then `/dev`\""]
 
 
 def question_gaps(line):
@@ -400,7 +412,9 @@ def judge(t, text, repo="<repo>", tasks=()):
     questions = [x for x in lines if x.startswith("QUESTION")]
     first = next((x for x in lines if re.match(r"(DONE|WAIT)\b", x)), "")
     live_done = not questions and first.startswith("DONE") and (t.get("live") or t.get("status") == "live")
-    replaying = live_done and t.get("status") == "closed" and t.get("notice")
+    replaying = live_done and t.get("status") == "closed"
+    if replaying and not t.get("notice"):
+        return [CLOSED_ALREADY]
     for x in lines:
         link = re.search(r"\b(?:Prototype|URL):\s*(https?://\S+)", x)
         if link:
@@ -451,14 +465,11 @@ def judge(t, text, repo="<repo>", tasks=()):
                    f"is asked without a URL (`openbot-lead.md`): send it back, then `set <repo> {t['phase']} --status running --no-question`")
         return out
     if live_done:
-        if t.get("status") == "closed":
-            if not t.get("notice"):
-                return out + ["closed already: nothing to do"]
-        else:
+        if not replaying:
+            if notice := t.get("notice"):
+                first = f"{notice['text']} | {first}"
             t.update(status="closed", question=None, notice={"at": now(), "text": first})
-        return out + [f"tell the owner in one line, no question: {t['notice']['text']}",
-                      f"after that line goes out, run `lead-register.py told {repo} {t['phase']}`",
-                      *closing(t, t.get("main") or "main")]
+        return out + closing(t, t.get("main") or "main", repo)
     if first.startswith("WAIT"):
         if t.get("status") == "paused":  # a late or repeated report takes no slot back
             return out + ["stays paused: before it goes on, `slots --take`"]
@@ -505,13 +516,16 @@ def judge(t, text, repo="<repo>", tasks=()):
     return out
 
 
-def merge_end(t, code, on_main, main, live="derive", sha=None):
+def merge_end(t, code, on_main, main, repo, live="derive", sha=None):
     """Write the merge helper's exit code into the entry; return the lines that say what the lead does next."""
     task = t.get("taskId") or "<task id>"
     send = f"openbot.message_task to {task}"
     deploy = t.get("liveDeploy")
     if live == "derive":
         live = "yes" if deploy else "no"
+    if (code == 0 and on_main == "yes" and live == "yes"
+            and t.get("status") == "closed" and sha is not None and t.get("merged") == sha):
+        return [CLOSED_ALREADY] + (closing(t, main, repo) if t.get("notice") else [])
     t["main"] = main
     if code != 5:
         t.pop("notReady", None)
@@ -527,7 +541,7 @@ def merge_end(t, code, on_main, main, live="derive", sha=None):
                 'no card. Close at its DONE (`report`).']
     if code == 0 and on_main == "yes":
         t["status"] = "closed"
-        return closing(t, main)
+        return closing(t, main, repo)
     if code == 3:
         t["status"] = "repair"
         return [f"{send}: \"conflict with {main}: bring in origin/{main}, resolve it (ci.md, step 1), then DONE\""]
@@ -658,7 +672,10 @@ def main():
                         print(f"answer: no open question with id {a.id} for {a.phase} in {a.repo}", file=sys.stderr)
                         return 2
                 else:
-                    out = merge_end(t, a.code, a.on_main, a.main, a.live, a.sha)
+                    out = merge_end(t, a.code, a.on_main, a.main, a.repo, a.live, a.sha)
+                    if out[0] == CLOSED_ALREADY:
+                        print("\n".join(out))
+                        return 0
                 if t.get("status") != "paused":  # a late report: the resume still needs its slot
                     t.pop("reserved", None)
                 t["updated"] = now()

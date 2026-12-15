@@ -10,7 +10,8 @@ model, sandbox, other; from codex-failures.py), Own calls (what the project's ta
 hours) and Owner not told yet (pending notices from live DONEs of any age). Both come from the lead register
 in $DEV_LEAD_HOME/<repo>.json. --since is HH:MM
 (the latest such time in the past, so 18:00 at 07:30 means yesterday evening) or an ISO date-time; --now
-replaces the wall clock. If gh fails, the report is one failure line and exit 7.
+replaces the wall clock. If gh fails, the report prints the failure line and the Owner not told yet section,
+then exits 7.
 Exit codes: 0 ok, 2 bad input, 7 gh failed.
 """
 import argparse
@@ -137,18 +138,20 @@ def main(argv=None):
         merged, rest, reds, main_red = collect(a.repo, since, branch)
     except (RuntimeError, ValueError, KeyError, TypeError) as exc:
         print(f"# {name} morning report FAILED: {' '.join(str(exc).split())[:120]}")
-        return 7
-    fmt = lambda p: f"- #{p['number']} {p['title']}"
-    print(f"# {name} morning report (since {since.strftime('%Y-%m-%d %H:%M')})")
-    for title, items in (("Merged", [fmt(p) for p in merged]), ("Open", [fmt(p) for p in rest]),
-                         ("Red", [fmt(p) for p in reds]),
-                         ("Main", [f"- {r.get('workflowName')} red: {r.get('url')}" for r in main_red]),
-                         ("Codex failures (24 h)", codex_failures(a.repo, now)),
-                         ("Own calls (24 h)", register_lines(name, lambda tasks: own_calls(tasks, now))),
-                         ("Owner not told yet", register_lines(name, lambda tasks: owner_notices(tasks, name)))):
+        code, sections = 7, ()
+    else:
+        fmt = lambda p: f"- #{p['number']} {p['title']}"
+        print(f"# {name} morning report (since {since.strftime('%Y-%m-%d %H:%M')})")
+        code = 0
+        sections = (("Merged", [fmt(p) for p in merged]), ("Open", [fmt(p) for p in rest]),
+                    ("Red", [fmt(p) for p in reds]),
+                    ("Main", [f"- {r.get('workflowName')} red: {r.get('url')}" for r in main_red]),
+                    ("Codex failures (24 h)", codex_failures(a.repo, now)),
+                    ("Own calls (24 h)", register_lines(name, lambda tasks: own_calls(tasks, now))))
+    for title, items in (*sections, ("Owner not told yet", register_lines(name, lambda tasks: owner_notices(tasks, name)))):
         print(f"\n## {title}")
         print("\n".join(items) if items else "- none")
-    return 0
+    return code
 
 
 if __name__ == "__main__":

@@ -69,7 +69,7 @@ UI files but no checked `Design check` in the gate record → back to the task.
 `python3 "$DEV_DIR/scripts/merge-when-green.py" --repo <main checkout path> --pr <n> --follow-deploy`, its
 default limits, `run_in_background`, `timeout` 7200000, output to a log. Never `gh pr merge`, not after an abort either:
 start the helper again. At its end a Shell runner, given the log and the exit code you got, verifies it (`runner.md`, "Merge"); act on its verdict, not on the raw log:
-`<reg> merge-end <repo> <N> --exit <code> --on-main <yes|no>` (`--sha <merge sha>`; live from the task's `DONE`) prints your next steps (message to the task, live deploy without a card, owner, close, new task); do them. `close_task` only when it says so or the owner drops the phase; a live `DONE`, checked or rolled back: first one line to the owner, no question, then `<reg> told <repo> <N>` and `close_task`.
+`<reg> merge-end <repo> <N> --exit <code> --on-main <yes|no>` (`--sha <merge sha>`; live from the task's `DONE`) prints your next steps (message to the task, live deploy without a card, owner, close, new task); do them. `close_task` only when it says so or the owner drops the phase; a live `DONE`, checked or rolled back: first one line to the owner, no question, then `close_task` and `<reg> told <repo> <N>`.
 
 ## Approvals beyond dev
 
