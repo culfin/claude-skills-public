@@ -113,6 +113,10 @@ FAKE = textwrap.dedent('''\
     elif mode == "relink":          # points the worktree's .git file at another git dir
         open("a.txt", "w").write("a\\n")
         open(".git", "w").write("gitdir: " + os.environ["FAKE_RELINK"] + "\\n")
+    elif mode == "relinksleep":     # repoints .git, then works on until it is stopped
+        open("a.txt", "w").write("a\\n")
+        open(".git", "w").write("gitdir: " + os.environ["FAKE_RELINK"] + "\\n")
+        time.sleep(300)
     elif mode == "config":
         open("a.txt", "w").write("a\\n")
         subprocess.run(["git", "config", "core.hooksPath", "/tmp/x"], check=True)
@@ -455,7 +459,9 @@ class OpencodeTaskTests(unittest.TestCase):
     def test_a_worktree_relinked_to_another_git_dir_is_unsafe_and_kept(self):
         other = self.t / "work2"
         git(self.repo, "worktree", "add", "-q", "--detach", str(other), self.head)
-        for target in (self.repo / ".git" / "worktrees" / "work2", self.t / "me\nta"):
+        bent = self.t / "me\nta"                   # a real git dir whose path has a line break
+        git(self.t, "clone", "-q", f"--separate-git-dir={bent}", str(self.repo), str(self.t / "bent-clone"))
+        for target in (self.repo / ".git" / "worktrees" / "work2", bent):
             with self.subTest(target=repr(str(target))):
                 (self.work / ".git").write_text(f"gitdir: {self.repo / '.git' / 'worktrees' / 'work'}\n")
                 git(self.work, "clean", "-qfd")
@@ -655,6 +661,54 @@ class OpencodeTaskTests(unittest.TestCase):
         self.assertEqual(self.status(), "")
         ps = subprocess.run(["ps", "-axo", "command"], capture_output=True, text=True).stdout
         self.assertNotIn(f"sleep {secs}", ps)
+
+    def test_an_interrupt_after_the_worker_relinked_git_resets_nothing(self):
+        import signal
+        import time
+        other = self.t / "work2"
+        git(self.repo, "worktree", "add", "-q", "--detach", str(other), self.head)
+        (other / "m.py").write_text("x = 2\n")                 # the other worktree's own uncommitted work
+        e = dict(self.env, FAKE_kimi="relinksleep", FAKE_RELINK=str(self.repo / ".git" / "worktrees" / "work2"),
+                 DEV_OPENCODE_PASS_ENV=self.env["DEV_OPENCODE_PASS_ENV"] + ",FAKE_RELINK")
+        args = [sys.executable, str(SCRIPT), "run", "--brief", str(self.brief), "--head", self.head, "--out",
+                str(self.out)]
+        p = subprocess.Popen(args, cwd=str(self.work), env=e, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                             text=True)
+        for _ in range(100):
+            if (self.work / ".git").read_text().strip().endswith("work2"):
+                break
+            time.sleep(0.1)
+        time.sleep(0.3)
+        p.send_signal(signal.SIGTERM)
+        out, err = p.communicate(timeout=30)
+        self.assertEqual(p.returncode, 3, out + err)
+        self.assertIn("unsafe", out)
+        self.assertTrue((self.work / "a.txt").exists())          # left for the caller to inspect
+        self.assertEqual((other / "m.py").read_text(), "x = 2\n")
+
+    def test_path_arguments_with_a_line_break_are_refused(self):
+        for name in ("out.md\n", "out\r.md"):
+            with self.subTest(repr(name)):
+                git(self.work, "clean", "-qfd")
+                self.out = self.t / name
+                r = self.run_task()
+                self.assertEqual(r.returncode, 2, r.stdout + r.stderr)
+                self.assertIn("line break", r.stdout + r.stderr)
+                self.assertFalse((self.t / name).exists())
+                self.assertEqual(self.calls(), [])
+
+    def test_an_out_inside_git_metadata_is_refused(self):
+        admin = self.repo / ".git" / "worktrees" / "work"
+        (admin / "sub").mkdir()
+        (self.t / "link").symlink_to(admin / "sub", target_is_directory=True)
+        head = admin / "HEAD"
+        before = head.read_text()
+        for out in (head, Path(f"{self.t}/link/../HEAD")):      # the second only through the symlink
+            with self.subTest(str(out)):
+                self.out = out
+                r = self.run_task(env={"OPENCODE_API_KEY": None})
+                self.assertEqual(r.returncode, 2, r.stdout + r.stderr)
+                self.assertEqual(head.read_text(), before)
 
     def test_an_unexpected_failure_is_a_fallback_not_a_traceback(self):
         r = self.run_task(env={"DEV_OPENCODE_TIMEOUT_SEC": "abc"})

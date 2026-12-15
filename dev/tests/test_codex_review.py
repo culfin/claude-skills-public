@@ -623,6 +623,17 @@ class CodexReviewTests(unittest.TestCase):
         self.assertEqual((meta / "HEAD").read_text(), head)
         self.assertEqual(self.calls(), [])
 
+    def test_the_checkouts_own_git_file_is_no_out(self):
+        meta, clone = self.root.parent / "meta2", self.root.parent / "clone2"
+        subprocess.run(["git", "clone", "-q", f"--separate-git-dir={meta}", str(self.root), str(clone)],
+                       check=True, capture_output=True)
+        before = (clone / ".git").read_text()
+        p = subprocess.run(self.args(out=clone / ".git"), cwd=clone, capture_output=True, text=True,
+                           env=self.env(), timeout=60)
+        self.assertEqual(p.returncode, 2, p.stdout + p.stderr)
+        self.assertEqual((clone / ".git").read_text(), before)
+        self.assertEqual(self.calls(), [])
+
     def test_a_git_dir_with_a_line_break_is_refused(self):
         for i, name in enumerate(("me\nta", "me\rta")):
             with self.subTest(repr(name)):
