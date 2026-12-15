@@ -6,6 +6,7 @@ answers according to STUB_MODE. No test talks to the real Codex.
 import json
 import os
 import re
+import shutil
 import signal
 import subprocess
 import sys
@@ -86,6 +87,9 @@ rec["xcrun_db"] = (open(xdb, "rb").read().decode("latin-1")
                    if xdb and os.path.isfile(xdb) else None)   # the cache copy Codex starts with
 with open(os.environ["STUB_LOG"], "a") as fh:
     fh.write(json.dumps(rec) + "\n")
+if kind == "review" and os.environ.get("STUB_SELFEDIT"):     # the running script edited in place, as an editor or Codex does
+    _p = os.environ["STUB_SELFEDIT"]; _t = open(_p).read()
+    open(_p, "w").write("# changed while it ran\n" + _t)
 out = args[args.index("-o") + 1] if "-o" in args else None
 if mode == "sleep":
     time.sleep(float(os.environ.get("STUB_SLEEP", "30")))
@@ -246,14 +250,26 @@ class CodexReviewTests(unittest.TestCase):
         env.update(extra)
         return env
 
-    def args(self, out=None, role="diff"):
-        return ["bash", str(SCRIPT), "--role", role, "--prompt", str(self.prompt), "--input",
+    def args(self, out=None, role="diff", script=None):
+        return ["bash", str(script or SCRIPT), "--role", role, "--prompt", str(self.prompt), "--input",
                 str(self.input), "--head", self.head, "--out", str(out or self.out)]
 
-    def run_review(self, mode="valid", answer=None, out=None, role="diff", **extra):
-        p = subprocess.run(self.args(out, role), cwd=self.root, capture_output=True, text=True,
+    def run_review(self, mode="valid", answer=None, out=None, role="diff", script=None, **extra):
+        p = subprocess.run(self.args(out, role, script), cwd=self.root, capture_output=True, text=True,
                            env=self.env(mode, answer, **extra), timeout=60)
         return p.returncode, p.stdout, p.stderr
+
+    def test_review_survives_an_edit_of_its_own_file(self):
+        # A /dev run that changes /dev: the running review script is rewritten in place (v4.95.0 crashed).
+        copy = self.root.parent / "dev"
+        shutil.copytree(DEV, copy, ignore=shutil.ignore_patterns("tests", "__pycache__"))
+        script = copy / "scripts" / "codex-review.sh"
+        rc, out, err = self.run_review(script=script, STUB_SELFEDIT=str(script), LC_ALL="C")
+        self.assertEqual(rc, 0, out + err)
+        self.assertTrue(script.read_text().startswith("# changed while it ran\n"))
+        self.assertNotRegex(err, r"line \d+:|syntax error|command not found")
+        self.assertEqual(len(self.calls()), 1)
+        self.assertIn("add subtracts", self.out.read_text())
 
     def check_summary(self, checked):
         """Only the check of the answer, as codex-review.sh calls it: one sentence in 0.1 s instead of 2 s."""

@@ -134,6 +134,9 @@ if kind == "check":
                  else "done")
     sys.exit(0)
 
+if os.environ.get("STUB_SELFEDIT"):     # the running script edited in place, as an editor or Codex does
+    _p = os.environ["STUB_SELFEDIT"]; _t = open(_p).read()
+    open(_p, "w").write("# changed while it ran\n" + _t)
 actions = os.environ.get("STUB_MODE", "edit").split(",")
 def write(name, text):
     p = os.path.join(root, name)
@@ -448,6 +451,28 @@ class CodexBuildTests(unittest.TestCase):
     def assert_no_secret(self, *texts):
         for t in texts:
             self.assertNotIn("never-printed-42", t)
+
+    def test_build_survives_an_edit_of_its_own_file(self):
+        # A /dev run that changes /dev: Codex rewrites the running script in place (v4.95.0 crashed).
+        copy = self.base / "dev"
+        shutil.copytree(DEV, copy, ignore=shutil.ignore_patterns("tests", "__pycache__"))
+        script = copy / "scripts" / "codex-build.sh"
+        rc, out, err = self.run_build(script=script, STUB_SELFEDIT=str(script), LC_ALL="C")
+        self.assertEqual(rc, 0, out + err)
+        self.assertTrue(script.read_text().startswith("# changed while it ran\n"))
+        self.assertNotRegex(err, r"line \d+:|syntax error|command not found")
+        self.assertIn("Added feature() and fixed add.", self.out.read_text())
+        self.assertEqual(len(self.calls()), 1)
+
+    def test_task_survives_an_edit_of_the_build_script(self):
+        copy = self.base / "dev"
+        shutil.copytree(DEV, copy, ignore=shutil.ignore_patterns("tests", "__pycache__"))
+        build = copy / "scripts" / "codex-build.sh"
+        rc, out, err = self.run_build(script=copy / "scripts" / "codex-task.sh",
+                                      extra_args=("--allow", "*.py"), STUB_SELFEDIT=str(build), LC_ALL="C")
+        self.assertEqual(rc, 0, out + err)
+        self.assertNotRegex(err, r"line \d+:|syntax error|command not found")
+        self.assertTrue(self.out.read_text().startswith("worker: codex-task"))
 
     # Tests inside the sandbox: dependencies, toolchains, PATH
 
