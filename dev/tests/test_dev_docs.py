@@ -779,7 +779,7 @@ class DevDocsTests(unittest.TestCase):
         # Package B 2026-12-06: the lead checks the milestone after each merge and starts Milestone End as a task.
         lead = " ".join(text("openbot-lead.md").split())
         # v4.77.0: printed by `lead-register.py merge-end` after each merge.
-        self.assertIn("prints your next steps (message to the task, live deploy without a card, close, new task, owner); do them", lead)
+        self.assertIn("prints your next steps (message to the task, live deploy without a card, owner, close, new task); do them", lead)
         self.assertIn("a `milestone-end` task", text("scripts/lead-register.py"))
         self.assertIn("on a Claude host cheap = haiku", " ".join(text("models.md").split()))
         # v4.16.7: a Milestone End task is itself a child and must run it; a non-merging child names the due milestone in its DONE.

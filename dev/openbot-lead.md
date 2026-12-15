@@ -41,7 +41,7 @@ Owner decisions: <verbatim with date, also those `<reg> list` stores for it | no
 **Every report goes through** `<reg> report <repo> <N or branch>` (stdin: its QUESTION, DONE or WAIT, `Warning:` and link lines) registers
 it, checks its questions and prints your next steps; do them. Yours to judge, the owner is not asked:
 
-- a `QUESTION` a decision settles (`report` names stored ones; `Decisions:` on `origin/<main>`) → its option, `message_task` "decided <date>: <text>; take it, go on" (a live deploy: all `ci.md` "Live deploy" steps);
+- a `QUESTION` a decision settles (`report` names stored ones; `Decisions:` on `origin/<main>`) → its option, `message_task` "decided <date>: <text>; take it, go on" (a live deploy: all `ci.md` "Live deploy" steps), then `set --status running --no-question`;
 - one about merge, CI, a dev or a `ci.md` live deploy → "no question: as `ci.md` says, go on";
 - one whose options touch none of product, rule, beyond dev, access → "take your recommended option as your own call, go on";
 - whether to fix on, or to leave a known defect → "fix until nothing is open (`gate.md` Step B)";
@@ -69,7 +69,7 @@ UI files but no checked `Design check` in the gate record → back to the task.
 `python3 "$DEV_DIR/scripts/merge-when-green.py" --repo <main checkout path> --pr <n> --follow-deploy`, its
 default limits, `run_in_background`, `timeout` 7200000, output to a log. Never `gh pr merge`, not after an abort either:
 start the helper again. At its end a Shell runner, given the log and the exit code you got, verifies it (`runner.md`, "Merge"); act on its verdict, not on the raw log:
-`<reg> merge-end <repo> <N> --exit <code> --on-main <yes|no>` (`--sha <merge sha>`; live from the task's `DONE`) sets the status and prints your next steps (message to the task, live deploy without a card, close, new task, owner); do them. `close_task` only when it says so or the owner drops the phase.
+`<reg> merge-end <repo> <N> --exit <code> --on-main <yes|no>` (`--sha <merge sha>`; live from the task's `DONE`) sets the status and prints your next steps (message to the task, live deploy without a card, owner, close, new task); do them. `close_task` only when it says so or the owner drops the phase.
 
 ## Approvals beyond dev
 

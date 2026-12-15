@@ -33,7 +33,7 @@ Automates the Dependabot PR lifecycle: analyze, merge, test, promote.
 
 ## Who decides
 
-deps decides merge method, merges, reverts, sync-back, the promote merge and code suggestions itself, never asking;
+deps decides merge method, merges (also one that migrates a dev or staging database; a shared one announced first), reverts, sync-back, the promote merge and code suggestions itself, never asking;
 the owner only a live-database change, payments, secrets, messages to real people, store releases. With `ROADMAP.md`
 a changing run is a task the lead started. Before any changing run: `references/who-decides.md`.
 

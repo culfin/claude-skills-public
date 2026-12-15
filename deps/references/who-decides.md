@@ -5,7 +5,10 @@ Read at the start of every run that may change something (`merge`, `audit`, `pro
 ## Who decides
 
 deps decides and acts by itself: merge method and landing way (from the repo's rules, never a question), merging green
-PRs, reverts, sync-back, **the promote to prod and its merge**, and code suggestions. Only the owner decides (approval
+PRs, reverts, sync-back, **the promote to prod and its merge**, and code suggestions. A merge whose deploy migrates a
+dev or staging database is deps' own call too, a shared one included: before the merge, announce it (migration, database,
+who shares it) in the PR comment and to the lead or the other sessions; the promote of that migration to live still
+needs the card. Only the owner decides (approval
 card: scope, risk, rollback; `promote.md` step 4): a change to the **live database** (a migration or data change that
 the promote deploys), payments, secrets, messages to real people, store releases. What the repo reserves for a person
 (a required review, a merge queue) is a limit, never worked around. A written project rule that production merges stay

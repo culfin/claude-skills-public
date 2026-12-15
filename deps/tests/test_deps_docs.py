@@ -125,6 +125,13 @@ class CurrentRulesDocTests(unittest.TestCase):
         self.assertIn("npm view <pkg> versions --json", merge)
         self.assertIn("highest version without a prerelease suffix", merge)
 
+    def test_a_staging_migration_is_deps_own_call(self):
+        # 2026-12-15 (owner): staging is treated like dev; only the live database needs the card.
+        roles = " ".join(self.docs["references/who-decides.md"].split())
+        self.assertIn("migrates a dev or staging database is deps' own call too, a shared one included", roles)
+        self.assertIn("the promote of that migration to live still needs the card", roles)
+        self.assertIn("a dev or staging database; a shared one announced first", " ".join(self.docs["SKILL.md"].split()))
+
     def test_dev_project_runs_as_a_lead_task(self):
         self.assertIn("references/who-decides.md", self.docs["SKILL.md"])
         roles = " ".join(self.docs["references/who-decides.md"].split())
