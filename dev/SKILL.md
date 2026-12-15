@@ -85,12 +85,12 @@ none) → insert `, N skill updates waiting — /dev updates` before the final p
 
 ## Halt on Irreversible Actions
 
-**For anything beyond dev that `git revert` cannot undo, stop and ask**, even mid-run. Dev deploys and dev-database migrations (shared or destructive too) are the
+**For anything beyond dev and staging that `git revert` cannot undo, stop and ask**, even mid-run. Dev and staging deploys and their database migrations (shared or destructive too) are the
 session's own call; announce shared ones to the other sessions first.
 
-Beyond dev, the user decides:
+Otherwise the user decides:
 
-- Migrations and data changes on staging or production databases, also inside a deploy
+- Migrations and data changes on production databases, also inside a deploy
 - App-store releases, force-pushes, deleting branches (except the run's own task and agent branches)
 - outgoing messages to real recipients (mail, push, webhooks) and payment transactions
 - writing to external storage or registries

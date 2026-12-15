@@ -2,7 +2,8 @@
 """Test double for `gh api` (REST `api` plus `pr list` for the morning report; any other command exits 2),
 driven by a JSON file ($FAKE_GH_STATE) and logging calls to $FAKE_GH_LOG.
 
-State keys: variable (str|null), busy_seq (list of ints, consumed one per runner query, last
+State keys: variable (str|null), pressure_seq (one value per query, last repeats, null = missing),
+pressure_age (seconds since pressure was updated), busy_seq (list of ints, consumed one per runner query, last
 repeats; null = unreadable), other ("free"|"busy"|"offline"), checks_seq (per check-runs query (also NONE, STALE, PENDPAGE2, MISMATCH = total_count 5),
 last repeats: SUCCESS | PENDING | FAILURE (a success plus a failure) | OKMIX (success, neutral,
 skipped) | BIGPAGE (120 successes on page 1-2, a failure on page 2) | ACTION_REQUIRED | TIMED_OUT |
@@ -250,6 +251,13 @@ elif path.endswith("variables/CI_QUEUE"):
     import datetime
     at = datetime.datetime.now(datetime.timezone.utc) - datetime.timedelta(seconds=st.get("queue_age", 60))
     emit(200, {"name": "CI_QUEUE", "value": st["queue"], "updated_at": at.strftime("%Y-%m-%dT%H:%M:%SZ")})
+elif path.endswith("variables/CI_PRESSURE"):
+    value = pop("pressure_seq") if "pressure_seq" in st else None
+    if value is None:
+        emit(404, message="Not Found")
+    import datetime
+    at = datetime.datetime.now(datetime.timezone.utc) - datetime.timedelta(seconds=st.get("pressure_age", 60))
+    emit(200, {"name": "CI_PRESSURE", "value": value, "updated_at": at.strftime("%Y-%m-%dT%H:%M:%SZ")})
 elif path.endswith("variables/CI_POOL_SIZE"):
     if st["variable"] is None:
         emit(404, message="Not Found")

@@ -33,7 +33,7 @@ Automates the Dependabot PR lifecycle: analyze, merge, test, promote.
 
 ## Who decides
 
-deps decides merge method, merges, reverts, sync-back, the promote merge and code suggestions itself, never asking;
+deps decides merge method, merges (also one that migrates a dev or staging database; a shared one announced first), reverts, sync-back, the promote merge and code suggestions itself, never asking;
 the owner only a live-database change, payments, secrets, messages to real people, store releases. With `ROADMAP.md`
 a changing run is a task the lead started. Before any changing run: `references/who-decides.md`.
 
@@ -121,7 +121,7 @@ These rules apply to ALL commands. Never skip or work around them.
 9. **Merge through the merge helper, with the method the repo allows** — `python3 "$DEV_SCRIPTS/merge-when-green.py" --repo <checkout> --pr <N> --method $METHOD` (it waits for green CI and for free runner capacity: no job waiting for a runner, checked twice), never a local git merge, and `gh pr merge` only where the dev skill is not installed. Where the dev branch takes changes only by PR, own commits go through a PR too, never by an admin's direct push. Both: `references/own-commits.md`
 10. **Detect test scripts from package.json** — never guess script names, read them
 11. **Fix ALL warnings after merges** — lint, build, and test output must be warning-free before report
-12. **CI reruns only with free capacity** — several unrelated timeouts at once = a saturated runner pool, not a broken update; rerun failed jobs only while the pool's load is below half (`merge.md`, "Wait for CI"), once per job.
+12. **CI reruns only with free capacity** — several unrelated timeouts at once = a saturated runner pool, not a broken update; no rerun and no revert now; rerun failed jobs only once `ci_capacity.py rerun` says free (CI pressure below 0.5), once per job; a timeout again ends reruns (`merge.md`, "Wait for CI").
 13. **Repairs after an update go to the build chain** — type, lint and test failures from an update that touch nothing sensitive: `$DEV_SCRIPTS/build-chain.py` (Codex, then Kimi, then Claude); Claude reviews the diff (`merge.md`, Wave 3 step 4c).
 14. **Prod must never hold content main lacks** — decided by content, not by commit topology: merge prod into main in memory (`git merge-tree`, see Status) and compare with main's tree. Equal → in sync, even if prod is ahead by promote merge commits; do NOT sync-merge for topology alone. Different → a hotfix or a conflict resolution landed on prod; sync prod back into main (promote.md Step 5) and rerun checks. Counting `--no-merges` commits is not enough: content inside a merge commit is invisible to it.
 

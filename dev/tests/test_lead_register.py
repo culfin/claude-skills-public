@@ -441,7 +441,8 @@ def test_report_wait(tmp_path):
 
 def test_report_done_with_pr_names_the_merge(tmp_path):
     started(tmp_path)
-    r = report(tmp_path, "DONE from phase-22: built; PR https://github.com/o/shop/pull/91; CI abc pending; open none; "
+    r = report(tmp_path, "DONE from phase-22: built; PR https://github.com/o/shop/pull/91; CI abc pending; "
+                         "live no; rollback none; open none; "
                          "own calls count query: the criterion needs page buttons\nWarning: disk almost full")
     assert "merge-when-green.py" in r.stdout and "--pr 91" in r.stdout and "--follow-deploy" in r.stdout
     assert "Warning: disk almost full" in r.stdout
@@ -474,7 +475,8 @@ def test_report_anything_else_is_sent_back(tmp_path):
 def test_report_warning_or_link_above_the_result_does_not_hide_it(tmp_path):
     started(tmp_path)
     r = report(tmp_path, "Warning: disk almost full\nURL: http://host:3001/x\n"
-                         "DONE from phase-22: built; PR https://github.com/o/shop/pull/91; CI abc pending; open none; own calls none")
+                         "DONE from phase-22: built; PR https://github.com/o/shop/pull/91; CI abc pending; "
+                         "live no; rollback none; open none; own calls none")
     assert "--pr 91" in r.stdout and "tell the owner, verbatim: Warning: disk almost full" in r.stdout
     assert "link http://host:3001/x: name it at each mention" in r.stdout
     t = data(tmp_path)["tasks"][0]
@@ -806,7 +808,7 @@ def test_merge_end_live_sends_the_task_live_and_does_not_close(tmp_path):
     assert t["status"] == "live" and t["merged"] == "c0ffee1"
     assert "merged as c0ffee1 on main" in out and "ci.md, \"Live deploy\"" in out and "no card" in out
     assert "openbot.close_task" not in out
-    assert "1 of 3" in reg(tmp_path, "slots", "shop").stdout  # it holds its slot until its DONE
+    assert "0 of 3" in reg(tmp_path, "slots", "shop").stdout
 
 
 def test_merge_end_without_live_closes_as_before(tmp_path):
@@ -842,3 +844,336 @@ def test_set_status_live_marks_the_entry_live(tmp_path):
     reg(tmp_path, "set", "shop", "22", "--status", "live")
     r = report(tmp_path, "DONE from phase-22: live c0ffee1 checked; PR none; CI none pending; open none; own calls none")
     assert data(tmp_path)["tasks"][0]["status"] == "closed" and "openbot.close_task t-9" in r.stdout
+
+
+def register_entry(tmp_path, phase="22"):
+    return next(t for t in data(tmp_path)["tasks"] if t["phase"] == phase)
+
+
+STEP = MIGRATION.replace("; owner:", "; step: live-db   migration 0042  ; owner:")
+DECISION = "Migration der Live-Datenbank approved (2026-12-12)"
+
+
+def decide(tmp_path, phase="22", action="live-db", scope="  migration   0042  "):
+    return reg(tmp_path, "set", "shop", phase, "--decided", DECISION, "--action", action, "--scope", scope)
+
+
+def seed_decision(tmp_path, action, scope):
+    register = data(tmp_path)
+    register["tasks"][0].setdefault("decisions", []).append({
+        "at": "2026-12-12T08:00:00Z", "text": DECISION, "action": action, "scope": scope,
+    })
+    (tmp_path / "shop.json").write_text(json.dumps(register))
+
+
+def test_set_requires_action_and_scope_together_with_decided(tmp_path):
+    for flags in (("--decided", DECISION, "--action", "live-db"), ("--decided", DECISION, "--scope", "x"),
+                  ("--action", "live-db", "--scope", "x"),
+                  ("--decided", DECISION, "--action", "unknown", "--scope", "x")):
+        r = reg(tmp_path, "set", "shop", "22", *flags)
+        assert r.returncode == 2 and not (tmp_path / "shop.json").exists(), r.stderr
+    r = decide(tmp_path)
+    assert r.returncode == 0, r.stderr
+
+
+def test_report_settles_exact_action_and_normalized_scope(tmp_path):
+    started(tmp_path)
+    r = decide(tmp_path)
+    assert r.returncode == 0, r.stderr
+    (decision,) = register_entry(tmp_path)["decisions"]
+    date = decision["at"][:10]
+    assert decision == {"at": decision["at"], "text": DECISION, "action": "live-db", "scope": "migration 0042"}
+    out = report(tmp_path, STEP).stdout
+    assert (f'settled Q4 by (22) {DECISION}: openbot.message_task to t-9 '
+            f'"Q4: decided {date}: {DECISION}; take it, go on" '
+            '(a live deploy: all of `ci.md` "Live deploy", rollback plan, checks, red → roll back)') in out
+    assert "ask the owner" not in out
+    t = register_entry(tmp_path)
+    assert t["status"] == "running" and t["question"] is None
+
+
+def test_report_preserves_the_case_of_branch_scopes(tmp_path):
+    started(tmp_path)
+    decide(tmp_path, action="branch-delete", scope="release/Foo")
+    question = MIGRATION + "; step: branch-delete release/foo"
+    out = report(tmp_path, question).stdout
+    assert "ask the owner: Q4" in out and "settled Q4" not in out
+    assert register_entry(tmp_path)["question"] == question
+    assert register_entry(tmp_path)["decisions"][0]["scope"] == "release/Foo"
+
+
+def test_report_settles_from_another_entry_of_the_register(tmp_path):
+    started(tmp_path)
+    reg(tmp_path, "set", "shop", "21", "--status", "closed", "--decided", "Approved", "--action", "live-db",
+        "--scope", "migration 0042")
+    out = report(tmp_path, MIGRATION + "; step: live-db migration 0042").stdout
+    assert "settled Q4 by (21) Approved:" in out and "ask the owner" not in out
+
+
+def test_report_two_exact_decisions_are_no_unique_match(tmp_path):
+    # Only one exact match settles: an approval and a later withdrawal of the same step go to the lead to read.
+    started(tmp_path)
+    reg(tmp_path, "set", "shop", "21", "--status", "closed", "--decided", "Approved", "--action", "live-db",
+        "--scope", "migration 0042")
+    reg(tmp_path, "set", "shop", "22", "--status", "closed", "--decided", "Withdrawn: not live", "--action",
+        "live-db", "--scope", "migration  0042")
+    out = report(tmp_path, MIGRATION + "; step: live-db migration 0042").stdout
+    assert "settled Q4" not in out and "ask the owner: Q4" in out
+    assert "Q4 <- (21) Approved" in out and "Q4 <- (22) Withdrawn: not live" in out
+
+
+def test_report_asks_changed_scope_or_action_without_offering_either_as_candidate(tmp_path):
+    started(tmp_path)
+    seed_decision(tmp_path, "live-db", "migration 0041")
+    seed_decision(tmp_path, "rule", "migration 0042")
+    out = report(tmp_path, STEP).stdout
+    assert "ask the owner: Q4" in out and "send back" not in out
+    assert "settled Q4" not in out and "Q4 <-" not in out
+    assert register_entry(tmp_path)["question"] == STEP
+
+
+def test_report_keeps_legacy_decisions_as_candidates_for_a_structured_question(tmp_path):
+    started(tmp_path)
+    seed_decision(tmp_path, "live-db", "migration 0042")
+    reg(tmp_path, "set", "shop", "22", "--decided", "Legacy migration advice")
+    out = report(tmp_path, STEP.replace("0042", "0043")).stdout
+    assert "Q4 <- (22) Legacy migration advice" in out and "ask the owner: Q4" in out
+    assert "settled Q4" not in out and DECISION not in out
+
+
+def test_report_keeps_a_structured_decision_as_a_candidate_for_a_question_without_step(tmp_path):
+    started(tmp_path)
+    decide(tmp_path)
+    out = report(tmp_path, MIGRATION).stdout
+    assert f"Q4 <- (22) {DECISION}" in out and "ask the owner: Q4" in out
+    assert "settled Q4" not in out
+
+
+def test_report_treats_an_unknown_action_as_no_step(tmp_path):
+    started(tmp_path)
+    decide(tmp_path)
+    q = STEP.replace("live-db", "unknown")
+    out = report(tmp_path, q).stdout
+    assert f"Q4 <- (22) {DECISION}" in out and "ask the owner: Q4" in out
+    assert "settled Q4" not in out and "send back" not in out
+    assert register_entry(tmp_path)["question"] == q
+
+
+def test_report_treats_multiple_step_fields_as_no_step(tmp_path):
+    started(tmp_path)
+    decide(tmp_path)
+    question = STEP + "; STEP: live-db migration 0043"
+    out = report(tmp_path, question).stdout
+    assert f"Q4 <- (22) {DECISION}" in out and "ask the owner: Q4" in out
+    assert "settled Q4" not in out and "send back" not in out
+    assert register_entry(tmp_path)["question"] == question
+
+
+def test_report_keeps_and_asks_only_the_unsettled_questions(tmp_path):
+    started(tmp_path)
+    decide(tmp_path)
+    out = report(tmp_path, STEP + "\n" + GOOD).stdout
+    assert "settled Q4" in out and "ask the owner: q22-1\n" in out
+    assert "Q4 <-" not in out
+    t = register_entry(tmp_path)
+    assert t["status"] == "question" and t["question"] == GOOD
+
+
+def answer(tmp_path, text, question_id="Q4"):
+    cmd = [sys.executable, str(SCRIPT), "answer", "shop", "22"]
+    if question_id is not None:
+        cmd += ["--id", question_id]
+    return subprocess.run(cmd, input=text, capture_output=True,
+                          text=True, env={**os.environ, "DEV_LEAD_HOME": str(tmp_path)}, timeout=30)
+
+
+def test_answer_stores_a_single_step_and_later_report_settles_it(tmp_path):
+    started(tmp_path)
+    report(tmp_path, STEP.split("; owner:", 1)[0])  # sent back once for the missing owner
+    report(tmp_path, STEP)
+    owner = "  Approved (2026-12-12).\nUse the original plan.\n"
+    r = answer(tmp_path, owner)
+    assert r.returncode == 0, r.stderr
+    assert r.stdout == f'relay verbatim: openbot.message_task to t-9 "{owner}"\n'
+    t = register_entry(tmp_path)
+    (decision,) = t["decisions"]
+    assert decision["at"] and decision["text"] == owner
+    assert (decision["action"], decision["scope"]) == ("live-db", "migration 0042")
+    assert t["status"] == "running" and t["question"] is None and "sentBack" not in t
+    out = report(tmp_path, STEP).stdout
+    assert "settled Q4" in out and "ask the owner" not in out
+    (line,) = out.splitlines()
+    assert r"\nUse the original plan.\n" in line
+
+
+def test_answer_uses_only_the_selected_open_question(tmp_path):
+    started(tmp_path)
+    q1 = STEP.replace("Q4:", "Q1:").replace("migration 0042", "scope A")
+    q2 = q1.replace("Q1:", "Q2:").replace("scope A", "scope B")
+    report(tmp_path, q2 + "\n" + q1)
+    owner = "Approved scope A (2026-12-12)"
+    r = answer(tmp_path, owner, "Q1")
+    assert r.returncode == 0, r.stderr
+    t = register_entry(tmp_path)
+    (decision,) = t["decisions"]
+    assert (decision["text"], decision["action"], decision["scope"]) == (owner, "live-db", "scope A")
+    assert t["status"] == "question" and t["question"] == q2
+    out = report(tmp_path, q2).stdout
+    assert "ask the owner: Q2" in out and "settled Q2" not in out
+
+
+def test_answer_requires_id(tmp_path):
+    started(tmp_path)
+    report(tmp_path, STEP)
+    path = tmp_path / "shop.json"
+    before = path.read_bytes()
+    r = answer(tmp_path, "Approved", None)
+    assert r.returncode == 2 and "--id" in r.stderr
+    assert path.read_bytes() == before
+
+
+def test_answer_rejects_an_id_that_is_not_open(tmp_path):
+    started(tmp_path)
+    report(tmp_path, STEP)
+    path = tmp_path / "shop.json"
+    before = path.read_bytes()
+    r = answer(tmp_path, "Approved", "Q1")
+    assert r.returncode == 2 and "no open question with id Q1" in r.stderr
+    assert path.read_bytes() == before
+
+
+def test_answer_rejects_empty_or_whitespace_only_input(tmp_path):
+    started(tmp_path)
+    report(tmp_path, STEP)
+    path = tmp_path / "shop.json"
+    before = path.read_bytes()
+    for owner in ("", " \t\r\n"):
+        r = answer(tmp_path, owner)
+        assert r.returncode == 2 and path.read_bytes() == before
+
+
+def test_answer_requires_an_open_question(tmp_path):
+    started(tmp_path)
+    before = register_entry(tmp_path)
+    r = answer(tmp_path, "Approved (2026-12-12)")
+    assert r.returncode == 2 and "no open question" in r.stderr
+    assert register_entry(tmp_path) == before
+
+
+def pr_done(*fields, result="built"):
+    return "; ".join((f"DONE from phase-22: {result}", "PR https://github.com/o/shop/pull/91", "CI abc pending",
+                      *fields, "open none", "own calls none"))
+
+
+ROLLBACK = "failed health check, restore the previous release, 3 min"
+
+
+def test_report_pr_without_live_field_sends_back_without_merging(tmp_path):
+    started(tmp_path)
+    out = report(tmp_path, pr_done(result="live c0ffee1 checked")).stdout
+    assert ('send back, no merge yet: openbot.message_task to t-9 "add to DONE: live <no | after merge | by merge>; '
+            'rollback <trigger, steps, time to restore | none> (ci.md, "Live deploy")"') in out
+    assert "\nmerge:" not in out and register_entry(tmp_path)["status"] == "running"
+
+
+def test_report_live_pr_without_rollback_sends_back_without_merging(tmp_path):
+    started(tmp_path)
+    for fields in (("live after merge",), ("live by merge", "rollback none")):
+        out = report(tmp_path, pr_done(*fields)).stdout
+        assert "send back, no merge yet: openbot.message_task to t-9" in out
+        assert "a merge that goes live needs its rollback first:" in out
+        assert "\nmerge:" not in out and register_entry(tmp_path)["status"] == "running"
+
+
+def test_report_live_pr_treats_rollback_placeholders_as_missing(tmp_path):
+    started(tmp_path)
+    placeholders = ("TBD", "todo", "N/A", "-", "?", "None", "…", "...", "<fill in rollback>")
+    for mode in ("after merge", "by merge"):
+        expected = report(tmp_path, pr_done(f"live {mode}")).stdout
+        assert "a merge that goes live needs its rollback first:" in expected
+        for placeholder in placeholders:
+            r = report(tmp_path, pr_done(f"live {mode}", f"rollback {placeholder}"))
+            assert r.returncode == 0 and r.stdout == expected, placeholder
+            assert register_entry(tmp_path)["status"] == "running"
+
+
+def test_merge_end_derives_live_after_merge_and_relays_rollback(tmp_path):
+    started(tmp_path)
+    assert "merge:" in report(tmp_path, pr_done("live after merge", f"rollback {ROLLBACK}")).stdout
+    t = register_entry(tmp_path)
+    assert (t["status"], t["liveDeploy"], t["rollback"]) == ("merging", "after merge", ROLLBACK)
+    out = merged(tmp_path, 0, "--on-main", "yes", "--sha", "c0ffee1").stdout
+    assert "live deploy of that commit and its checks" in out and ROLLBACK in out
+    assert register_entry(tmp_path)["status"] == "live" and "openbot.close_task" not in out
+
+
+def test_merge_end_derives_live_by_merge_and_only_requests_checks(tmp_path):
+    started(tmp_path)
+    assert "merge:" in report(tmp_path, pr_done("live by merge", f"rollback {ROLLBACK}")).stdout
+    t = register_entry(tmp_path)
+    assert (t["status"], t["liveDeploy"], t["rollback"]) == ("merging", "by merge", ROLLBACK)
+    out = merged(tmp_path, 0, "--on-main", "yes").stdout
+    assert "the merge already deploys" in out
+    assert f'check live (ci.md, "Live deploy" steps 3-4), red → roll back by your rollback: {ROLLBACK}, then DONE' in out
+    assert register_entry(tmp_path)["status"] == "live" and "openbot.close_task" not in out
+
+
+def test_merge_end_explicit_no_overrides_a_stored_live_deploy(tmp_path):
+    started(tmp_path)
+    report(tmp_path, pr_done("live by merge", f"rollback {ROLLBACK}"))
+    assert register_entry(tmp_path)["liveDeploy"] == "by merge"
+    out = merged(tmp_path, 0, "--on-main", "yes", "--live", "no").stdout
+    assert "openbot.close_task t-9" in out and register_entry(tmp_path)["status"] == "closed"
+
+
+def test_report_live_no_clears_the_previous_live_deploy_and_merge_end_closes(tmp_path):
+    started(tmp_path)
+    report(tmp_path, pr_done("live after merge", f"rollback {ROLLBACK}"))
+    assert register_entry(tmp_path)["liveDeploy"] == "after merge"
+    assert "merge:" in report(tmp_path, pr_done("live no", "rollback none")).stdout
+    t = register_entry(tmp_path)
+    assert t["status"] == "merging" and "liveDeploy" not in t and t["rollback"] == "none"
+    out = merged(tmp_path, 0, "--on-main", "yes").stdout
+    assert "openbot.close_task t-9" in out and register_entry(tmp_path)["status"] == "closed"
+
+
+def test_merge_end_exit_8_derives_live_and_leaves_the_task_open(tmp_path):
+    started(tmp_path)
+    report(tmp_path, pr_done("live by merge", f"rollback {ROLLBACK}"))
+    out = merged(tmp_path, 8).stdout
+    assert register_entry(tmp_path)["status"] == "live" and "roll back" in out and "/dev debug" in out
+    assert "openbot.close_task" not in out
+
+
+def test_slots_excludes_live_tasks_from_project_and_machine_counts(tmp_path):
+    running(tmp_path, "a", 3)
+    running(tmp_path, "b", 3)
+    reg(tmp_path, "set", "a", "3", "--status", "live")
+    r = reg(tmp_path, "slots", "a")
+    assert r.returncode == 0 and "2 of 3 in a, 5 of 6 on the machine" in r.stdout
+    r = reg(tmp_path, "slots", "b")
+    assert r.returncode == 5 and "3 of 3 in b, 5 of 6 on the machine" in r.stdout
+    assert "no free slot: project cap reached" in r.stdout
+
+
+def test_slots_take_skips_live_and_question_tasks(tmp_path):
+    running(tmp_path, "shop", 1)
+    for phase, status in (("2", "live"), ("3", "question")):
+        reg(tmp_path, "set", "shop", phase, "--status", status)
+        path = tmp_path / "shop.json"
+        before = path.read_bytes()
+        for cap in ("1", "3"):
+            r = take(tmp_path, "shop", phase, "--max", cap)
+            assert r.returncode == 0 and f"no slot needed: {phase} is {status}" in r.stdout
+            assert path.read_bytes() == before
+
+
+def test_slots_ignores_an_old_live_reservation_in_both_counts(tmp_path):
+    reg(tmp_path, "set", "shop", "1", "--status", "live")
+    register = data(tmp_path)
+    (task,) = register["tasks"]
+    task["reserved"] = task["updated"]
+    (tmp_path / "shop.json").write_text(json.dumps(register))
+    for repo in ("shop", "other"):
+        r = reg(tmp_path, "slots", repo)
+        assert r.returncode == 0 and f"0 of 3 in {repo}, 0 of 6 on the machine" in r.stdout

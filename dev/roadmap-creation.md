@@ -9,8 +9,8 @@ If ROADMAP.md exists: `/dev init align` runs "Align" (below) without asking; `/d
 **2. Phase types** — multiSelect: UI, Landing (marketing, bold design), Backend, Auth, Security, Refactor, Data, Migration, Docs + Other
 **3. Milestone count** — single-select + Other, by project scope: 1-3 phases: 1, 2 (Recommended), 3; 4-6: 3, 4 (Recommended), 5; 7+: 4, 5, 6+ (Recommended)
 **4. Per milestone** — name, `Goal:` in one sentence and `Done when:` (checkable; free text), at most ~6 phases (more → split into milestones, each its own goal; multiSelect from types), per-phase skills (multiSelect, optional). A phase with migrations is `migration`, never `data` or `backend`.
-**5. Triggers** — offer the installed skills (the Skill tool's list; `~/.claude/skills/`,
-`.claude/skills/`) per trigger point, multiSelect: milestone-start, milestone-end, pre-release, and
+**5. Triggers** — offer installed skills (Skill tool list, `~/.claude/skills/`, `.claude/skills/`)
+per trigger, multiSelect: milestone-start, milestone-end, pre-release and
 pre-/post-phase per type. `/dev` installs no new skills.
 
 **Placement guidance:**
@@ -20,11 +20,11 @@ pre-/post-phase per type. `/dev` installs no new skills.
 
 **Recommended defaults** (marked Recommended in AskUserQuestion):
 
-Not configured here: the gate's checks (`gate.md`) and the mandatory milestone-end and pre-release analyses (`commands.md`). List only optional skills:
+List only optional skills. See `gate.md` for gate checks and `commands.md` for mandatory milestone-end and pre-release analyses.
 
 - Post-phase UI: web `playwright-cli`, native `writing-clearly-and-concisely`
 
-**Frontmatter — the standard for every project** (`defaults.gate: slim` only on the user's request, `gate-slim.md`):
+**Standard frontmatter for all projects** (`defaults.gate: slim` only on user request, `gate-slim.md`):
 
 ```yaml
 ---
@@ -40,7 +40,7 @@ defaults:
 # <name> — Roadmap
 ```
 
-With `defaults.flow: lean`, plan the phases per `lean.md` "Cut" and "Acceptance criteria" before the preview.
+With `defaults.flow: lean`, plan phases per `lean.md` "Cut" and "Acceptance criteria" before preview.
 
 **6. Preview and confirm** — Write and commit (Recommended), Edit first, Start over. ROADMAP.md goes to the project root.
 
@@ -48,14 +48,14 @@ With `defaults.flow: lean`, plan the phases per `lean.md` "Cut" and "Acceptance 
 (no `Milestone End pending:` line): Core Value one sentence from the project goal; Constraints from user
 input, or empty; Requirements from user input, or "Open — defined in the first milestone"; Blockers & Risks `None.`
 
-**8. Marker** — create the empty file `.dev/.gitkeep` next to ROADMAP.md: the project uses phase
-files from the start (`state.md`, "Old format").
+**8. Marker** — create empty `.dev/.gitkeep` beside ROADMAP.md to use phase files from the start
+(`state.md`, "Old format").
 
 Commit ROADMAP.md, STATE.md and `.dev/.gitkeep` together.
 
 ## Align — `/dev init align`
 
-Brings an existing project to the standard above, as its own branch and PR; no phase work.
+Align an existing project on a dedicated branch and PR, without phase work.
 
 1. Run `python3 "$DEV_DIR/scripts/state-check.py" align --dry-run`, then without `--dry-run`. It sets
    the standard keys, removes `gate:`, moves the old layout over (top-level `phase-types:`/`skills:`
@@ -75,9 +75,9 @@ Brings an existing project to the standard above, as its own branch and PR; no p
    ```
    After the run, run those tests (the project's test command); red → restore ROADMAP.md, STATE.md and the
    archive (`git checkout`, new files deleted), adjust `defaults.archive`, rerun. Commit only green.
-3. Exit 2 → merge the named blocks by hand, dropping no setting, and rerun. `left:` → move the
-   finished prose it names by hand, verbatim, to
-   `docs/roadmap-archive/<slug>.md`, a pointer line in its place; open phases stay as they are.
+3. Exit 2 → manually merge the named blocks, keeping every setting, and rerun. `left:` → manually move
+   the named finished prose verbatim to `docs/roadmap-archive/<slug>.md` and leave a pointer line.
+   Keep open phases as they are.
    `left: STATE.md` → `state-old-format.md`, "Migration", as its own commit.
 4. `state-check.py check` shows no `frontmatter:` and, unless only open phases are left, no `size:`
    for ROADMAP.md. Commit ROADMAP.md, STATE.md and `docs/roadmap-archive/` as `roadmap: align to the

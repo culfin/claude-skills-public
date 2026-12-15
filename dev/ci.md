@@ -54,7 +54,7 @@ If `.github/workflows/` exists, CI checks the gate commit while `/dev` goes on. 
 
 After the lead's merge the phase's task deploys live as the project's AGENTS.md says, unasked (CI and gate
 green); a live-database migration or data change in it: `QUESTION` first (beyond dev: the lead's card).
-A merge that deploys live: both before the PR's `DONE`.
+The PR's `DONE` names `live` and `rollback` (step 1); without them the lead does not merge.
 
 1. **Rollback** first, in your answer: trigger, steps to today's live version, time to restore.
 2. **Deploy** the merge commit the lead names (tag included), unless the merge deploys.

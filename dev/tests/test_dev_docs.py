@@ -665,7 +665,7 @@ class DevDocsTests(unittest.TestCase):
         # Lead-only questions (owner 13.11.2026): RED 2 of 3 without it (worker asked the user in its own
         # session and halted on dev migration/deploy). OpenBot: the starter asks, never a name.
         halt = text("SKILL.md").split("## Halt on Irreversible Actions", 1)[1].split("\n---", 1)[0]
-        for needle in ("beyond dev", "Dev deploys and dev-database migrations", "announce shared ones",
+        for needle in ("beyond dev", "Dev and staging deploys and their database migrations", "announce shared ones",
                        "Other production deploys, releases and tags, with their usual build", "Only the chat the user reads asks the user"):
             self.assertIn(needle, halt)
         ask = text("runtime.md").split("### Asking for the user", 1)[1].split("### Child tasks", 1)[0]
@@ -744,7 +744,7 @@ class DevDocsTests(unittest.TestCase):
             self.assertIn(needle, lead)
         self.assertNotIn("--max-min", lead)
         # v4.56.0: a machine-wide cap; a queued phase is retried because another project's DONE is not reported here.
-        for needle in ("A `question` holds no slot; its answer resumes it even above the cap",
+        for needle in ("A `question` or `live` task holds no slot; an answer resumes it even above the cap",
                        # v4.84.0: a phase paused until a date held a slot on `wait`; two leads could take the last slot.
                        "Only tasks waiting for a date or outside event, never to make room: `--status paused`, no slot either; `--take` before it goes on",
                        "A production outage never waits",
@@ -779,7 +779,7 @@ class DevDocsTests(unittest.TestCase):
         # Package B 2026-12-06: the lead checks the milestone after each merge and starts Milestone End as a task.
         lead = " ".join(text("openbot-lead.md").split())
         # v4.77.0: printed by `lead-register.py merge-end` after each merge.
-        self.assertIn("prints your next steps (message to the task, live deploy without a card, close, new task, owner); do them", lead)
+        self.assertIn("prints your next steps (message to the task, live deploy without a card, owner, close, new task); do them", lead)
         self.assertIn("a `milestone-end` task", text("scripts/lead-register.py"))
         self.assertIn("on a Claude host cheap = haiku", " ".join(text("models.md").split()))
         # v4.16.7: a Milestone End task is itself a child and must run it; a non-merging child names the due milestone in its DONE.
@@ -1701,13 +1701,22 @@ class DevDocsTests(unittest.TestCase):
         self.assertIn("CAP, CAP_FABLE, GRACE = 200, 120, 10", cap)
         self.assertIn('runtime.md \\"Helper cap\\"', cap)
 
+    def test_reruns_share_one_capacity_check(self):
+        # v4.91.0: one source for "free to rerun" (CI pressure below 0.5), shared by merge helper, /dev and deps.
+        self.assertTrue((DEV / "scripts" / "ci_capacity.py").is_file())
+        self.assertIn("ci_capacity.py\" rerun", " ".join(text("debugger.md").split()))
+        deps = " ".join((DEV.parent / "deps" / "references" / "merge.md").read_text().split())
+        self.assertIn("ci_capacity.py\" rerun", deps)
+
     def test_live_deploy_runs_without_a_card_and_sensitive_steps_keep_it(self):
         # v4.88.0 (owner 2026-12-14): a discussed live deploy with green CI and gate and a rollback goes live
         # unasked; live-database changes and store releases keep the card; decided is never asked again.
         skill = " ".join(text("SKILL.md").split())
         self.assertIn("Other production deploys, releases and tags, with their usual build, registry push and CI credentials: no halt (`ci.md`, \"Live deploy\").", skill)
         self.assertIn("- App-store releases, force-pushes", skill)
-        self.assertIn("Migrations and data changes on staging or production databases, also inside a deploy", skill)
+        # v4.91.0 (owner 2026-12-15): staging is decided like dev; only production databases keep the card.
+        self.assertIn("Migrations and data changes on production databases, also inside a deploy", skill)
+        self.assertNotIn("staging or production databases", skill)
         self.assertIn("it covers that work's later commits and fix rounds unless the step changes. Decided is never asked again.", skill)
         self.assertNotIn("A plan describing the step is not approval.", skill)
         ci = " ".join(text("ci.md").split())
@@ -1718,6 +1727,13 @@ class DevDocsTests(unittest.TestCase):
         lead = " ".join(text("openbot-lead.md").split())
         self.assertIn("a `QUESTION` a decision settles", lead)
         self.assertIn("--decided", lead)
+        # v4.91.0: the owner's answer is stored with the question's step by one command; an exact match settles.
+        self.assertIn("`<reg> answer <repo> <N or branch> --id <question id>`", lead)
+        self.assertIn("[; step: <live-db|store-release|payment|message|secret|…> <exact target>]", lead)
+        # v4.91.0: no automatic live merge without the task's rollback; live comes from its DONE.
+        self.assertIn("live <no | after merge | by merge>; rollback <trigger, steps, time to restore | none>", lead)
+        self.assertNotIn("--live yes", lead)
+        self.assertIn("without them the lead does not merge", ci)
         self.assertIn("take it, go on\" (a live deploy: all `ci.md` \"Live deploy\" steps)", lead)
         self.assertIn("one about merge, CI, a dev or a `ci.md` live deploy", lead)
 

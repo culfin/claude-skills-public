@@ -111,6 +111,7 @@ def run(tmp_path, *extra, variable="16", busy=(0,), other="free", checks=("SUCCE
         script = repo / "dev" / "scripts" / "merge-when-green.py"
         script.parent.mkdir(parents=True, exist_ok=True)
         script.write_text(SCRIPT.read_text())
+        (script.parent / "ci_capacity.py").write_bytes(SCRIPT.with_name("ci_capacity.py").read_bytes())
         (script.parent / "check-evidence.py").write_text(FAKE_PASS)  # the working folder's copy: never to be used
     cmd = [sys.executable, str(script), "--repo", str(repo), "--pr", "7", "--poll", "0.05", "--gap", "0.05"]
     if wrapper:  # (patch file, trigger): the helper sends itself SIGTERM at the first command holding the trigger words
@@ -129,8 +130,17 @@ def run(tmp_path, *extra, variable="16", busy=(0,), other="free", checks=("SUCCE
             ev.write_text("import sys\nsys.exit(0)")
         cmd += ["--evidence-script", str(ev)]
     if spawn:  # the caller signals the running helper
+        def start():
+            # A suite run in the background (nohup, `&`, a detached runner) passes SIGINT/SIGHUP on as ignored, and
+            # the helper rightly keeps an inherited ignored signal ignored: a signal test would then wait 20 s and
+            # fail. Each spawned helper starts with the default handling; a test's own preexec comes after it.
+            import signal
+            for s in (signal.SIGINT, signal.SIGHUP, signal.SIGTERM):
+                signal.signal(s, signal.SIG_DFL)
+            if preexec:
+                preexec()
         return subprocess.Popen(cmd + list(extra), stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, env=env,
-                                cwd=cwd, preexec_fn=preexec), log, sha
+                                cwd=cwd, preexec_fn=start), log, sha
     r = subprocess.run(cmd + list(extra), capture_output=True, text=True, env=env, timeout=30, cwd=cwd)
     return r, log.read_text(), sha
 

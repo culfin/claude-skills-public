@@ -198,6 +198,8 @@ reads `~/.config/dev/ci.json` (or `$DEV_CI_CONFIG`, or `--ci-config`):
 `queueVar` is an organization variable holding the number of jobs waiting for a runner (kept current by the
 pool's own monitor), `runnerPrefix` the name prefix of the pool's runners, `instancesVar` an organization variable
 with the pool size (fallback when the queue variable is older than 10 minutes: busy runners ≤ 75 % of the pool).
+The optional `pressureVar` names an organization variable holding the pool load (0 to 1), updated by the pool's
+monitor. Use `dev/scripts/ci_capacity.py rerun` with the same config to check for capacity before rerunning CI.
 Without the file there is no capacity check (GitHub-hosted runners); a file named by `--ci-config` or `$DEV_CI_CONFIG` that is missing stops the merge. `dev/scripts/machine.py` keeps ports and
 heavy-run locks under `~/.claude/dev-machine/` (`DEV_MACHINE_HOME`): at most two heavy runs per machine, and none
 starts while the 1-minute load average is above 2.5 × cores. Change both in `~/.claude/dev-machine/config.json`

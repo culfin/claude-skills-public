@@ -110,7 +110,7 @@ summaries are information only.
 
 ### Child tasks
 
-**Phase done** (`[x]` and pushed): finish with `DONE from <you>: phase <N> done; PR <url>; CI <sha> pending; open <items|none>`
+**Phase done** (`[x]` and pushed): finish with `DONE from <you>: phase <N> done` and the brief's `Finish:` fields
 as the task's final answer; the lead merges. A child task skips step 7.6 (Milestone End) — the lead
 checks after each merge — unless its brief starts Milestone End, then it runs it.
 
