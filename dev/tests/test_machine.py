@@ -7,6 +7,7 @@ import time
 from pathlib import Path
 
 SCRIPT = Path(__file__).resolve().parents[1] / "scripts" / "machine.py"
+_port_offset = 0
 
 
 def m(tmp_path, *args, **env):
@@ -16,9 +17,22 @@ def m(tmp_path, *args, **env):
 
 
 def free_range():
-    with socket.socket() as s:
-        s.bind(("0.0.0.0", 0))
-        return s.getsockname()[1]
+    """Keep parallel workers in separate port slices because --stop acts host-wide."""
+    global _port_offset
+    worker = int(os.environ.get("PYTEST_XDIST_WORKER", "gw0")[2:])
+    slice_start = 20000 + (worker % 40) * 250
+    start_count = 250 - 50
+    for step in range(start_count):
+        offset = (_port_offset + step) % start_count
+        port = slice_start + offset
+        with socket.socket() as s:
+            try:
+                s.bind(("0.0.0.0", port))
+            except OSError:
+                continue
+        _port_offset = (offset + 51) % start_count
+        return port
+    raise RuntimeError(f"No bindable start port in gw{worker}'s test port slice {slice_start}–{slice_start + 249}")
 
 
 def test_port_take_is_unique_and_stable_per_holder(tmp_path):
@@ -806,9 +820,11 @@ def test_a_stopped_waiter_keeps_the_request_of_another_waiting_one(tmp_path):
     try:
         assert _until(lambda: (sbx / "host-slot.want").exists())
         assert _until(lambda: len(_waiting(sbx)) == 2)
+        request = sbx / "host-slot.want"
+        token = request.read_text().strip()
         runs[0].terminate()
         assert runs[0].wait(5) != 0
-        assert (sbx / "host-slot.want").exists()             # the other one still asks
+        assert request.read_text().strip() == token          # the other one still asks
         runs[1].terminate()
         assert runs[1].wait(5) != 0
         assert not (sbx / "host-slot.want").exists()         # nobody waits any more

@@ -5,6 +5,7 @@ A fake `opencode` binary stands in for the tool; no test touches the real servic
 import http.server
 import json
 import os
+import socket
 import stat
 import threading
 import subprocess
@@ -12,6 +13,7 @@ import sys
 import tempfile
 import textwrap
 import unittest
+from contextlib import contextmanager
 from pathlib import Path
 
 SCRIPT = Path(__file__).resolve().parents[1] / "scripts" / "opencode-task.py"
@@ -130,6 +132,13 @@ FAKE = textwrap.dedent('''\
                                  "tokens": {"input": 1000, "output": 200, "reasoning": 50,
                                             "cache": {"read": 300, "write": 7}}})
 ''')
+
+
+@contextmanager
+def refused_url():
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        yield f"http://127.0.0.1:{s.getsockname()[1]}/v1/usage"
 
 
 class UsageStub:
@@ -763,7 +772,8 @@ class OpencodeTaskTests(unittest.TestCase):
         self.assertEqual(self.quota().stdout.split()[0], "unknown")
         self.stub.body = "{}"
         self.assertEqual(self.quota().stdout.split()[0], "unknown")
-        r = self.quota(env={"DEV_OPENCODE_USAGE_URL": "http://127.0.0.1:9/v1/usage"})
+        with refused_url() as url:
+            r = self.quota(env={"DEV_OPENCODE_USAGE_URL": url})
         self.assertEqual(r.stdout.split()[0], "unknown")
         r = self.quota(env={"OPENCODE_API_KEY": None})
         self.assertEqual((r.returncode, r.stdout.split()[0]), (1, "unknown"))
@@ -798,7 +808,8 @@ class OpencodeTaskTests(unittest.TestCase):
         self.assertEqual(snap["rolling"], 41)
 
     def test_run_does_not_depend_on_the_usage_endpoint(self):
-        r = self.run_task(env={"DEV_OPENCODE_USAGE_URL": "http://127.0.0.1:9/v1/usage"})
+        with refused_url() as url:
+            r = self.run_task(env={"DEV_OPENCODE_USAGE_URL": url})
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
         (u,) = self.usage_lines()
         self.assertIsNone(u["quota"])
