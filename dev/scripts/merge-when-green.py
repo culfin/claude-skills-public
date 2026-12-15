@@ -55,6 +55,8 @@ Capacity (self-hosted runner pools only) comes from a JSON file: --ci-config, el
 current by the pool's own monitor), "runnerPrefix" (name prefix of the pool's runners, followed by a digit) and
 "instancesVar" (organization variable with the pool size). The rule: queueVar == 0; when it is missing or older than
 10 min, busy pool runners <= floor(0.75 * instancesVar). No file -> no capacity check (GitHub-hosted runners).
+The optional "pressureVar" names an organization variable holding the pool load (0 to 1), updated by the pool's
+monitor. Use `ci_capacity.py rerun` with the same config to check for capacity before rerunning CI.
 --follow-deploy: after the merge, follow the workflow runs of the merge commit (events push and workflow_run, so a
 deploy and the E2E run it chains); all completed and nothing new for --deploy-settle seconds -> done; a red run exits
 8, runs still open after --deploy-max-min exit 9, no run at all within 4 x --deploy-settle means nothing deploys it.
@@ -82,8 +84,8 @@ checkout it merges for, e.g. the skill repo itself) and the option is not given,
 of the PR and writes check-evidence.py (plus the quality-register.py it loads, when the base has it) from there into a
 private temporary directory (removed at the end), prints `evidence script: from origin/<base> (default lies inside
 --repo)`, and runs that copy: never the PR head's or the working folder's. An explicit path inside --repo exits 2, and
-so does a base that cannot be fetched or has no readable script there. No other file is loaded from the script's folder
-by this helper. The trust is the base branch's: for a PR stacked on another feature branch that is the stacked
+so does a base that cannot be fetched or has no readable script there. This helper imports ci_capacity.py from its
+own folder. The trust is the base branch's: for a PR stacked on another feature branch that is the stacked
 branch's copy, as for the rest of the base-branch evidence rules.
 The merge is pinned: the head SHA seen green is the one evidence-checked and the one passed
 as `sha=` to the REST merge (like --match-head-commit); if the head moves, or the merge answers 409
@@ -104,8 +106,16 @@ import tempfile
 import time
 import urllib.parse
 
+SCRIPT_DIR = os.path.dirname(os.path.realpath(__file__))
+if not os.path.isfile(os.path.join(SCRIPT_DIR, "ci_capacity.py")):
+    print("merge-when-green: ci_capacity.py missing beside this script", file=sys.stderr)
+    sys.exit(2)
+sys.path.insert(0, SCRIPT_DIR)
+import ci_capacity
+from ci_capacity import repo_slug
+
 GH = os.environ.get("DEV_GH_BIN", "gh")
-CFG = {}  # --ci-config: queueVar, runnerPrefix, instancesVar
+CFG = {}  # --ci-config: queueVar, runnerPrefix, instancesVar, optional pressureVar
 ORG = ""  # owner of the repo (organization variables and runners)
 RL_RE = re.compile(r"rate[ _]limit", re.I)
 RED_CONCLUSIONS = {"failure", "cancelled", "timed_out", "action_required", "startup_failure"}
@@ -204,6 +214,8 @@ def pages(path, key):
             data = obj[key]
         except (ValueError, KeyError, TypeError):
             return None
+        if not isinstance(data, list):
+            return None
         total = obj.get("total_count", total)
         items += data
         if len(data) < 100:
@@ -211,80 +223,16 @@ def pages(path, key):
     return None
 
 
-def repo_slug(repo):
-    """owner/name from the origin URL (https or ssh form); None when not derivable."""
-    u = subprocess.run(["git", "-C", repo, "remote", "get-url", "origin"], capture_output=True, text=True)
-    m = re.search(r"[:/]([^/:]+)/([^/]+?)(?:\.git)?/?$", u.stdout.strip()) if not u.returncode else None
-    return f"{m.group(1)}/{m.group(2)}" if m else None
-
-
-def capacity():
-    """(threshold, busy) or None when unreadable."""
-    v = api(f"orgs/{ORG}/actions/variables/{CFG['instancesVar']}")
-    got = pages(f"orgs/{ORG}/actions/runners", "runners")
-    runners = got[0] if got else None
-    pool = re.compile(re.escape(CFG["runnerPrefix"]) + r"[0-9]")
-    try:
-        if v.rc or runners is None:
-            return None
-        total = int(json.loads(v.body)["value"])
-        names = [x["name"] for x in runners]  # KeyError: a runner without a name
-    except (ValueError, KeyError, TypeError):
-        return None
-    if not any(pool.match(n) for n in names):
-        return None  # an empty pool list is a broken read, not "nothing busy"
-    busy = sum(1 for x in runners if x.get("status") == "online" and x.get("busy") and pool.match(x["name"]))
-    return total * 3 // 4, busy
-
-
-QUEUE_MAX_AGE = 600  # queue variable older than this: fall back to the busy-runner limit
-
-
-def queue_state():
-    """(waiting jobs, age in s) from the queue variable, or None when missing or unreadable."""
-    v = api(f"orgs/{ORG}/actions/variables/{CFG['queueVar']}")
-    if v.rc:
-        return None
-    try:
-        obj = json.loads(v.body)
-        at = datetime.datetime.strptime(obj["updated_at"], "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=datetime.timezone.utc)
-        return int(obj["value"]), (datetime.datetime.now(datetime.timezone.utc) - at).total_seconds()
-    except (ValueError, KeyError, TypeError):
-        return None
+def capacity_variable(path):
+    response = api(path)
+    return None if response.rc else ci_capacity.json_object(response.body)
 
 
 def capacity_ok():
-    """Merge while no job waits for a pool runner (queue variable == 0). Missing or older than QUEUE_MAX_AGE:
-    busy <= floor(0.75 * pool size); that unreadable too: None (no merge)."""
-    q = queue_state()
-    if q is not None and q[1] <= QUEUE_MAX_AGE:
-        if q[0] == 0:
-            return True
-        waiting(f"capacity — {q[0]} job(s) waiting for a runner ({CFG['queueVar']})")
-        return False
-    c = capacity()
-    if c is None:
-        return None
-    thr, busy = c
-    if busy <= thr:
-        return True
-    waiting(f"capacity — busy {busy} > limit {thr}" + (f" ({CFG['queueVar']} stale or missing)" if q is None or q[1] > QUEUE_MAX_AGE else ""))
-    return False
-
-
-def load_config(path):
-    """The capacity config, {} when no file exists; None when it exists but is unusable."""
-    explicit = path or os.environ.get("DEV_CI_CONFIG")
-    path = explicit or os.path.expanduser("~/.config/dev/ci.json")
-    if not os.path.exists(path):
-        return None if explicit else {}  # a named file that is missing is a mistake, not "no pool"
-    try:
-        cfg = json.load(open(path))
-        if all(isinstance(cfg.get(k), str) and cfg[k] for k in ("queueVar", "runnerPrefix", "instancesVar")):
-            return cfg
-    except (OSError, ValueError, AttributeError):
-        pass
-    return None
+    free, detail = ci_capacity.merge(ORG, CFG, capacity_variable, pages)
+    if free is False:
+        waiting(f"capacity — {detail}")
+    return free
 
 
 DEPLOY_EVENTS = {"push", "workflow_run"}  # runs a merge starts or chains; manual, scheduled and PR runs are not its deploy
@@ -1312,7 +1260,7 @@ def helper():
         say("--phase-file must be a path inside the PR head (relative, e.g. .dev/phase-1.md)")
         return 2
     global DEADLINE, RL_BASE, CFG, ORG
-    CFG = load_config(a.ci_config)
+    CFG = ci_capacity.load_config(a.ci_config)
     if CFG is None:
         say("capacity config missing, unreadable or incomplete (queueVar, runnerPrefix, instancesVar) -> no merge")
         return 2

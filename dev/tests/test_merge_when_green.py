@@ -111,6 +111,7 @@ def run(tmp_path, *extra, variable="16", busy=(0,), other="free", checks=("SUCCE
         script = repo / "dev" / "scripts" / "merge-when-green.py"
         script.parent.mkdir(parents=True, exist_ok=True)
         script.write_text(SCRIPT.read_text())
+        (script.parent / "ci_capacity.py").write_bytes(SCRIPT.with_name("ci_capacity.py").read_bytes())
         (script.parent / "check-evidence.py").write_text(FAKE_PASS)  # the working folder's copy: never to be used
     cmd = [sys.executable, str(script), "--repo", str(repo), "--pr", "7", "--poll", "0.05", "--gap", "0.05"]
     if wrapper:  # (patch file, trigger): the helper sends itself SIGTERM at the first command holding the trigger words

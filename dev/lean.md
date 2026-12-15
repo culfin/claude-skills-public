@@ -1,6 +1,6 @@
 # Lean flow
 
-Read only with `defaults.flow: lean` in the ROADMAP.md frontmatter.
+Read only with `defaults.flow: lean` in ROADMAP.md frontmatter.
 
 `defaults.builder: codex|claude` builds a normal phase in 4c (missing → `codex`, any other value → `claude`). Each phase's `@type:` and 4a decide first; sensitive wins over UI:
 
@@ -12,24 +12,24 @@ Read only with `defaults.flow: lean` in the ROADMAP.md frontmatter.
 
 ## Cut
 
-Whenever phases are planned — `/dev init`, `/dev add`, the bundled round over several phases —
-estimate each `[ ]` phase's diff (code and tests). Above ~500 changed lines, propose cutting it into
-phases of at most ~500 lines, each mergeable alone:
+When planning phases (`/dev init`, `/dev add`, bundled round over several phases), estimate each
+`[ ]` phase's diff (code and tests). Above ~500 changed lines, propose independently mergeable
+phases of at most ~500 lines:
 
 - **Vertical:** one user-visible capability, or one self-contained refactor, end to end — not
   "models", then "API", then "UI".
-- **Tests pass and `<main>` works after each one.** Order them so each builds only on the ones before.
+- **Tests pass and `<main>` works after each phase.** Depend only on earlier phases.
 - Name each `Phase N.<k> — <capability>` under the original number, with its own `@type:`.
 - Only `[ ]` phases are cut.
 
-One `AskUserQuestion`: the cut (Recommended), with the phase list and sizes, or keep
-it as one phase. The user's choice stands; record it on the phase's `  - Decisions:` line.
+One `AskUserQuestion`: cut (Recommended, with phase list and sizes) or keep one phase.
+Honor and record the choice on the phase's `  - Decisions:` line.
 
 ## Acceptance criteria
 
-Every new or cut phase gets 2–6 criteria when it is planned, written under its `Decisions:` line,
-or straight under the phase line if it has none. A cut keeps the original `Decisions:` line on its
-first phase; the others get `  - Decisions: see Phase N.1`. Example:
+When planning each new or cut phase, add 2–6 criteria under its `Decisions:` line (or directly
+under the phase line if absent). The first cut phase keeps the original `Decisions:` line.
+The others get `  - Decisions: see Phase N.1`. Example:
 
 ```markdown
 - [ ] Phase 4.2 — Column mapping @type:ui
@@ -39,17 +39,16 @@ first phase; the others get `  - Decisions: see Phase N.1`. Example:
 ```
 
 - One observable outcome per criterion, with its input; no test code or implementation detail.
-- A criterion an edge case or error path needs gets its own line (empty file, duplicate, no access).
-- `Criteria:` moves with its phase and is only written under `[ ]` phases.
+- Give each needed edge-case or error-path criterion its own line (empty file, duplicate, no access).
+- Keep `Criteria:` with its phase and write it only under `[ ]` phases.
 
-In 4a the criteria become the phase file's `Acceptance criteria:` as checkbox lines, closed by
-`Criteria complete.`; the phase counts as small unless 4a classifies it architectural. The gate's
-Spec checker reads them as for any phase (`gate.md`). The builder writes a test per criterion first, named after it.
+In 4a, copy criteria to the phase file as `Acceptance criteria:` checkboxes ending with
+`Criteria complete.`. Treat the phase as small unless 4a classifies it architectural. The gate's
+Spec checker reads them as usual (`gate.md`). The builder first writes one test named after each criterion.
 
 ## One phase, one worker
 
-- **One session builds and gates one phase.** No hand-off inside a phase: the context hint applies
-  only at the phase end, never between 4c tasks.
+- **One session builds and gates one phase.** No mid-phase hand-off. Apply the context hint only at phase end, never between 4c tasks.
 - **After step 7 the run ends** with "Phase N done — `/clear`, then `/dev next`" (child task:
   report done to the starter, `runtime.md`).
 

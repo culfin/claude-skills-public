@@ -1,11 +1,11 @@
 # E2E / Integration Tests — Detail
 
-No flow touched → the `E2E Tests` item is left out of the checklist, not ticked.
+No flow touched → omit `E2E Tests` from the checklist.
 
-**What this step must prove:** the user flows this phase touched work end to end on the candidate, through the real UI or public interface, with the assertions a user cares about.
+Prove affected flows work end to end on the candidate through the real UI or public interface, with assertions that matter to users.
 
-**Step 1: Name the flows and assertions.** From the spec (or the phase file's acceptance criteria), list each
-user flow the phase changed or added and the assertions that prove it works.
+**Step 1: Name the flows and assertions.** From the spec or phase file's acceptance criteria, list every
+added or changed user flow and the assertions that prove it works.
 
 **Step 2: Pick the level that can exercise them.**
 
@@ -18,9 +18,8 @@ user flow the phase changed or added and the assertions that prove it works.
 | Native app (Windows/WinUI) | UI automation (WinAppDriver, FlaUI, Appium) | xUnit unit tests |
 | Library/package | the public API tested as a consumer would call it | — |
 
-A **substitute** tool counts only with the same flows and assertions on the same candidate; record it
-and what it covered. A unit
-suite, build or screenshot is never a substitute for a UI flow.
+A **substitute** counts only with identical flows, assertions and candidate. Record the tool and coverage.
+A unit suite, build or screenshot cannot substitute for a UI flow.
 
 **Step 3: Find the project's infrastructure.**
 - `playwright.config.*` → Playwright; `cypress.config.*` → Cypress; `vitest.config.*` with browser
@@ -28,23 +27,22 @@ suite, build or screenshot is never a substitute for a UI flow.
 - `package.json` scripts `test:e2e`, `test:integration`, `e2e` → use those
 - `.xcodeproj` with a UI test target → XCUITest; `*.csproj` with a UI automation project → that
 
-**Step 4: Run.** Specs for the changed area; the full suite per `gate.md`, "Local or CI". For every flow from step 1: which test covered it, and its result; stop its server and database at the run's end (`runtime.md`).
+**Step 4: Run.** Changed-area specs and the full suite per `gate.md`, "Local or CI". Record each flow's test and result, and stop its server and database at the run's end (`runtime.md`).
 
-**Step 5: Missing coverage.** A changed flow without a test gets one now — written from the
-requirement, seen failing once against a deliberately broken implementation, then green.
+**Step 5: Missing coverage.** Test each uncovered changed flow from its requirement. Verify it fails
+once against a deliberately broken implementation, then passes.
 
 **Locators** (the deploy E2E is the last gate): role and accessible name first; `getByText` only with `exact: true` inside a narrowed region (a landmark, dialog or
 test id).
 **Red only under load** (CI, parallel workers): reproduce with CI's worker count and `--repeat-each`; wait on
 what the user sees (web-first `expect`), never a fixed timeout.
 
-**No infrastructure for the needed level** (no browser runner, no UI test target): neither a
-pass nor a skip. Either set up the smallest runner that can cover the flows (with the user's
-agreement if it adds dependencies), or the E2E checkbox stays open and the phase stays `[!]` —
-record in the phase file which flows are unverified and why.
+**No infrastructure for the needed level** (no browser runner, no UI test target): neither pass nor
+skip. Set up the smallest runner that covers the flows (get user agreement for added dependencies),
+or leave E2E unchecked and the phase `[!]`. Record unverified flows and reasons in the phase file.
 
 **Failures:**
 - Caused by the phase → fix, rerun.
 - Believed to be pre-existing → only with the proof from `gate.md` ("Pre-existing failure").
-- A failed Playwright run (local or CI artifact) that left a trace `.zip` → `stack/INDEX.md`, row
-  `playwright`, before guessing from the error text; the skill missing → say so and read the report instead.
+- Failed Playwright run with a trace `.zip` (local or CI artifact) → `stack/INDEX.md`, row
+  `playwright`, before inferring from error text. Missing skill → say so and read the report.
