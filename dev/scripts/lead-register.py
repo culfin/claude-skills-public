@@ -4,14 +4,16 @@
   python3 lead-register.py set <repo> <phase> [--kind phase] [--title T] [--task ID] [--branch B]
       [--worktree PATH] [--pr URL] [--status S] [--question TEXT | --no-question] [--note TEXT]
       [--decided TEXT [--action A --scope S]]
-  python3 lead-register.py report <repo> <phase> < report      what a task's report asks of the lead (below)
+  python3 lead-register.py report <repo> <phase> [--root DIR] < report
   python3 lead-register.py told <repo> <phase>                  record that the owner received the notice
   python3 lead-register.py answer <repo> <phase> --id <question id> < answer
       store and relay the owner's dated answer to that question verbatim
   python3 lead-register.py merge-end <repo> <phase> --exit <code> [--on-main yes|no] [--main main]
-      [--live yes|no] [--sha SHA]    after merge-when-green.py; defaults to deriving live from the task's DONE
+      [--live yes|no] [--sha SHA] [--root DIR]    after merge-when-green.py; defaults to deriving live from DONE
   python3 lead-register.py list <repo> [--open]                 show pending owner notices first
   python3 lead-register.py slots <repo> [--max 3] [--take <phase>]   the per-project cap and the machine-wide cap
+  python3 lead-register.py next <repo> [--root DIR] [--main main] [--max 3]
+  python3 lead-register.py hold <repo> [--off]                  set a hold with the owner's dated words on stdin
   python3 lead-register.py worktrees <repo> --path <main checkout> [--main main]
 
 The lead writes nothing to the repo, so its own state lives here, one JSON file per repo:
@@ -71,6 +73,12 @@ Closing instructions show any pending notice before `openbot.close_task` and the
 `list` shows pending notices even with `--open`.
 After sending a notice to the owner, run `told` to move it to the entry's notice history.
 
+`next` lists queued tasks and eligible phases up to the free slots, using the remembered ROADMAP.md folder
+and reading ROADMAP.md and STATE.md from origin/<main> after a fetch attempt. A register hold, full slots,
+an unreadable snapshot or a project pause marker prevents starts. When Milestone End is due, only queued
+debug and UI tasks may start. Reports, merge results of closed/live/deploy-red, and `set --status closed`
+or `set --status dropped` append the start instructions.
+
 kind: phase | roadmap (add, skip, reorder, init, archive) | milestone-end | debug | ui | check | other; a new entry
 without --kind takes it from its name (`ui-nav` = ui), else phase.
 status: queued | running | question | wait | paused | done (DONE, merge pending) | merging | repair | merged |
@@ -98,6 +106,7 @@ import argparse
 import contextlib
 import datetime
 import fcntl
+import importlib.util
 import json
 import os
 import re
@@ -118,6 +127,7 @@ SLOT_KINDS = ("phase", "debug", "ui")
 FINISHED = ("merged", "closed", "dropped")
 PHASE_TTL = 12 * 3600
 TAKE_TTL = 15 * 60  # a reservation whose task never starts
+DEFAULT_MAX = 3
 FIELDS = (("title", "title"), ("task", "taskId"), ("branch", "branch"), ("worktree", "worktree"), ("pr", "pr"),
           ("status", "status"), ("note", "note"), ("kind", "kind"))
 
@@ -182,8 +192,10 @@ def new_entry(key):
 def working(t):
     """The task holds a slot: it builds, repairs or waits for its own background job, not for the owner or a date;
     or the slot is reserved for its start."""
+    if not isinstance(t, dict) or not t.get("phase") or t.get("kind") not in SLOT_KINDS:
+        return False
     status = t.get("status")
-    return t.get("kind") in SLOT_KINDS and status != "live" and (status in WORKING or reserved(t))
+    return bool(status) and status != "live" and (status in WORKING or reserved(t))
 
 
 def silent_lines(tasks):
@@ -216,16 +228,207 @@ def machine_working(own_path, own_tasks):
     return sum(per.values()), per
 
 
+def slot_counts(path, tasks, maximum):
+    project = sum(1 for t in tasks if working(t))
+    (total, per), cap = machine_working(path, tasks), machine.phase_max()
+    # This repo can use its own reserve and leaves unused slots reserved for other repos free.
+    held = {r: k - per.get(r, 0) for r, k in machine.phase_reserve().items()
+            if r != path.stem.casefold() and k > per.get(r, 0)}
+    free = min(maximum - project, cap - sum(held.values()) - total)
+    return project, total, cap, held, free
+
+
 def run(*cmd, cwd=None):
     try:
         return subprocess.run(cmd, capture_output=True, text=True, timeout=60, cwd=cwd)
-    except (OSError, subprocess.TimeoutExpired):
+    except (OSError, subprocess.TimeoutExpired, UnicodeError):
         return None
 
 
 def ok(*cmd, cwd=None):
     r = run(*cmd, cwd=cwd)
     return r is not None and r.returncode == 0
+
+
+def load_sibling(name):
+    spec = importlib.util.spec_from_file_location(name, Path(__file__).with_name(f"{name}.py"))
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def git_text(root, *args):
+    result = run("git", "-C", root, *args)
+    return result.stdout if result is not None and result.returncode == 0 else None
+
+
+def project_files(root, ref):
+    git_text(root, "fetch", "-q", "origin")
+    prefix = git_text(root, "rev-parse", "--show-prefix")
+    if prefix is None:
+        return None, None, ""
+    prefix = prefix.rstrip("\n")
+    sha = git_text(root, "rev-parse", "--verify", f"refs/remotes/{ref}")
+    if sha is None:
+        return None, None, prefix
+    rev = f"{sha.strip()}:{prefix}"
+    return git_text(root, "cat-file", "blob", rev + "ROADMAP.md"), git_text(root, "cat-file", "blob", rev + "STATE.md"), prefix
+
+
+def dependencies(lines, state_check, statuses):
+    """The first unfinished phase named in each phase's description."""
+    blocked, seen = {}, set()
+    phase = None
+    for line in lines:
+        if match := state_check.PHASE.match(line):
+            _, _, phase, line = match.groups()
+            if phase in seen:
+                phase = None
+            else:
+                seen.add(phase)
+        elif re.match(r"^\s*#{1,6}(?:\s|$)", line):
+            phase = None
+        if phase is None:
+            continue
+        for ref in re.findall(state_check.PHASE_IN_HEAD, line):
+            ref = ref if ref in statuses else ref.rstrip(".")
+            if ref != phase and ref in statuses and statuses[ref] not in "xX":
+                blocked.setdefault(phase, ref)
+    return blocked
+
+
+def other_claims(state_check, root, ref, prefix):
+    refs = git_text(root, "for-each-ref", "--format=%(refname) %(objectname)", "refs/heads", "refs/remotes/origin")
+    claims, seen = {}, set()
+    for line in (refs or "").splitlines():
+        name, sha = line.split()
+        if name in ("refs/remotes/origin/HEAD", f"refs/remotes/{ref}") or sha in seen:
+            continue
+        seen.add(sha)
+        text = git_text(root, "show", f"{sha}:{prefix}ROADMAP.md")
+        for phase, (status, branch, date) in state_check.phases(text or "").items():
+            if status in "~!" and branch:
+                claims.setdefault(phase, (branch, date))
+    return claims
+
+
+def claim_line(state_check, phase, branch, date, today, root=None):
+    try:
+        stale = (today - datetime.date.fromisoformat(date)).days > state_check.STALE_DAYS
+        stale = stale or (root is not None and not state_check.branch_exists(root, branch))
+    except (OSError, ValueError):
+        stale = True
+    if stale:
+        return f"ask the owner first: Phase {phase} stale claim by {branch} since {date} — take over or leave it"
+    return f"skip Phase {phase}: claimed on {branch} since {date}"
+
+
+def phase_lines(tasks, roadmap, root, ref, prefix, free, state_check, milestones):
+    lines = roadmap.splitlines()
+    first = {}
+    for i, line in enumerate(lines):
+        if match := state_check.PHASE.match(line):
+            first.setdefault(match[3], (i, match))
+    for heading, start, end, _ in milestones:
+        phases = [(phase, match) for phase, (i, match) in first.items() if start <= i < end]
+        if any(match[1] not in "xX—" for _, match in phases):
+            break
+    else:
+        return
+    today = datetime.date.today()
+    claims = other_claims(state_check, root, ref, prefix)
+    blocked = dependencies(lines, state_check, {phase: match[1] for phase, (_, match) in first.items()})
+    entries = {t.get("phase"): t.get("status") for t in tasks}
+    start = []
+    for phase, match in phases:
+        status = match[1]
+        skip = f"skip Phase {phase}:"
+        if status in "~!":
+            claim = state_check.CLAIM.search(match[4])
+            yield (claim_line(state_check, phase, *claim.groups(), today, root) if claim else
+                   f"ask the owner first: Phase {phase} is [{status}] without a claim")
+        elif status == " ":
+            entry = entries.get(phase)
+            if phase in blocked:
+                yield f"{skip} builds on Phase {blocked[phase]} (not [x])"
+            elif entry is not None and entry not in FINISHED:  # its own task: never a stale claim to ask about
+                yield f"{skip} task {entry} in the register"
+            elif phase in claims:
+                yield claim_line(state_check, phase, *claims[phase], today)
+            elif entry is not None:
+                if entry == "dropped":
+                    yield f"{skip} dropped"
+                else:
+                    yield f"{skip} register says {entry}, ROADMAP still [ ]: look first"
+            else:
+                start.append(phase)
+    if start:
+        picks = start[:free]
+        steps = "; ".join(f"`slots --take {n}`, then a task with brief `/dev next {n}`" for n in picks)
+        yield f"start next free phase(s): {', '.join(picks)} — {steps}; no question"
+    else:
+        yield f"no free phase in {heading}"
+
+
+HOLD_TAIL = ("start nothing and do not ask to resume; the owner says when "
+             "(then lead-register.py hold {repo} --off)")
+
+
+def hold_text(d):
+    hold = d.get("hold")
+    text = hold.get("text") if isinstance(hold, dict) else None
+    return " ".join(text.splitlines()) if isinstance(text, str) else ""
+
+
+def next_lines(path, d, maximum=DEFAULT_MAX, merged_phase=None):
+    repo = d["repo"]
+    root, ref = d.get("root"), f"origin/{d.get('main', 'main')}"
+    if hold := hold_text(d):
+        yield f"on hold: {hold} — {HOLD_TAIL.format(repo=repo)}"
+        return
+    tasks = [t for t in d["tasks"] if isinstance(t, dict)
+             and all(isinstance(t.get(key), str) and t.get(key) for key in ("phase", "kind", "status"))]
+    *_, free = slot_counts(path, tasks, maximum)
+    if free <= 0:
+        yield "no free slot: start nothing"
+        return
+    state, milestones = "", []
+    if root:
+        roadmap, state, prefix = project_files(root, ref)
+        if roadmap is None or state is None:
+            yield f"cannot read {ref}:{prefix}ROADMAP.md: start no phase; git fetch, then lead-register.py next {repo}"
+            return
+        quota = load_sibling("codex-quota")
+        state = "\n".join(quota.unfenced(state))
+        roadmap = "\n".join(quota.unfenced(roadmap))
+        pause = next((line.strip() for text in (state, roadmap) for line in text.splitlines()
+                      if quota.PAUSED.search(line)), None)
+        if pause:
+            yield f"on hold: {pause} — {HOLD_TAIL.format(repo=repo)}"
+            return
+        state_check = load_sibling("state-check")
+        milestones = state_check.milestones(roadmap)
+    merged_milestone = next((phases for _, _, _, phases in milestones
+                             if any(phase == merged_phase for phase, _ in phases)), [])
+    milestone_due = (any(line.lstrip().startswith("Milestone End pending:") for line in state.splitlines())
+                     or any(t.get("kind") == "milestone-end" and t.get("status") not in FINISHED for t in tasks)
+                     or (bool(merged_milestone) and all(status in "xX—" for _, status in merged_milestone)))
+    if milestone_due:
+        yield "Milestone End due: start a milestone-end task first, no phase"
+    kinds = ("debug", "ui") if milestone_due else SLOT_KINDS
+    queued = sorted((t for t in tasks if t.get("status") == "queued" and t.get("kind") in kinds and not reserved(t)),
+                    key=lambda t: t.get("updated") or "")
+    for task in queued[:free]:
+        key = task.get("phase")
+        yield f"start queued: {key} (slots --take {key}, then its task)"
+    free -= len(queued)
+    if free > 0 and not milestone_due:
+        if root:
+            yield from phase_lines(tasks, roadmap, root, ref, prefix, free, state_check, milestones)
+        else:
+            yield f"start next free phases: run `lead-register.py next {repo} --root <folder with ROADMAP.md>`"
+    if root:
+        yield "first: state-check.py check — quality:/cause: phases go before these"
 
 
 def worktree_lines(tasks, top, main):
@@ -371,7 +574,7 @@ def closing(t, main, repo):
     if notice:
         out.append(f"after that line goes out, run `lead-register.py told {repo} {t['phase']}`")
     return out + [f"its link's server, if any: machine.py port free <port> --holder {t.get('branch')} --stop",
-                  "clean-up: `lead-register.py worktrees`, then start a queued task (`list --open`, `slots --take`)",
+                  "clean-up: `lead-register.py worktrees`; then the start lines below (queued first, then free phases)",
                   f"every phase of the milestone [x] or [—] on origin/{main}: a `milestone-end` task, \"append `Milestone End "
                   "pending: <milestone>` to STATE.md, then `/dev`\""]
 
@@ -595,6 +798,7 @@ def main():
     rp = sub.add_parser("report")
     rp.add_argument("repo")
     rp.add_argument("phase")
+    rp.add_argument("--root")
     td = sub.add_parser("told", help="record that the owner received the notice")
     td.add_argument("repo")
     td.add_argument("phase")
@@ -607,7 +811,8 @@ def main():
     me.add_argument("phase")
     me.add_argument("--exit", type=int, required=True, dest="code")
     me.add_argument("--on-main", choices=("yes", "no"))
-    me.add_argument("--main", default="main")
+    me.add_argument("--main")
+    me.add_argument("--root")
     me.add_argument("--live", choices=("yes", "no"), default="derive",
                     help="override whether the task goes live (default: derive from DONE)")
     me.add_argument("--sha", help="the merge commit the helper reported")
@@ -616,8 +821,16 @@ def main():
     ls.add_argument("--open", action="store_true")
     sl = sub.add_parser("slots")
     sl.add_argument("repo")
-    sl.add_argument("--max", type=int, default=3)
+    sl.add_argument("--max", type=int, default=DEFAULT_MAX)
     sl.add_argument("--take", metavar="PHASE")
+    nx = sub.add_parser("next")
+    nx.add_argument("repo")
+    nx.add_argument("--root")
+    nx.add_argument("--main")
+    nx.add_argument("--max", type=int, default=DEFAULT_MAX)
+    hd = sub.add_parser("hold")
+    hd.add_argument("repo")
+    hd.add_argument("--off", action="store_true")
     wt = sub.add_parser("worktrees")
     wt.add_argument("repo")
     wt.add_argument("--path", required=True)
@@ -632,6 +845,11 @@ def main():
     if a.cmd == "answer":
         sys.stdin.reconfigure(newline="")
     text = sys.stdin.read() if a.cmd in ("report", "answer") else ""
+    if a.cmd == "hold" and not a.off:
+        text = sys.stdin.read().strip()
+        if not text:
+            print("hold: give the owner's dated words on stdin", file=sys.stderr)
+            return 2
     if a.cmd == "report" and not text.strip("`* \n\t"):
         print("report: give the task's report on stdin", file=sys.stderr)
         return 2
@@ -641,6 +859,30 @@ def main():
     try:
         with locked(a.repo, take=getattr(a, "take", None) is not None) as path:
             d = load(path, a.repo)
+            if a.cmd == "hold":
+                if a.off:
+                    d.pop("hold", None)
+                    print("hold lifted: fill free slots again")
+                else:
+                    d["hold"] = {"text": text, "at": now()}
+                    print(f"on hold: {text}")
+                save(path, d)
+                return 0
+            location_changed = False
+            if a.cmd in ("next", "report", "merge-end"):
+                if a.root is not None:
+                    root = a.root if os.path.isabs(a.root) else os.path.abspath(a.root)
+                    location_changed = d.get("root") != root
+                    d["root"] = root
+                if (main_branch := getattr(a, "main", None)) is not None:
+                    location_changed |= d.get("main") != main_branch
+                    d["main"] = main_branch
+            if a.cmd == "next":
+                if location_changed:
+                    save(path, d)
+                for line in next_lines(path, d, a.max):
+                    print(line)
+                return 0
             if a.cmd in ("report", "told", "answer", "merge-end"):
                 t = next((x for x in d["tasks"] if x["phase"] == a.phase), None)
                 if a.cmd == "answer" and (t is None or t["status"] != "question"):
@@ -659,12 +901,11 @@ def main():
                     save(path, d)
                     print(f"owner told: {a.phase}")
                     return 0
+                replay = False
                 if a.cmd == "report":
                     before = t.copy() if t.get("status") == "closed" and t.get("notice") else None
                     out = judge(t, text, a.repo, d["tasks"])
-                    if t == before:  # replaying an open notice does not touch the entry
-                        print("\n".join(out))
-                        return 0
+                    replay = t == before  # replaying an open notice does not touch the entry
                 elif a.cmd == "answer":
                     if not text.strip():
                         print("answer: give the owner's answer on stdin", file=sys.stderr)
@@ -674,15 +915,25 @@ def main():
                         print(f"answer: no open question with id {a.id} for {a.phase} in {a.repo}", file=sys.stderr)
                         return 2
                 else:
-                    out = merge_end(t, a.code, a.on_main, a.main, a.repo, a.live, a.sha)
-                    if out[0] == CLOSED_ALREADY:
-                        print("\n".join(out))
-                        return 0
-                if t.get("status") != "paused":  # a late report: the resume still needs its slot
-                    t.pop("reserved", None)
-                t["updated"] = now()
-                save(path, d)
+                    out = merge_end(t, a.code, a.on_main, d.get("main", "main"), a.repo, a.live, a.sha)
+                    replay = out[0] == CLOSED_ALREADY
+                if not replay:
+                    if t.get("status") != "paused":  # a late report: the resume still needs its slot
+                        t.pop("reserved", None)
+                    t["updated"] = now()
+                if not replay or location_changed:
+                    save(path, d)
                 print("\n".join(out))
+                status = t.get("status")
+                merged = (a.cmd == "merge-end" and not replay
+                          and (a.code == 8 or (a.code == 0 and a.on_main == "yes")))
+                if a.cmd == "report" or (merged and status in ("closed", "live", "deploy-red")):
+                    merged_phase = a.phase if merged and status in ("closed", "live") and t.get("kind") == "phase" else None
+                    try:
+                        for line in next_lines(path, d, merged_phase=merged_phase):
+                            print(line)
+                    except (machine.Broken, ValueError, OSError) as e:
+                        print(f"start lines unavailable: {e}")
                 return 0
             if a.cmd == "set":
                 t = next((x for x in d["tasks"] if x["phase"] == a.phase), None)
@@ -706,6 +957,12 @@ def main():
                     record_decision(t, a.decided, (a.action, normalize_scope(a.scope)) if a.action else None)
                 t["updated"] = now()
                 save(path, d)
+                if a.status in ("closed", "dropped"):
+                    try:
+                        for line in next_lines(path, d):
+                            print(line)
+                    except (machine.Broken, ValueError, OSError) as e:
+                        print(f"start lines unavailable: {e}")
                 return 0
             tasks = d["tasks"]
             if a.cmd == "worktrees":
@@ -714,6 +971,9 @@ def main():
             if a.cmd == "slots":
                 own = None
                 if a.take is not None:
+                    if hold := hold_text(d):
+                        print(f"on hold: {hold} — start nothing (lead-register.py hold {a.repo} --off)")
+                        return 5
                     own = next((t for t in tasks if t["phase"] == a.take), None) or new_entry(a.take)
                     if own["kind"] not in SLOT_KINDS:
                         print(f"no slot needed: {a.take} is a {own['kind']} task")
@@ -728,14 +988,11 @@ def main():
                         print("\n".join([f"{a.take} holds its slot already ({own['status']})", *silent_lines([own])]))
                         return 0
                 tasks = [t for t in tasks if t is not own]  # its own earlier reservation does not refuse it
-                n = sum(1 for t in tasks if working(t))
-                (total, per), cap = machine_working(path, tasks), machine.phase_max()
-                # Unused slots reserved for other repos: this repo may not take them (its own reserve is free to it).
-                held = {r: k - per.get(r, 0) for r, k in machine.phase_reserve().items() if r != a.repo.casefold() and k > per.get(r, 0)}
+                n, total, cap, held, free = slot_counts(path, tasks, a.max)
                 kept = f", {sum(held.values())} kept free for {', '.join(sorted(held))}" if held else ""
-                free, mine = n < a.max and total < cap - sum(held.values()), 0
+                mine = 0
                 again = own is not None and reserved(own)
-                if free and own:
+                if free > 0 and own:
                     own["reserved"] = own["updated"] = now()
                     if all(t is not own for t in d["tasks"]):
                         d["tasks"].append(own)
@@ -744,7 +1001,7 @@ def main():
                 print(f"tasks working: {n + mine} of {a.max} in {a.repo}, {total + mine} of {cap} on the machine{kept}")
                 for line in silent_lines(d["tasks"]):
                     print(line)
-                if not free:
+                if free <= 0:
                     print("no free slot: " + ("project" if n >= a.max else "machine") + " cap reached")
                     return 5
                 if again:

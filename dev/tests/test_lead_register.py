@@ -1003,7 +1003,8 @@ def test_answer_stores_a_single_step_and_later_report_settles_it(tmp_path):
     assert t["status"] == "running" and t["question"] is None and "sentBack" not in t
     out = report(tmp_path, STEP).stdout
     assert "settled Q4" in out and "ask the owner" not in out
-    (line,) = out.splitlines()
+    line, next_step = out.splitlines()
+    assert next_step.startswith("start next free phases: run `lead-register.py next shop --root ")
     assert r"\nUse the original plan.\n" in line
 
 
@@ -1288,3 +1289,309 @@ def test_a_green_merge_end_after_a_red_one_with_the_same_sha_still_goes_live(tmp
     out = merged(tmp_path, 0, "--on-main", "yes", "--live", "yes", "--sha", "c0ffee1").stdout
     assert "closed already" not in out and "merged as c0ffee1" in out
     assert data(tmp_path)["tasks"][0]["status"] == "live"
+
+
+# v4.99.0: the lead fills free slots on its own; `next` names only the phases it may start without a question.
+ROADMAP = """---
+defaults:
+  flow: lean
+---
+# Roadmap
+
+## Milestone 1: Portal
+Goal: patients book online.
+
+- [x] **Phase 1: Login** @spec:docs/specs/phase-1.md
+- [ ] **Phase 2: Invoices** @spec:docs/specs/phase-2.md
+- [ ] **Phase 3: Export** @spec:docs/specs/phase-3.md
+  Goal: exports the invoices of Phase 2 as CSV.
+- [ ] **Phase 4: Reviews** @spec:docs/specs/phase-4.md
+- [ ] **Phase 5: English UI** @spec:docs/specs/phase-5.md
+
+## Milestone 2: App
+
+- [ ] **Phase 6: iOS app** @spec:docs/specs/phase-6.md
+"""
+
+
+def project(tmp_path, roadmap=ROADMAP, state="# State\n"):
+    """A main checkout `shop` with ROADMAP.md and STATE.md pushed to origin/main."""
+    origin, main = tmp_path / "origin.git", tmp_path / "shop"
+    subprocess.run(["git", "init", "-q", "--bare", "-b", "main", str(origin)], check=True)
+    subprocess.run(["git", "clone", "-q", str(origin), str(main)], check=True, capture_output=True)
+    for k, v in (("user.name", "t"), ("user.email", "t@example.test"), ("commit.gpgsign", "false")):
+        git(main, "config", k, v)
+    (main / "ROADMAP.md").write_text(roadmap)
+    (main / "STATE.md").write_text(state)
+    git(main, "add", "-A"); git(main, "commit", "-qm", "init"); git(main, "push", "-q", "origin", "HEAD:main")
+    return main
+
+
+def claim_on_branch(main, phase, branch, date):
+    """Push `branch` to origin with Phase <phase> as `[~]` and its claim; the local branch is removed again."""
+    git(main, "switch", "-q", "-c", branch)
+    text = (main / "ROADMAP.md").read_text().replace(f"- [ ] **Phase {phase}:", f"- [~] **Phase {phase}:")
+    lines = [ln + f" @claim:{branch}@{date}" if f"**Phase {phase}:" in ln else ln for ln in text.splitlines()]
+    (main / "ROADMAP.md").write_text("\n".join(lines) + "\n")
+    git(main, "commit", "-qam", f"roadmap: claim {phase}"); git(main, "push", "-q", "origin", branch)
+    git(main, "switch", "-q", "main"); git(main, "branch", "-q", "-D", branch)
+
+
+def days_ago(n):
+    return (datetime.date.today() - datetime.timedelta(days=n)).isoformat()
+
+
+def nxt(tmp_path, *extra):
+    return reg(tmp_path, "next", "shop", "--root", str(tmp_path / "shop"), *extra)
+
+
+def free_line(out):
+    lines = [ln for ln in out.splitlines() if ln.startswith("start next free phase(s):")]
+    return lines[0] if lines else ""
+
+
+def test_next_names_free_phases_in_order_and_skips_a_dependent_one(tmp_path):
+    project(tmp_path)
+    r = nxt(tmp_path)
+    assert r.returncode == 0, r.stderr
+    assert "start next free phase(s): 2, 4, 5" in r.stdout and "no question" in free_line(r.stdout)
+    assert "skip Phase 3: builds on Phase 2 (not [x])" in r.stdout
+    assert "6" not in free_line(r.stdout)  # the next milestone waits for this one
+    assert "state-check.py check" in r.stdout  # quality:/cause: phases still come first
+
+
+def test_next_fills_only_the_free_slots(tmp_path):
+    project(tmp_path)
+    reg(tmp_path, "set", "shop", "debug-login", "--kind", "debug", "--status", "running")
+    reg(tmp_path, "set", "shop", "2", "--task", "t-2", "--status", "running")
+    r = nxt(tmp_path)
+    assert free_line(r.stdout).startswith("start next free phase(s): 4 ") or free_line(r.stdout).endswith(": 4"), r.stdout
+    assert "5" not in free_line(r.stdout)
+    assert "skip Phase 3: builds on Phase 2 (not [x])" in r.stdout
+
+
+def test_no_free_slot_suggests_nothing(tmp_path):
+    project(tmp_path)
+    for key in ("2", "4", "5"):
+        reg(tmp_path, "set", "shop", key, "--status", "running")
+    r = nxt(tmp_path)
+    assert r.returncode == 0 and "no free slot" in r.stdout and not free_line(r.stdout)
+
+
+def test_queued_tasks_come_before_new_phases(tmp_path):
+    project(tmp_path)
+    reg(tmp_path, "set", "shop", "debug-login", "--kind", "debug", "--status", "queued")
+    reg(tmp_path, "set", "shop", "2", "--status", "running")
+    r = nxt(tmp_path)
+    out = r.stdout
+    assert "start queued: debug-login" in out and out.index("start queued") < out.index("start next free phase(s)")
+    assert free_line(out).rstrip().split(":", 1)[1].split()[0].rstrip(",") == "4" and "5" not in free_line(out)
+
+
+def test_a_recent_claim_is_skipped_and_a_stale_one_is_asked(tmp_path):
+    main = project(tmp_path)
+    claim_on_branch(main, "2", "phase-2-invoices", days_ago(1))
+    claim_on_branch(main, "4", "phase-4-reviews", days_ago(12))
+    r = nxt(tmp_path)
+    assert "skip Phase 2: claimed on" in r.stdout and "phase-2-invoices" in r.stdout
+    assert "ask the owner first: Phase 4 stale claim by phase-4-reviews" in r.stdout
+    assert free_line(r.stdout).split(":", 1)[1].split()[0].rstrip(",") == "5", r.stdout
+    assert "Phase 3: builds on Phase 2" in r.stdout
+
+
+def test_an_active_phase_on_main_whose_branch_is_gone_is_asked(tmp_path):
+    text = ROADMAP.replace("- [ ] **Phase 2: Invoices** @spec:docs/specs/phase-2.md",
+                           f"- [~] **Phase 2: Invoices** @spec:docs/specs/phase-2.md @claim:phase-2-gone@{days_ago(2)}")
+    project(tmp_path, text)
+    r = nxt(tmp_path)
+    assert "ask the owner first: Phase 2 stale claim by phase-2-gone" in r.stdout
+    assert "2" not in free_line(r.stdout).split(":", 1)[1]
+
+
+def test_a_hold_or_a_paused_project_starts_nothing(tmp_path):
+    project(tmp_path)
+    r = subprocess.run([sys.executable, str(SCRIPT), "hold", "shop"], input="/dev pause, keine neuen Phasen (15.12.2026)",
+                       capture_output=True, text=True, timeout=30,
+                       env={**os.environ, "DEV_LEAD_HOME": str(tmp_path), "DEV_MACHINE_HOME": str(tmp_path / "mh")})
+    assert r.returncode == 0, r.stderr
+    r = nxt(tmp_path)
+    assert "on hold" in r.stdout and "keine neuen Phasen" in r.stdout and not free_line(r.stdout)
+    assert reg(tmp_path, "hold", "shop", "--off").returncode == 0
+    assert free_line(nxt(tmp_path).stdout)
+
+
+def test_a_pause_marker_in_state_holds_too(tmp_path):
+    project(tmp_path, state="# State\n\n**Status:** pausiert seit 14.12.2026\n")
+    r = nxt(tmp_path)
+    assert "on hold" in r.stdout and not free_line(r.stdout)
+    assert "do not ask to resume" in r.stdout  # eval: leads asked "say go on" in their reply
+
+
+def test_the_start_line_spells_the_take_key_per_phase(tmp_path):
+    # eval: leads took slots under the branch name and left a second, queued row for the same phase
+    project(tmp_path)
+    line = free_line(nxt(tmp_path).stdout)
+    for n in ("2", "4", "5"):
+        assert f"`slots --take {n}`" in line and f"`/dev next {n}`" in line, line
+
+
+def test_milestone_end_pending_comes_before_any_phase(tmp_path):
+    project(tmp_path, state="# State\n\nMilestone End pending: Milestone 0\n")
+    r = nxt(tmp_path)
+    assert "milestone-end" in r.stdout and not free_line(r.stdout)
+
+
+def test_open_or_dropped_entries_are_not_suggested_again(tmp_path):
+    project(tmp_path)
+    reg(tmp_path, "set", "shop", "2", "--status", "question")
+    reg(tmp_path, "set", "shop", "4", "--status", "dropped")
+    r = nxt(tmp_path)
+    assert free_line(r.stdout).split(":", 1)[1].split()[0].rstrip(",") == "5", r.stdout
+    assert "Phase 3: builds on Phase 2" in r.stdout
+
+
+def test_merge_end_and_report_name_the_next_phases_from_the_stored_root(tmp_path):
+    project(tmp_path)
+    reg(tmp_path, "set", "shop", "1", "--task", "t-1", "--branch", "phase-1-login", "--status", "merging")
+    nxt(tmp_path)  # stores the root
+    r = reg(tmp_path, "merge-end", "shop", "1", "--exit", "0", "--on-main", "yes")
+    assert r.returncode == 0, r.stderr
+    assert "start next free phase(s): 2, 4, 5" in r.stdout
+    reg(tmp_path, "set", "shop", "2", "--task", "t-2", "--branch", "phase-2-x", "--status", "running")
+    r = report(tmp_path, "DONE from phase-2: built; PR https://github.com/o/shop/pull/92; CI abc pending; "
+                         "live no; rollback none; open none; own calls none", phase="2")
+    assert "--pr 92" in r.stdout and "start next free phase(s): 4, 5" in r.stdout
+
+
+def test_without_a_known_root_merge_end_says_how_to_get_the_phases(tmp_path):
+    started(tmp_path)
+    r = merged(tmp_path, 0, "--on-main", "yes")
+    assert "lead-register.py next shop --root" in r.stdout
+
+
+def test_the_root_given_to_merge_end_is_kept(tmp_path):
+    project(tmp_path)
+    started(tmp_path)
+    r = merged(tmp_path, 0, "--on-main", "yes", "--root", str(tmp_path / "shop"))
+    assert "start next free phase(s):" in r.stdout
+    assert data(tmp_path)["root"] == str(tmp_path / "shop")
+
+
+def test_an_old_claim_of_a_task_still_running_is_not_asked(tmp_path):
+    main = project(tmp_path)
+    claim_on_branch(main, "2", "phase-2-invoices", days_ago(12))
+    reg(tmp_path, "set", "shop", "2", "--task", "t-2", "--status", "running")
+    r = nxt(tmp_path)
+    assert "skip Phase 2: task running in the register" in r.stdout and "ask the owner" not in r.stdout
+
+
+# Codex review of v4.99.0
+def test_a_phase_named_below_it_that_is_not_done_blocks_too(tmp_path):
+    # After /dev reorder a phase can stand above the one it builds on.
+    text = ROADMAP.replace("- [ ] **Phase 4: Reviews** @spec:docs/specs/phase-4.md",
+                           "- [ ] **Phase 4: Reviews** @spec:docs/specs/phase-4.md\n  Goal: uses the texts of Phase 5.")
+    project(tmp_path, text)
+    r = nxt(tmp_path)
+    assert "skip Phase 4: builds on Phase 5 (not [x])" in r.stdout and "4" not in free_line(r.stdout).split(":", 1)[1]
+
+
+def test_a_claim_on_a_branch_untouched_for_weeks_is_still_asked(tmp_path):
+    main = project(tmp_path)
+    old = (datetime.datetime.now() - datetime.timedelta(days=30)).strftime("%Y-%m-%dT12:00:00")
+    e = {**os.environ, "GIT_COMMITTER_DATE": old, "GIT_AUTHOR_DATE": old}
+    subprocess.run(["git", "-C", str(main), "switch", "-q", "-c", "phase-2-old"], check=True, env=e)
+    text = (main / "ROADMAP.md").read_text().replace(
+        "- [ ] **Phase 2: Invoices** @spec:docs/specs/phase-2.md",
+        f"- [~] **Phase 2: Invoices** @spec:docs/specs/phase-2.md @claim:phase-2-old@{days_ago(30)}")
+    (main / "ROADMAP.md").write_text(text)
+    subprocess.run(["git", "-C", str(main), "commit", "-qam", "claim"], check=True, env=e, capture_output=True)
+    git(main, "push", "-q", "origin", "phase-2-old"); git(main, "switch", "-q", "main"); git(main, "branch", "-q", "-D", "phase-2-old")
+    r = nxt(tmp_path)
+    assert "ask the owner first: Phase 2 stale claim by phase-2-old" in r.stdout
+
+
+def test_an_unreadable_origin_main_starts_no_phase(tmp_path):
+    main = project(tmp_path)
+    git(main, "update-ref", "-d", "refs/remotes/origin/main")
+    git(main, "remote", "set-url", "origin", str(tmp_path / "gone.git"))  # fetch fails too
+    r = nxt(tmp_path)
+    assert r.returncode == 0 and not free_line(r.stdout) and "origin/main" in r.stdout
+
+
+def test_a_full_project_does_not_fetch(tmp_path):
+    main = project(tmp_path)
+    for key in ("2", "4", "5"):
+        reg(tmp_path, "set", "shop", key, "--status", "running")
+    git(main, "remote", "set-url", "origin", str(tmp_path / "gone.git"))
+    r = nxt(tmp_path)
+    assert r.stdout.strip() == "no free slot: start nothing", r.stdout
+
+
+def test_the_last_phase_of_a_milestone_merged_means_milestone_end_first(tmp_path):
+    text = ROADMAP.replace("- [ ] **Phase 2", "- [x] **Phase 2").replace("- [ ] **Phase 3", "- [x] **Phase 3") \
+                  .replace("- [ ] **Phase 4", "- [x] **Phase 4").replace("- [ ] **Phase 5", "- [x] **Phase 5")
+    project(tmp_path, text)
+    reg(tmp_path, "set", "shop", "5", "--task", "t-5", "--branch", "phase-5-en", "--status", "merging")
+    nxt(tmp_path)
+    r = reg(tmp_path, "merge-end", "shop", "5", "--exit", "0", "--on-main", "yes")
+    assert "milestone-end" in r.stdout and not free_line(r.stdout), r.stdout
+    reg(tmp_path, "set", "shop", "milestone-end-1", "--kind", "milestone-end", "--status", "running")
+    r = nxt(tmp_path)
+    assert "milestone-end" in r.stdout and not free_line(r.stdout), r.stdout
+
+
+def test_a_live_merge_and_a_red_deploy_also_print_the_start_lines(tmp_path):
+    project(tmp_path)
+    reg(tmp_path, "set", "shop", "1", "--task", "t-1", "--branch", "phase-1-login", "--status", "merging")
+    nxt(tmp_path)
+    r = reg(tmp_path, "merge-end", "shop", "1", "--exit", "0", "--on-main", "yes", "--live", "yes")
+    assert free_line(r.stdout), r.stdout
+    reg(tmp_path, "set", "shop", "9", "--task", "t-9", "--branch", "phase-9-x", "--status", "merging")
+    r = reg(tmp_path, "merge-end", "shop", "9", "--exit", "8")
+    assert free_line(r.stdout), r.stdout
+
+
+def test_closing_a_task_by_hand_prints_the_start_lines(tmp_path):
+    project(tmp_path)
+    reg(tmp_path, "set", "shop", "ui-nav", "--kind", "ui", "--status", "running")
+    nxt(tmp_path)
+    r = reg(tmp_path, "set", "shop", "ui-nav", "--status", "closed")
+    assert r.returncode == 0 and free_line(r.stdout), r.stdout
+    assert reg(tmp_path, "set", "shop", "ui-nav", "--note", "x").stdout == ""  # other edits stay silent
+
+
+def test_take_refuses_while_the_project_is_on_hold(tmp_path):
+    subprocess.run([sys.executable, str(SCRIPT), "hold", "shop"], input="Pause (15.12.2026)", capture_output=True,
+                   text=True, timeout=30, env={**os.environ, "DEV_LEAD_HOME": str(tmp_path),
+                                               "DEV_MACHINE_HOME": str(tmp_path / "machine-home")})
+    r = reg(tmp_path, "slots", "shop", "--take", "2")
+    assert r.returncode == 5 and "on hold" in r.stdout
+
+
+def test_a_malformed_hold_or_task_does_not_crash(tmp_path):
+    project(tmp_path)
+    (tmp_path / "shop.json").write_text(json.dumps({"version": 1, "repo": "shop", "hold": None,
+                                                    "root": str(tmp_path / "shop"),
+                                                    "tasks": [{"phase": "2", "kind": "phase"}]}))
+    r = reg(tmp_path, "next", "shop")
+    assert r.returncode in (0, 6) and "Traceback" not in r.stderr
+
+
+def test_a_duplicate_phase_id_is_suggested_once(tmp_path):
+    text = ROADMAP.replace("- [ ] **Phase 4: Reviews**", "- [ ] **Phase 2: Import**")
+    project(tmp_path, text)
+    r = nxt(tmp_path)
+    ids = [x.strip() for x in free_line(r.stdout).split(":", 1)[1].split("—")[0].split(",")]
+    assert len(ids) == len(set(ids)), r.stdout
+
+
+def test_a_broken_machine_config_after_a_saved_report_keeps_exit_0(tmp_path):
+    project(tmp_path)
+    started(tmp_path)
+    nxt(tmp_path)
+    r = report(tmp_path, "WAIT until CI", phase="22")
+    (tmp_path / "machine-home").mkdir(exist_ok=True)
+    (tmp_path / "machine-home" / "config.json").write_text('{"phase_reserve": "x"}')
+    r = report(tmp_path, "DONE from phase-22: built; PR https://github.com/o/shop/pull/91; CI abc pending; "
+                         "live no; rollback none; open none; own calls none")
+    assert r.returncode == 0 and "--pr 91" in r.stdout and "start lines unavailable" in r.stdout, (r.stdout, r.stderr)
