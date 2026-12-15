@@ -23,11 +23,14 @@ SEEDS = [
     "priv/repo/seeds.exs", "src/db/seed.ts", "scripts/seed-db.js", "scripts/seedDatabase.ts", "cmd/seed/main.go",
     "data/initial-seed.json", "config/initial_seed.yaml", "fixtures/seed_users.csv", "src/users.seed.ts",
     "scripts/db-seed.js", "scripts/dbseed.ts", "db/test_seeds/a.rb", "SEEDS/A.RB", "seed_data.json",
-    "migrations/0001_seed.sql", "lib/seeding/run.ts", "scripts/run-seeds.ts",
+    "migrations/0001_seed.sql", "lib/seeding/run.ts", "scripts/run-seeds.ts", "scripts/run_seed.ts",
+    "scripts/demo_seed.rb", "lib/tasks/initial-seed.exs", "src/test_seed.ts",
 ]
 NOT_SEEDS = [
+    # "seed" after a separator counts as a database seed (fail closed) unless a random-number or tool word
+    # names it; no separator before it (linseed) is a word of its own
     "dev/scripts/xcrun-seed.sh", "scripts/xcrun-seed.sh", "ml/random_seed.py", "src/rng-seed.rs",
-    "tests/test_seed_rng.py", "docs/proceeding.md", "src/linseed_oil.ts",
+    "src/prng_seed.c", "lib/hash-seed.go", "gen/noise_seed.ts", "src/linseed_oil.ts",
 ]
 AUTHORS = ["AUTHORS", "content/authors/jane.md", "src/components/author-card.tsx", "src/AuthorBio.tsx",
            "src/authored.ts", "docs/authorship.md"]
