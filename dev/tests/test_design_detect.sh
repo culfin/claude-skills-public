@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Tests for dev/scripts/design-detect.sh and dev/scripts/design-build-detector.sh.
 # Uses fake engines and a throwaway git checkout; never builds or downloads anything.
+main() {
 set -u
 unset IMPECCABLE_BIN   # an override in the caller's env would bypass the fake engines
 cd "$(dirname "$0")/../.."
@@ -140,3 +141,5 @@ run "$w/a.tsx" "$u/missing"
 [ "$rc" = 0 ] && echo "$out" | head -1 | grep -q '^note: page not scanned:' && echo "$out" | grep -q '^args:detect .*a.tsx' && check ok 14g || check no "14g rc=$rc out=$out"
 
 [ "$fail" = 0 ] && echo PASS || exit 1
+}
+main "$@"; exit $?

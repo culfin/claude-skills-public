@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
 # test_load_ci.sh — load-ok.sh and ci-watch.sh with stubs; no network, no real gh.
+main() {
 set -uo pipefail
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-tmp=$(mktemp -d); trap 'rm -rf "$tmp"' EXIT
+tmp=$(mktemp -d) || { echo "mktemp failed" >&2; exit 1; }; trap 'rm -rf "$tmp"' EXIT
 fails=0
 ok(){ echo "PASS: $*"; }; bad(){ echo "FAIL: $*"; fails=$((fails+1)); }
 
@@ -17,6 +18,19 @@ grep -qE '^load [0-9.]+ cores [0-9]+$' <<< "$real" && ok "real measurement print
 DEV_LOAD=3 DEV_CORES=10 DEV_WAIT_STEP=0 DEV_WAIT_MAX=0 bash "$here/scripts/load-ok.sh" --wait >/dev/null && ok "wait: low load returns 0" || bad "wait low"
 DEV_LOAD=30 DEV_CORES=10 DEV_WAIT_STEP=0 DEV_WAIT_MAX=0 bash "$here/scripts/load-ok.sh" --wait >/dev/null && bad "wait: high load passed" || ok "wait: capped, exit 1"
 DEV_LOAD=30 DEV_CORES=10 DEV_WAIT_STEP=1 DEV_WAIT_MAX=2 bash "$here/scripts/load-ok.sh" --wait >/dev/null && bad "wait: high load passed (2 s)" || ok "wait: polls, then exit 1"
+copy="$tmp/load-ok.sh"
+cp "$here/scripts/load-ok.sh" "$copy"
+mkdir -p "$tmp/load-bin"
+cat > "$tmp/load-bin/sleep" <<'S'
+#!/usr/bin/env bash
+: > "$LOAD_COPY"
+exit 0
+S
+chmod +x "$tmp/load-bin/sleep"
+PATH="$tmp/load-bin:$PATH" LOAD_COPY="$copy" DEV_LOAD=30 DEV_CORES=10 DEV_WAIT_STEP=1 DEV_WAIT_MAX=2 \
+  bash "$copy" --wait >/dev/null
+[[ $? -eq 1 && -f "$copy" && ! -s "$copy" ]] && ok "wait: truncated script still exits 1" \
+  || bad "wait: expected exit 1 and an empty script"
 
 # ci-watch: gh stub answers from $STUB_DIR/answer (or fails if $STUB_DIR/fail exists)
 mkdir -p "$tmp/bin" "$tmp/stub"
@@ -154,3 +168,5 @@ PATH="$tmp/seqbin:$PATH" STUB_DIR="$tmp/seq" DEV_CI_INTERVAL=0 DEV_CI_SETTLE=0 D
 
 echo "load/ci: $fails failed"
 [[ $fails -eq 0 ]]
+}
+main "$@"; exit $?

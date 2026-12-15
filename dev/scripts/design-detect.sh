@@ -21,6 +21,7 @@
 # If the engine was built from an older checkout commit, a "note: engine built from <old>,
 # checkout at <new>" line precedes the findings and the scan still runs. On exit 3 the
 # "skipped:" line is always first; notes follow it.
+main() {
 set -uo pipefail
 export IMPECCABLE_NO_TELEMETRY=1 DO_NOT_TRACK=1 IMPECCABLE_OFFLINE=1
 
@@ -121,3 +122,5 @@ for p in ${pages[@]+"${pages[@]}"}; do
   done
 done
 printf '%s' "$notes"; printf '%s' "$out"; exit 0
+}
+main "$@"; exit $?

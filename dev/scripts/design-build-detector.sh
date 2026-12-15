@@ -14,6 +14,7 @@
 # impeccable's own launcher or npm shim (those download a prebuilt binary).
 #
 # Exit: 0 built or up to date | 3 + "skipped: <reason>" (no checkout, no cargo) | other = build failed
+main() {
 set -euo pipefail
 export IMPECCABLE_NO_TELEMETRY=1 DO_NOT_TRACK=1 IMPECCABLE_OFFLINE=1
 
@@ -53,3 +54,5 @@ chmod +x "$tmp" || exit 1
 mv -f "$tmp" "$out" || exit 1
 echo "$head" > "$stamp"
 echo "built: $out ($("$out" engine-probe 2>/dev/null || echo 'probe failed'))"
+}
+main "$@"; exit $?

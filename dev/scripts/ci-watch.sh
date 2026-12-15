@@ -12,6 +12,7 @@
 # (cancel-in-progress). With no run of this SHA, or every red run `cancelled`, the newest run on the
 # branch (DEV_CI_BRANCH, else the current branch) whose commit descends from this SHA is followed
 # instead, in the same loop and time limits; the status line then ends in ` via <short sha>`.
+main() {
 set -uo pipefail
 sha="${1:?usage: ci-watch.sh <sha> [<status-file>]}"
 out="${2:-$(git rev-parse --git-common-dir)/dev-ci/$sha}"
@@ -72,3 +73,5 @@ while :; do
     (( SECONDS - start >= max )) && { put timeout; exit 0; }
     sleep "$interval"
 done
+}
+main "$@"; exit $?

@@ -7,6 +7,7 @@
 # reported as "info", never as an error; the design steps that use it are skipped.
 # The same holds for the stack sources ($DEV_STACK_DIR, see README, "Stack sources").
 # Codex installs are not checked here.
+main() {
 set -u
 REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"; f=0; installed=0
 ok(){ echo "ok    $1"; }; info(){ echo "info  $1"; }; fail(){ echo "FAIL  $1"; f=1; }
@@ -78,3 +79,5 @@ for d in docker gha better-auth postgres stripe fastify next wordpress; do
 done
 
 exit $f
+}
+main "$@"; exit $?
