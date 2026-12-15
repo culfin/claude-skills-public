@@ -89,4 +89,4 @@ a daily routine `python3 "$DEV_DIR/scripts/morning-report.py" --repo <path>`.
 
 **Context:** the register is the lead's memory — update it at every start, report and exit. After ~15
 reports or a Milestone End: `openbot.start_new_chat` (not allowed → say so once); a new chat reads
-`<reg> list <repo> --open` first, sending each `tell the owner` line.
+`<reg> list <repo> --open` first; for each `tell the owner` line, in one turn: the line in your reply, then `close_task`, then `told`.

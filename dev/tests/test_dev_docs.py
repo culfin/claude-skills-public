@@ -746,7 +746,8 @@ class DevDocsTests(unittest.TestCase):
                        "approve → `message_task` \"approved <date>: <the owner's words>; run it, then the `ci.md` checks\"",
                        # v4.93.0: a lead stopped after `report` closed the entry lost that line; the register keeps it until `told`.
                        "a live `DONE`, checked or rolled back: first one line to the owner, no question, then `close_task` and `<reg> told <repo> <N>`",
-                       "a new chat reads `<reg> list <repo> --open` first, sending each `tell the owner` line",
+                       # v4.95.0: a new lead chat closed the task before the line or left `told` for later; one turn, fixed order.
+                       "a new chat reads `<reg> list <repo> --open` first; for each `tell the owner` line, in one turn: the line in your reply, then `close_task`, then `told`.",
                        "the register is the lead's memory", "`<reg> list <repo> --open`"):
             self.assertIn(needle, lead)
         self.assertNotIn("--max-min", lead)
@@ -1767,9 +1768,11 @@ class DevDocsTests(unittest.TestCase):
         # 39404 for the per-phase builder in lean.md (owner decision 2026-12-04); 40500 for the
         # findings-register rebuild, packages 1 and 2 (owner decision 2026-12-05).
         # v4.73.0 (owner 2026-12-13): Codex reviews first lives in runtime.md (total 40500 → 40700); the hot path stays.
-        msg = f"hot path {hot}/7300, total {total}/40700; largest: {sizes[:5]}"
+        # Total raised 2026-12-15 by owner decision ("raise the budget by ~20 words") for `told` in the same turn as
+        # the owner's line (40700 → 40712); the hot path stays.
+        msg = f"hot path {hot}/7300, total {total}/40712; largest: {sizes[:5]}"
         self.assertLessEqual(hot, 7300, msg)
-        self.assertLessEqual(total, 40700, msg)
+        self.assertLessEqual(total, 40712, msg)
 
 
 if __name__ == "__main__":
