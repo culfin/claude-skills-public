@@ -1003,7 +1003,8 @@ def test_answer_stores_a_single_step_and_later_report_settles_it(tmp_path):
     assert t["status"] == "running" and t["question"] is None and "sentBack" not in t
     out = report(tmp_path, STEP).stdout
     assert "settled Q4" in out and "ask the owner" not in out
-    (line,) = out.splitlines()
+    line, next_step = out.splitlines()
+    assert next_step.startswith("start next free phases: run `lead-register.py next shop --root ")
     assert r"\nUse the original plan.\n" in line
 
 
@@ -1465,3 +1466,11 @@ def test_the_root_given_to_merge_end_is_kept(tmp_path):
     r = merged(tmp_path, 0, "--on-main", "yes", "--root", str(tmp_path / "shop"))
     assert "start next free phase(s):" in r.stdout
     assert data(tmp_path)["root"] == str(tmp_path / "shop")
+
+
+def test_an_old_claim_of_a_task_still_running_is_not_asked(tmp_path):
+    main = project(tmp_path)
+    claim_on_branch(main, "2", "phase-2-invoices", days_ago(12))
+    reg(tmp_path, "set", "shop", "2", "--task", "t-2", "--status", "running")
+    r = nxt(tmp_path)
+    assert "skip Phase 2: task running in the register" in r.stdout and "ask the owner" not in r.stdout
