@@ -584,11 +584,12 @@ def reset(top, head, ignored_before):
 
 
 def fingerprint(top):
-    """Git config and hooks as they are: a model that edits either has changed what later git commands run."""
+    """Fingerprint the git directories, local config and hooks used by later git commands."""
     # `branch.*` is written by `git push -u` of a sibling task or the lead: not a change of what git runs
     cfg = "\n".join(l for l in git(top, "config", "--local", "--list").stdout.splitlines()
                     if not l.lower().startswith("branch."))
     try:
+        gitdir = git_path(top, "--absolute-git-dir", "git dir")
         common = git_path(top, "--git-common-dir", "git common dir")
     except GitPathError as exc:
         return f"unreadable: {exc}"
@@ -601,7 +602,7 @@ def fingerprint(top):
                 hooks.append((n, st.st_size, int(st.st_mtime)))
             except OSError:
                 pass
-    return hashlib.sha256((cfg + repr(hooks)).encode()).hexdigest()
+    return hashlib.sha256(repr((gitdir, common, cfg, hooks)).encode()).hexdigest()
 
 
 def kill_group(pgid):
@@ -727,8 +728,11 @@ def cmd_run(a):
         return bad("no such --brief file")
     if os.path.getsize(a.brief) > MAX_BRIEF:
         return bad(f"--brief above {MAX_BRIEF} bytes")
-    if not os.path.isdir(os.path.dirname(os.path.abspath(a.out))):
+    out_dir = os.path.dirname(a.out) or "."
+    if not os.path.isdir(out_dir):
         return bad("no directory for --out")
+    # Resolve symlinks before interpreting any subsequent `..`.
+    out = os.path.join(os.path.realpath(out_dir), os.path.basename(a.out))
     top = git_path(".", "--show-toplevel", "worktree")
     git_path(top, "--absolute-git-dir", "git dir")
     repo = git_path(top, "--git-common-dir", "git common dir")
@@ -739,7 +743,6 @@ def cmd_run(a):
         return bad("worktree is not at --head")
     if git(top, "status", "--porcelain", "-uall").stdout.strip():
         return bad("worktree has uncommitted changes")
-    out = os.path.join(os.path.realpath(os.path.dirname(os.path.abspath(a.out))), os.path.basename(a.out))
     if (out + os.sep).startswith(top + os.sep):
         return bad("--out inside the worktree")
     limit_sec = int(os.environ.get("DEV_OPENCODE_TIMEOUT_SEC") or a.timeout_min * 60)

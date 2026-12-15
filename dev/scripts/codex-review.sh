@@ -84,7 +84,10 @@ read_path() {
     [[ $path != *$'\n'* && $path != *$'\r'* ]] || usage "$label path contains a line break"
     [[ -n "$path" ]] && printf -v "$target" '%s' "$path"
 }
-physical_dir() ( CDPATH= cd -P -- "$1" >/dev/null && pwd -P )
+physical_dir() (
+    case $1 in /*) d=$1 ;; *) d=./$1 ;; esac
+    CDPATH= cd -P -- "$d" >/dev/null && pwd -P
+)
 fallback() {
     [[ -n "$out" ]] && rm -f "$out"
     [[ -n "${common:-}" ]] && python3 "$here/codex-failures.py" record --repo "$common" --kind review \
@@ -103,6 +106,10 @@ role= prompt= head= timeout_min=15 inputs=()
 while [[ $# -gt 0 ]]; do
     [[ $# -ge 2 ]] || usage
     case "$1" in
+        --prompt|--input|--out)
+            [[ $2 != *$'\n'* && $2 != *$'\r'* ]] || usage "$1 path contains a line break" ;;
+    esac
+    case "$1" in
         --role) role=$2 ;; --prompt) prompt=$2 ;; --input) inputs+=("$2") ;; --head) head=$2 ;;
         --out) out=$2 ;; --timeout-min) timeout_min=$2 ;; *) usage ;;
     esac
@@ -113,7 +120,7 @@ case "$role" in diff|security|fix|similar) ;; *) usage ;; esac
 # A .env never goes to Codex, not even as an input copy (the deny glob would not match input-1-.env).
 for f in "${inputs[@]}"; do
     [[ -f "$f" ]] || usage
-    case "$(basename "$f")" in .env|.env.*) usage ;; esac
+    case "${f##*/}" in .env|.env.*) usage ;; esac
 done
 [[ "$timeout_min" =~ ^[1-9][0-9]*$ ]] || usage
 limit=${DEV_CODEX_TIMEOUT_SEC:-$((timeout_min * 60))}
@@ -133,8 +140,10 @@ read_path prompt_dir --prompt physical_dir "$prompt_dir" || usage
 read_path out_dir --out dirname -- "$out" || usage
 read_path out_dir --out physical_dir "$out_dir" || usage
 commit=$(git -C "$top" rev-parse --verify --quiet "$head^{commit}") || usage
-prompt=${prompt_dir%/}/$(basename -- "$prompt")
-out=${out_dir%/}/$(basename -- "$out")
+prompt=${prompt_dir%/}/${prompt##*/}
+out=${out_dir%/}/${out##*/}
+[[ "$out" == "$gitdir" || "$out" == "$gitdir"/* || "$out" == "$common" || "$out" == "$common"/* ]] \
+    && usage "--out inside git metadata"
 rm -f "$out"
 
 base="${TMPDIR:-/tmp}"; base=$(cd "$base" && pwd -P) || fallback "no temporary directory"
@@ -345,7 +354,7 @@ find "$wt" -name .git -prune -o \( -name '.env' -o -name '.env.*' \) -type f -pr
 rm -rf "$wt/.codex"
 listed= n=0 maps=()
 for f in "${inputs[@]}"; do
-    n=$((n + 1)); copy="$work/input-$n-$(basename "$f")"
+    n=$((n + 1)); copy="$work/input-$n-${f##*/}"
     cp "$f" "$copy" || fallback "input unreadable: $f"
     maps+=(--input "$f" "$copy")
     listed+="Input file (read it first): $copy

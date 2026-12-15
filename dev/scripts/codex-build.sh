@@ -125,7 +125,10 @@ read_path() {
     [[ $path != *$'\n'* && $path != *$'\r'* ]] || usage "$label path contains a line break"
     [[ -n "$path" ]] && printf -v "$target" '%s' "$path"
 }
-physical_dir() ( CDPATH= cd -P -- "$1" >/dev/null && pwd -P )
+physical_dir() (
+    case $1 in /*) d=$1 ;; *) d=./$1 ;; esac
+    CDPATH= cd -P -- "$d" >/dev/null && pwd -P
+)
 q() { local s=${1//\\/\\\\}; s=${s//\"/\\\"}; printf '"%s"' "$s"; }     # TOML string
 real() { python3 -c 'import os,sys; print(os.path.realpath(sys.argv[1]))' "$1"; }
 
@@ -136,6 +139,10 @@ while [[ $# -gt 0 ]]; do
         --task) kind=task; shift; continue ;;
         --brief|--head|--out|--timeout-min|--roadmap|--allow) [[ $# -ge 2 ]] || usage ;;
         *) usage ;;
+    esac
+    case "$1" in
+        --brief|--out)
+            [[ $2 != *$'\n'* && $2 != *$'\r'* ]] || usage "$1 path contains a line break" ;;
     esac
     case "$1" in
         --brief) brief=$2 ;; --head) head=$2 ;; --out) out=$2 ;; --timeout-min) timeout_min=$2 ;;
@@ -174,8 +181,10 @@ read_path out_dir --out physical_dir "$out_dir" || usage "no directory for --out
 commit=$(git -C "$top" rev-parse --verify --quiet "$head^{commit}") || usage "unknown --head"
 [[ "$(git -C "$top" rev-parse HEAD)" == "$commit" ]] || usage "worktree is not at --head"
 [[ -z "$(git -C "$top" status --porcelain -uall)" ]] || usage "worktree has uncommitted changes"
-brief=${brief_dir%/}/$(basename -- "$brief")
-out=${out_dir%/}/$(basename -- "$out")
+brief=${brief_dir%/}/${brief##*/}
+out=${out_dir%/}/${out##*/}
+[[ "$out" == "$gitdir" || "$out" == "$gitdir"/* || "$out" == "$common" || "$out" == "$common"/* ]] \
+    && usage "--out inside git metadata"
 [[ "$out" == "$top"/* ]] && usage "--out inside the worktree"
 if [[ "$kind" == build ]]; then     # the opt-in guards phase builds; --task is scoped by --allow
 case "/$roadmap/" in /../*|*/../*|*/./*|//*|*//*) usage "--roadmap must be a relative path without .. inside the worktree" ;; esac
