@@ -585,8 +585,11 @@ def reset(top, head, ignored_before):
 
 def fingerprint(top):
     """Fingerprint the git directories, local config and hooks used by later git commands."""
+    config_result = git(top, "config", "--local", "--list")
+    if config_result.returncode:
+        return "unreadable: local git config"
     # `branch.*` is written by `git push -u` of a sibling task or the lead: not a change of what git runs
-    cfg = "\n".join(l for l in git(top, "config", "--local", "--list").stdout.splitlines()
+    cfg = "\n".join(l for l in config_result.stdout.splitlines()
                     if not l.lower().startswith("branch."))
     try:
         gitdir = git_path(top, "--absolute-git-dir", "git dir")
@@ -605,6 +608,22 @@ def fingerprint(top):
     return hashlib.sha256(repr((gitdir, common, cfg, hooks)).encode()).hexdigest()
 
 
+def git_layout_change(top, before_branch, before_fp):
+    try:
+        branch = git(top, "symbolic-ref", "-q", "HEAD")
+        # A detached HEAD returns 1; other failures leave the layout unverified.
+        if branch.returncode not in (0, 1) or before_branch.returncode not in (0, 1):
+            return "cannot read git branch"
+        if branch.stdout.strip() != before_branch.stdout.strip():
+            return "branch changed"
+        current_fp = fingerprint(top)
+    except (OSError, UnicodeError):
+        return "cannot read git layout"
+    if current_fp != before_fp or current_fp.startswith("unreadable:"):
+        return "git config changed"
+    return None
+
+
 def kill_group(pgid):
     for sig in (signal.SIGTERM, signal.SIGKILL):
         try:
@@ -616,12 +635,10 @@ def kill_group(pgid):
 
 # ---- one opencode call ---------------------------------------------------------------------------------------------
 
-def run_model(a, ctx, alias):
+def run_model(ctx, alias, before_branch, before_fp):
     """Runs one model once; returns the attempt dict {alias, model, result, detail, ...}."""
     model = ALIASES.get(alias, alias)
     top, head = ctx["top"], ctx["head"]
-    before = {"branch": git(top, "symbolic-ref", "-q", "HEAD").stdout.strip(), "fp": fingerprint(top),
-              "ignored": ctx["ignored"]}
     prompt = (PREAMBLE.replace("{machine}", os.path.join(os.path.dirname(os.path.abspath(__file__)), "machine.py"))
               .replace("<repo>", ctx["repo_name"]).replace("{holder}", f"kimi-{os.getpid()}") + ctx["brief"])
     cmd = [ctx["bin"], "run", "--standalone", "--auto", "--archived", "--format", "json", "-m", model, prompt]
@@ -676,14 +693,11 @@ def run_model(a, ctx, alias):
     errs = error_events(events) or stderr_errors(stderr)
     att["error_text"] = one_line(errs[-1].get("message") or err_text(errs[-1])) if errs else ""
     # git first: whatever the outcome, the model must not have moved HEAD, the branch or the git config
-    now_branch = git(top, "symbolic-ref", "-q", "HEAD").stdout.strip()
+    change = git_layout_change(top, before_branch, before_fp)
+    if change:
+        att.update(result="unsafe", detail=change)
+        return att
     new_head = git(top, "rev-parse", "HEAD").stdout.strip()
-    if now_branch != before["branch"]:
-        att.update(result="unsafe", detail="branch changed")
-        return att
-    if fingerprint(top) != before["fp"]:
-        att.update(result="unsafe", detail="git config changed")
-        return att
     if new_head != head:
         if git(top, "merge-base", "--is-ancestor", head, new_head).returncode != 0:
             att.update(result="unsafe", detail="branch changed")
@@ -724,6 +738,9 @@ def cmd_run(a):
     models = resolve_models(a.models)
     if models is None:
         return bad("--models takes aliases (kimi, hy4) or opencode-go/<model> ids")
+    for label, path in (("--brief", a.brief), ("--out", a.out)):
+        if "\n" in path or "\r" in path:
+            return bad(f"{label} path contains a line break")
     if not os.path.isfile(a.brief):
         return bad("no such --brief file")
     if os.path.getsize(a.brief) > MAX_BRIEF:
@@ -732,10 +749,15 @@ def cmd_run(a):
     if not os.path.isdir(out_dir):
         return bad("no directory for --out")
     # Resolve symlinks before interpreting any subsequent `..`.
-    out = os.path.join(os.path.realpath(out_dir), os.path.basename(a.out))
+    out_dir = os.path.realpath(out_dir)
+    if "\n" in out_dir or "\r" in out_dir:
+        return bad("--out path contains a line break")
+    out = os.path.join(out_dir, os.path.basename(a.out))
     top = git_path(".", "--show-toplevel", "worktree")
-    git_path(top, "--absolute-git-dir", "git dir")
+    gitdir = git_path(top, "--absolute-git-dir", "git dir")
     repo = git_path(top, "--git-common-dir", "git common dir")
+    if any(os.path.commonpath((os.path.normpath(out), path)) == path for path in (gitdir, repo)):
+        return bad("--out inside git metadata")
     commit = git(top, "rev-parse", "--verify", "--quiet", f"{a.head}^{{commit}}").stdout.strip()
     if not commit:
         return bad("unknown --head")
@@ -810,7 +832,7 @@ def cmd_run(a):
     ctx = {"top": top, "head": commit, "brief": brief, "bin": binary, "env": child_env(key), "sandbox": sandbox,
            "cfg": cfg, "repo_name":
            os.path.basename(os.path.dirname(repo) if os.path.basename(repo) == ".git" else repo),
-           "limit_sec": limit_sec, "ignored": ignored}
+           "limit_sec": limit_sec}
     tried, limited = [], []
     for alias in models:
         if alias in limited:                       # skipped below: the quota meters are used up
@@ -821,9 +843,14 @@ def cmd_run(a):
             tried.append(f"{alias} (skipped: limit reported {stamp:%H:%M} UTC, no call for an hour)")
             limited.append(alias)
             continue
+        before = None
         try:
-            att = run_model(a, ctx, alias)
+            before = git(top, "symbolic-ref", "-q", "HEAD"), fingerprint(top)
+            att = run_model(ctx, alias, *before)
         except (Interrupted, KeyboardInterrupt):
+            change = git_layout_change(top, *before) if before else "cannot verify git layout"
+            if change:
+                return finish(3, f"interrupted, unsafe: {change} - worktree left as it is", None, tried)
             reset(top, commit, ignored)
             return finish(3, "interrupted", None, tried)
         snap, _ = snapshot(key, cfg)

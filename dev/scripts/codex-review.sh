@@ -142,7 +142,8 @@ read_path out_dir --out physical_dir "$out_dir" || usage
 commit=$(git -C "$top" rev-parse --verify --quiet "$head^{commit}") || usage
 prompt=${prompt_dir%/}/${prompt##*/}
 out=${out_dir%/}/${out##*/}
-[[ "$out" == "$gitdir" || "$out" == "$gitdir"/* || "$out" == "$common" || "$out" == "$common"/* ]] \
+[[ "$out" == "$gitdir" || "$out" == "$gitdir"/* || "$out" == "$common" || "$out" == "$common"/* \
+    || "$out" == "$top/.git" || "$out" == "$top/.git"/* ]] \
     && usage "--out inside git metadata"
 rm -f "$out"
 
