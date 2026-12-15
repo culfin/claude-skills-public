@@ -162,6 +162,106 @@ def test_repo_uses_origin_owner(tmp_path):
     assert (tmp_path / "gh.log").read_text().count("orgs/org/actions/variables/CI_QUEUE") == 2
 
 
+def run_repo(tmp_path, *, listed=False, mode="merge", state=None):
+    owner = "org" if listed else "someone"
+    subprocess.run(["git", "init", "-q", str(tmp_path)], check=True)
+    subprocess.run(["git", "-C", str(tmp_path), "remote", "add", "origin", f"./{owner}/repo.git"], check=True)
+    cfg = {**CI_CONFIG, "owners": ["org" if listed else "pool-org"], "pressureVar": "CI_PRESSURE"}
+    p = run(tmp_path, mode=mode, config=cfg, target=("--repo", str(tmp_path)), state=state)
+    return p, (tmp_path / "gh.log").read_text()
+
+
+def test_listed_owner_uses_organization_pool(tmp_path):
+    p, log = run_repo(tmp_path, listed=True, state={"queue": "0"})
+    assert p.returncode == 0, p.stdout + p.stderr
+    assert log.count("orgs/org/actions/variables/CI_QUEUE") == 2
+    assert "users/" not in log and "repos/" not in log
+
+
+def test_unlisted_user_without_runners_is_hosted(tmp_path):
+    p, log = run_repo(tmp_path, state={"owner_type": "User", "repo_busy_seq": [-1], "other": "offline"})
+    assert p.returncode == 0, p.stdout + p.stderr
+    assert p.stdout.strip() == 'no pool: someone/repo has no self-hosted runners (someone not in "owners")'
+    assert log.count("users/someone") == log.count("repos/someone/repo/actions/runners") == 1
+    assert "orgs/" not in log and "actions/variables" not in log
+
+
+@pytest.mark.parametrize(("busy", "code"), [(6, 0), (7, 5)])
+def test_unlisted_user_merge_uses_repository_pool(tmp_path, busy, code):
+    p, log = run_repo(tmp_path, state={"owner_type": "User", "queue": "0", "queue_age": 601,
+                                      "repo_busy_seq": [busy]})
+    assert p.returncode == code, p.stdout + p.stderr
+    assert f"busy {busy}" in p.stdout
+    assert log.count("users/someone") == 1
+    assert log.count("repos/someone/repo/actions/runners") == 3
+    assert log.count("repos/someone/repo/actions/variables/CI_QUEUE") == 2
+    assert log.count("repos/someone/repo/actions/variables/CI_POOL_SIZE") == 2
+    assert "orgs/" not in log
+
+
+def test_unlisted_user_rerun_uses_repository_pressure(tmp_path):
+    p, log = run_repo(tmp_path, mode="rerun",
+                      state={"owner_type": "User", "repo_busy_seq": [3], "pressure_seq": ["0.31", "0.82"]})
+    assert p.returncode == 5, p.stdout + p.stderr
+    assert p.stdout.splitlines()[-1] == "not free: pressure 0.82 >= 0.5, busy 3 of 8"
+    assert log.count("repos/someone/repo/actions/variables/CI_PRESSURE") == 2
+    assert log.count("repos/someone/repo/actions/runners") == 3
+    assert "orgs/" not in log
+
+
+@pytest.mark.parametrize(("mode", "state", "variable"), [
+    ("merge", {}, "CI_QUEUE"),
+    ("merge", {"queue": "0", "queue_age": 601, "variable": None}, "CI_POOL_SIZE"),
+    ("rerun", {}, "CI_PRESSURE"),
+])
+def test_missing_repository_variable_is_unreadable(tmp_path, mode, state, variable):
+    p, _ = run_repo(tmp_path, mode=mode, state={"owner_type": "User", "repo_busy_seq": [3], **state})
+    assert p.returncode == 7, p.stdout + p.stderr
+    assert "unreadable" in p.stdout and f"repository variable {variable}" in p.stdout
+
+
+@pytest.mark.parametrize(("state", "endpoint"), [
+    ({}, "users/someone"),
+    ({"owner_type": "User", "repo_busy_seq": [None]}, "repos/someone/repo/actions/runners"),
+    ({"owner_type": "Organization", "busy_seq": [None]}, "orgs/someone/actions/runners"),
+])
+def test_unreadable_scope_is_unreadable(tmp_path, state, endpoint):
+    p, log = run_repo(tmp_path, state=state)
+    assert p.returncode == 7, p.stdout + p.stderr
+    assert p.stdout.startswith("unreadable:") and endpoint in log
+    assert "actions/variables" not in log
+
+
+def test_unlisted_organization_with_runners_is_unreadable(tmp_path):
+    p, log = run_repo(tmp_path, state={"owner_type": "Organization", "busy_seq": [-1]})
+    assert p.returncode == 7, p.stdout + p.stderr
+    assert 'someone has organization runners' in p.stdout and 'not in "owners"' in p.stdout
+    assert "orgs/someone/actions/runners" in log and "repos/" not in log
+
+
+def test_unlisted_organization_checks_repository_after_empty_org(tmp_path):
+    p, log = run_repo(tmp_path, state={"owner_type": "Organization", "busy_seq": [-1],
+                                      "repo_busy_seq": [0], "other": "offline", "queue": "0"})
+    assert p.returncode == 0, p.stdout + p.stderr
+    assert log.count("orgs/someone/actions/runners") == 1
+    assert log.count("repos/someone/repo/actions/variables/CI_QUEUE") == 2
+
+
+def test_unlisted_org_target_without_runners_is_hosted(tmp_path):
+    p = run(tmp_path, config={**CI_CONFIG, "owners": ["pool-org"]},
+            state={"owner_type": "Organization", "busy_seq": [-1], "other": "offline"})
+    assert p.returncode == 0, p.stdout + p.stderr
+    assert p.stdout.strip() == 'no pool: org has no organization runners (org not in "owners")'
+
+
+@pytest.mark.parametrize("owners", ["org", [], [""], [1]])
+def test_malformed_owners_is_unusable_config(tmp_path, owners):
+    p = run(tmp_path, config={**CI_CONFIG, "owners": owners})
+    assert p.returncode == 2, p.stdout + p.stderr
+    assert "capacity config" in p.stderr
+    assert not (tmp_path / "gh.log").exists()
+
+
 def test_merge_helper_reports_missing_module(tmp_path):
     script = tmp_path / "merge-when-green.py"
     script.write_bytes(SCRIPT.with_name(script.name).read_bytes())

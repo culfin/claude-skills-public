@@ -51,12 +51,16 @@ done -> exit 6, else wait -> capacity checked
 twice --gap seconds apart; skipped when the merge starts no workflow -> merge -> with --follow-deploy, the dev deploy.
 
 Capacity (self-hosted runner pools only) comes from a JSON file: --ci-config, else $DEV_CI_CONFIG, else
-~/.config/dev/ci.json (a named file that is missing exits 2). Keys: "queueVar" (organization variable holding the number of jobs waiting for a runner, kept
+~/.config/dev/ci.json (a named file that is missing exits 2). Keys: "queueVar" (variable holding the number of jobs waiting for a runner, kept
 current by the pool's own monitor), "runnerPrefix" (name prefix of the pool's runners, followed by a digit) and
-"instancesVar" (organization variable with the pool size). The rule: queueVar == 0; when it is missing or older than
-10 min, busy pool runners <= floor(0.75 * instancesVar). No file -> no capacity check (GitHub-hosted runners).
-The optional "pressureVar" names an organization variable holding the pool load (0 to 1), updated by the pool's
+"instancesVar" (variable with the pool size). The rule: queueVar == 0; when the variable is older than 10 min
+or the organization queue is unreadable, busy pool runners <= floor(0.75 * instancesVar).
+No file -> no capacity check (GitHub-hosted runners).
+The optional "pressureVar" names a variable holding the pool load (0 to 1), updated by the pool's
 monitor. Use `ci_capacity.py rerun` with the same config to check for capacity before rerunning CI.
+The optional "owners" lists organizations whose pools are read at organization level. For other owners,
+repositories with their own runners use repository variables, hosted repositories skip the check, and
+unlisted organization pools stop the merge.
 --follow-deploy: after the merge, follow the workflow runs of the merge commit (events push and workflow_run, so a
 deploy and the E2E run it chains); all completed and nothing new for --deploy-settle seconds -> done; a red run exits
 8, runs still open after --deploy-max-min exit 9, no run at all within 4 x --deploy-settle means nothing deploys it.
@@ -115,8 +119,7 @@ import ci_capacity
 from ci_capacity import repo_slug
 
 GH = os.environ.get("DEV_GH_BIN", "gh")
-CFG = {}  # --ci-config: queueVar, runnerPrefix, instancesVar, optional pressureVar
-ORG = ""  # owner of the repo (organization variables and runners)
+CFG = {}  # --ci-config: queueVar, runnerPrefix, instancesVar, optional pressureVar and owners
 RL_RE = re.compile(r"rate[ _]limit", re.I)
 RED_CONCLUSIONS = {"failure", "cancelled", "timed_out", "action_required", "startup_failure"}
 OK_CONCLUSIONS = {"success", "neutral", "skipped"}
@@ -228,10 +231,14 @@ def capacity_variable(path):
     return None if response.rc else ci_capacity.json_object(response.body)
 
 
-def capacity_ok():
-    free, detail = ci_capacity.merge(ORG, CFG, capacity_variable, pages)
+def capacity_ok(scope, *, second=False):
+    free, detail = ci_capacity.merge(scope, CFG, capacity_variable, pages)
     if free is False:
         waiting(f"capacity — {detail}")
+    elif free is None:
+        if second and scope.label == "organization":
+            detail = "runner list unreadable on second check"
+        say(f"{detail} -> no merge")
     return free
 
 
@@ -1259,7 +1266,7 @@ def helper():
     if a.phase_file and (os.path.isabs(a.phase_file) or ".." in a.phase_file.split("/")):
         say("--phase-file must be a path inside the PR head (relative, e.g. .dev/phase-1.md)")
         return 2
-    global DEADLINE, RL_BASE, CFG, ORG
+    global DEADLINE, RL_BASE, CFG
     CFG = ci_capacity.load_config(a.ci_config)
     if CFG is None:
         say("capacity config missing, unreadable or incomplete (queueVar, runnerPrefix, instancesVar) -> no merge")
@@ -1270,7 +1277,6 @@ def helper():
     if not slug:
         say("cannot derive owner/repo from the origin URL -> no merge")
         return 7
-    ORG = slug.split("/")[0]
     a.script_dir, a.script_from_base_said, drop = None, None, None
     try:
         if a.script_from_base:
@@ -1295,6 +1301,7 @@ def run(a, slug):
         return False
 
     methods = [a.method] if a.method else merge_methods(slug)
+    capacity_resolution = None
     while True:  # one pass per observed PR head; a moved head starts over
         info = pr_info(slug, a.pr)
         if not info:
@@ -1383,17 +1390,24 @@ def run(a, slug):
             merge_triggers_ci_needed = False
         elif not merge_triggers_ci_needed:
             say(f"the merge triggers no workflow on {base} (base and PR head: only dispatch/schedule triggers) -> no capacity check")
+        else:
+            if capacity_resolution is None:
+                capacity_resolution = ci_capacity.resolve_scope(slug, CFG, capacity_variable, pages)
+            scope, code, detail = capacity_resolution
+            if scope is None:
+                say(detail)
+                if code:
+                    return code
+                merge_triggers_ci_needed = False
         while merge_triggers_ci_needed:
             mark = RL_COUNT  # a rate-limit wait in either capacity read (or later) makes the pair stale
-            first = capacity_ok()
+            first = capacity_ok(scope)
             if first is None:
-                say(f"{CFG['instancesVar']} or runner list unreadable -> no merge")
                 return 7
             if first:
                 time.sleep(a.gap)
-                second = capacity_ok()
+                second = capacity_ok(scope, second=True)
                 if second is None:
-                    say("runner list unreadable on second check -> no merge")
                     return 7
                 if second and RL_COUNT == mark:
                     break

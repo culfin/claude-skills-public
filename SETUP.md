@@ -192,13 +192,21 @@ chat, on other hosts as a file path to open. No server, no port, nothing to conf
 reads `~/.config/dev/ci.json` (or `$DEV_CI_CONFIG`, or `--ci-config`):
 
 ```json
-{"queueVar": "CI_QUEUE", "runnerPrefix": "pool-runner-", "instancesVar": "CI_POOL_SIZE"}
+{"owners": ["pool-org"], "queueVar": "CI_QUEUE", "runnerPrefix": "pool-runner-", "instancesVar": "CI_POOL_SIZE"}
 ```
 
-`queueVar` is an organization variable holding the number of jobs waiting for a runner (kept current by the
-pool's own monitor), `runnerPrefix` the name prefix of the pool's runners, `instancesVar` an organization variable
+`owners` lists the organizations whose variables and runners are read at organization level.
+A repository belonging to another owner is checked at repository level after verifying that the owner has no
+organization runners; with its own runners it uses repository variables of the same names, and with no
+self-hosted runners it is treated as GitHub-hosted and skips the capacity check.
+An unlisted organization with organization runners stays unreadable until you add it to `owners` or supply
+its own config via `--ci-config`.
+Without `owners`, the legacy behavior reads every owner at organization level, so a personal account is unreadable.
+
+`queueVar` holds the number of jobs waiting for a runner (kept current by the
+pool's own monitor), `runnerPrefix` the name prefix of the pool's runners, `instancesVar` a variable
 with the pool size (fallback when the queue variable is older than 10 minutes: busy runners ≤ 75 % of the pool).
-The optional `pressureVar` names an organization variable holding the pool load (0 to 1), updated by the pool's
+The optional `pressureVar` names a variable holding the pool load (0 to 1), updated by the pool's
 monitor. Use `dev/scripts/ci_capacity.py rerun` with the same config to check for capacity before rerunning CI.
 Without the file there is no capacity check (GitHub-hosted runners); a file named by `--ci-config` or `$DEV_CI_CONFIG` that is missing stops the merge. `dev/scripts/machine.py` keeps ports and
 heavy-run locks under `~/.claude/dev-machine/` (`DEV_MACHINE_HOME`): at most two heavy runs per machine, and none

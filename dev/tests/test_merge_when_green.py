@@ -88,7 +88,7 @@ def pr_sha(tmp_path):
 def run(tmp_path, *extra, variable="16", busy=(0,), other="free", checks=("SUCCESS",), heads=None,
         ev_script=False, pr_phase=None, local_phase=None, pull_ref=True, pr_files=None, ev_arg=None, cwd=None, base_files=None, pr_changes=None, push_base=True,
         main_advance=None, merge_main=False, base_seq=None, extra_state=None, extra_env=None, self_in_repo=False,
-        spawn=False, wrapper=None, preexec=None):
+        spawn=False, wrapper=None, preexec=None, config=CI_CONFIG):
     repo = make_repo(tmp_path, pr_phase, local_phase, pull_ref, pr_files, base_files, pr_changes, push_base,
                      main_advance, merge_main)
     sha = pr_sha(tmp_path)
@@ -103,7 +103,7 @@ def run(tmp_path, *extra, variable="16", busy=(0,), other="free", checks=("SUCCE
     log = tmp_path / "gh.log"
     log.write_text("")
     cfg = tmp_path / "ci.json"
-    cfg.write_text(json.dumps(CI_CONFIG))
+    cfg.write_text(json.dumps(config))
     env = {**os.environ, "FAKE_GH_STATE": str(state), "FAKE_GH_LOG": str(log), "DEV_CI_CONFIG": str(cfg),
            **(extra_env or {})}
     script = SCRIPT
@@ -156,6 +156,24 @@ def test_merges_when_ci_green_and_capacity_ok_twice(tmp_path):
     assert f"-f merge_method=squash -f sha={sha}" in log
     assert f"MERGED {sha}" in log and "graphql" not in log and "pr view" not in log
     assert log.count("actions/runners") == 2
+
+
+def test_unlisted_hosted_repo_merges_without_capacity_check(tmp_path):
+    r, log, _ = run(tmp_path, config={**CI_CONFIG, "owners": ["pool-org"]}, other="offline",
+                    extra_state={"owner_type": "User", "repo_busy_seq": [-1]})
+    assert r.returncode == 0 and merged(log), r.stdout + r.stderr
+    owner = tmp_path.name
+    assert f'no pool: {owner}/origin has no self-hosted runners ({owner} not in "owners")' in r.stdout
+    assert log.count(f"users/{owner}") == 1
+    assert log.count(f"repos/{owner}/origin/actions/runners") == 1
+    assert "actions/variables" not in log and "capacity ok twice" not in r.stdout
+
+
+def test_unreadable_scope_exits_7_without_merge(tmp_path):
+    r, log, _ = run(tmp_path, config={**CI_CONFIG, "owners": ["pool-org"]})
+    assert r.returncode == 7 and not merged(log), r.stdout + r.stderr
+    assert "unreadable" in r.stdout and f"users/{tmp_path.name}" in log
+    assert "actions/variables" not in log
 
 
 def test_waits_while_ci_pending(tmp_path):
