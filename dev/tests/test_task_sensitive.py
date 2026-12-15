@@ -1,9 +1,11 @@
-"""codex-task.sh refuses sensitive paths (codex-build-util.py SENSITIVE, used by `scope`).
+"""codex-task.sh refuses paths that look sensitive (codex-build-util.py SENSITIVE, used by `scope`).
 
-`seed` stays refused everywhere (database seeds, but also key and wallet seeds, random seeds a seeder may use),
-except the one tool cache seed /dev itself keeps (`xcrun-seed.sh`). "author" as a writer (blog authors, AUTHORS)
-is not "auth"; `AuthOr...` (auth OR guest) still is. No other sensitive kind gets weaker: every path that was
-refused before for auth, sessions, secrets, crypto, permissions, migrations, payments, SQL or `.env` still is.
+A path heuristic, fail closed: `seed` stays refused everywhere (database seeds, key and wallet seeds, random seeds
+a seeder may use). The only exception is /dev's own xcrun cache seed at its exact repository paths
+(`dev/scripts/xcrun-seed.sh` and its test), which a /dev run on this repository must be able to change; the
+same name anywhere else is refused. `auth` keeps matching inside `author`: an author role can own sign-in code,
+and spelling cannot tell the two apart. Every path refused before for auth, sessions, secrets, crypto,
+permissions, migrations, payments, SQL or `.env` still is.
 """
 import importlib.util
 import subprocess
@@ -31,20 +33,24 @@ SEEDS = [
     # random data a seeder inserts, and key or wallet seeds (crypto)
     "scripts/bootstrap/20260101000000-random-seed.js", "ml/random_seed.py", "src/rng-seed.rs",
     "wallet/mnemonicSeed.ts", "wallet/bip39Seed.ts", "src/linseed_oil.ts",
-    # the tool exception is exact: another word before or after it is not the tool cache seed
-    "scripts/notxcrun-seed.sh", "db/xcrun-seed.sql", "scripts/xcrun-seeds.rb", "xcrun-seed/../seed.ts",
+    # the tool exception is the exact path: the same name elsewhere, or another word next to it, is refused
+    # (review, round 2)
+    "scripts/xcrun-seed.sh", "xcrun_seed.py", "tools/XCRUN-SEED.SH", "prisma/xcrun-seed.ts", "prisma/xcrun_seed.ts",
+    "db/fixtures/20261215-xcrun-seed.json", "wallet/xcrun-seed-backup.json", "scripts/2xcrun-seed.sh",
+    "a/dev/scripts/xcrun-seed.sh", "dev/scripts/xcrun-seed.sh.bak", "dev/scripts/xcrun-seeds.sh",
+    "dev/scripts/notxcrun-seed.sh", "dev/tests/test_xcrun_seed.py.orig", "dev/scripts/xcrun-seed.shx",
+    "dev/scripts/xcrun-seed.sh/../../../prisma/seed.ts",
 ]
-NOT_SEEDS = ["dev/scripts/xcrun-seed.sh", "scripts/xcrun-seed.sh", "xcrun_seed.py", "tools/XCRUN-SEED.SH"]
-AUTHORS = ["AUTHORS", "content/authors/jane.md", "src/components/author-card.tsx", "src/authored.ts",
-           "docs/authorship.md", "Author.md", "src/author_list.py"]
+NOT_SEEDS = ["dev/scripts/xcrun-seed.sh", "dev/tests/test_xcrun_seed.py"]
 STILL_SENSITIVE = [
     # auth and sign-in, including what starts with "author" but means access control
     "src/auth/login.py", "src/authorization/policy.ts", "src/authorize.ts", "src/authorise.py",
     "src/authority.ts", "lib/oauth.ts", "src/authors_auth.py", "src/author/login.ts", "src/jwt.ts",
     "src/passwords.py", "app/session_store.rb", "src/credentials.ts", "src/permissions.ts", "src/rbac.py",
     "src/acl.py", "lib/crypto.ts", "lib/decrypt.go",
-    # "Auth" followed by "Or": auth OR something (review, round 1); a letter after "author" stays refused
+    # "author" stays refused: an author role can own sign-in code (review, rounds 1 and 2)
     "src/access/AuthOrGuest.ts", "src/authOrApiKey.ts", "src/AuthOr.ts", "src/AUTHORIZE.ts", "src/AuthorBio.tsx",
+    "src/author/sign-in.ts", "src/AUTHOR_2FA.ts", "src/checkauthor.ts", "AUTHORS", "content/authors/jane.md",
     # secrets and env
     "config/secrets.yml", ".env", ".env.local", "web/.env.production",
     # migrations, schema, SQL
@@ -62,10 +68,6 @@ class SensitivePattern(unittest.TestCase):
 
     def test_seed_in_a_name_alone_is_not_refused(self):
         hit = [p for p in NOT_SEEDS if util.SENSITIVE.search(p)]
-        self.assertEqual(hit, [])
-
-    def test_author_is_not_auth(self):
-        hit = [p for p in AUTHORS if util.SENSITIVE.search(p)]
         self.assertEqual(hit, [])
 
     def test_other_kinds_stay_refused(self):
