@@ -48,7 +48,7 @@ def test_sections(tmp_path):
 
 def test_empty_sections_say_none(tmp_path):
     r = run(tmp_path, {"pr_list": [], "run_list": []})
-    assert r.returncode == 0 and r.stdout.count("- none") == 6
+    assert r.returncode == 0 and r.stdout.count("- none") == 7  # v4.93.0: Owner not told yet
 
 
 def test_gh_failure_is_one_line_exit_7(tmp_path):

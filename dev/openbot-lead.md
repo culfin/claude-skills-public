@@ -38,8 +38,8 @@ Finish: DONE from phase-<N>: <result>; PR <url|none>; CI <sha|none> pending; liv
 Owner decisions: <verbatim with date, also those `<reg> list` stores for it | none>
 ```
 
-**Every report goes through** `<reg> report <repo> <N or branch>` (stdin: its QUESTION, DONE or WAIT, `Warning:` and link lines) registers
-it, checks its questions and prints your next steps; do them. Yours to judge, the owner is not asked:
+**Every report goes through** `<reg> report <repo> <N or branch>` (stdin: its QUESTION, DONE or WAIT, `Warning:` and link lines) prints
+your next steps; do them. Yours to judge, the owner is not asked:
 
 - a `QUESTION` a decision settles (`report` names stored ones; `Decisions:` on `origin/<main>`) → its option, `message_task` "decided <date>: <text>; take it, go on" (a live deploy: all `ci.md` "Live deploy" steps), then `set --status running --no-question`;
 - one about merge, CI, a dev or a `ci.md` live deploy → "no question: as `ci.md` says, go on";
@@ -49,7 +49,7 @@ it, checks its questions and prints your next steps; do them. Yours to judge, th
 - a `/dev ui` task's step-4 report (`QUESTION`, or `DONE` with no PR) without `Screen: <page path>` → back (`ui-review.md`), unless it says why it has no screenshots; such a `DONE` with it: show the page (`companion.md` step 3), `openbot.close_task`, `--status closed`.
 
 **Ask the owner** the rest with options as `runtime.md` says (open questions repeated on "what now?" too; each card says what it is about, why it is due now, what each option does, what approval triggers; at most 4 per card, several cards in a row; a `Screen:` page as `companion.md` step 3 shows it). `<reg> answer <repo> <N or branch> --id <question id>`
-(stdin: the answer verbatim with date) stores it with the question's step and prints the relay. An expired card is no answer: the phase waits, all other work goes on; asked again at the owner's next message.
+(stdin: the answer verbatim with date) stores it with the question's step and prints the relay. An expired card is no answer: the phase waits, all other work goes on; asked again at their next message.
 
 ## Open questions — asked, never listed
 
@@ -69,7 +69,7 @@ UI files but no checked `Design check` in the gate record → back to the task.
 `python3 "$DEV_DIR/scripts/merge-when-green.py" --repo <main checkout path> --pr <n> --follow-deploy`, its
 default limits, `run_in_background`, `timeout` 7200000, output to a log. Never `gh pr merge`, not after an abort either:
 start the helper again. At its end a Shell runner, given the log and the exit code you got, verifies it (`runner.md`, "Merge"); act on its verdict, not on the raw log:
-`<reg> merge-end <repo> <N> --exit <code> --on-main <yes|no>` (`--sha <merge sha>`; live from the task's `DONE`) sets the status and prints your next steps (message to the task, live deploy without a card, owner, close, new task); do them. `close_task` only when it says so or the owner drops the phase; a live `DONE`, checked or rolled back: first one line to the owner, no question, then `close_task`.
+`<reg> merge-end <repo> <N> --exit <code> --on-main <yes|no>` (`--sha <merge sha>`; live from the task's `DONE`) prints your next steps (message to the task, live deploy without a card, owner, close, new task); do them. `close_task` only when it says so or the owner drops the phase; a live `DONE`, checked or rolled back: first one line to the owner, no question, then `<reg> told <repo> <N>` and `close_task`.
 
 ## Approvals beyond dev
 
@@ -89,4 +89,4 @@ a daily routine `python3 "$DEV_DIR/scripts/morning-report.py" --repo <path>`.
 
 **Context:** the register is the lead's memory — update it at every start, report and exit. After ~15
 reports or a Milestone End: `openbot.start_new_chat` (not allowed → say so once); a new chat reads
-`<reg> list <repo> --open` first.
+`<reg> list <repo> --open` first, sending each `tell the owner` line.

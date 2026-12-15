@@ -746,7 +746,7 @@ class DevDocsTests(unittest.TestCase):
                        "approve → `message_task` \"approved <date>: <the owner's words>; run it, then the `ci.md` checks\"",
                        # v4.93.0: a lead stopped after `report` closed the entry lost that line; the register keeps it until `told`.
                        "a live `DONE`, checked or rolled back: first one line to the owner, no question, then `<reg> told <repo> <N>` and `close_task`",
-                       "a new chat reads `<reg> list <repo> --open` first and tells the owner its `tell the owner` lines",
+                       "a new chat reads `<reg> list <repo> --open` first, sending each `tell the owner` line",
                        "the register is the lead's memory", "`<reg> list <repo> --open`"):
             self.assertIn(needle, lead)
         self.assertNotIn("--max-min", lead)
