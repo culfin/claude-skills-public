@@ -34,29 +34,13 @@ HOOK_FILES = {"lefthook.yml", "lefthook.yaml", ".lefthook.yml", ".lefthook.yaml"
 HOOK_DIRS = {".husky", ".githooks"}
 CAP = 50
 
-# author as a writer is not auth; authorize, authority are.
-_AUTH = r"auth(?!or(?!i[szt]))"
+# Refuse auth except a complete writer form in lowercase, title case, or uppercase.
+_AUTH = r"(?!(?-i:[Aa]uthor(?:s|ed|ship)?|AUTHOR(?:S|ED|SHIP)?)(?![a-z]))auth"
 
-# Exempt whole words before a seed separator, treating underscores as word boundaries.
-_SEED_WORD_EXCEPTIONS = "".join(
-    rf"(?<!(?<![^\W_]){word})" for word in ("random", "rng", "prng", "hash", "noise", "xcrun")
-)
-_SEED = "|".join((
-    # A path component starts with seed.
-    r"(?:^|/)seed",
-    # Seeder or seeds appears anywhere.
-    r"seeder|seeds",
-    # A separator precedes seed without an exempt word.
-    f"{_SEED_WORD_EXCEPTIONS}[._-]seed",
-    # A data word directly precedes seed.
-    r"(?:db|database|data|mongo|sql|prisma)seed",
-    # Seed appears anywhere below a data directory.
-    r"(?:^|/)(?:db|database|data|prisma|supabase|fixtures|seeds?|migrations?)/[\s\S]*seed",
-    # A data file name contains seed.
-    r"seed[^/]*\.(?:json|ya?ml|csv|tsv)$",
-))
+# Refuse seed except in a delimited xcrun tool-cache token.
+_SEED = r"(?:(?<!xcrun[-_.])|(?<=[a-z0-9]xcrun[-_.])|(?=seed[a-z]))seed"
 
-# codex-task.sh refuses case-insensitive matches anywhere in a relative path.
+# codex-task.sh searches anywhere in a relative path case-insensitively, with the exceptions above.
 SENSITIVE = re.compile(
     rf"({_AUTH}|login|passw|secret|credential|crypt|permission|rbac|\bacl\b|session|oauth|jwt|"
     rf"migrat|{_SEED}|payment|billing|stripe|schema\.prisma|\.sql$|(^|/)\.env)", re.I)
