@@ -74,8 +74,10 @@ Closing instructions show any pending notice before `openbot.close_task` and the
 After sending a notice to the owner, run `told` to move it to the entry's notice history.
 
 `next` lists queued tasks and eligible phases up to the free slots, using the remembered ROADMAP.md folder
-and main branch. Reports and successful non-live closes append those instructions. `hold` or a project
-pause marker suppresses start instructions until the hold is lifted or the marker is removed.
+and reading ROADMAP.md and STATE.md from origin/<main> after a fetch attempt. A register hold, full slots,
+an unreadable snapshot or a project pause marker prevents starts. When Milestone End is due, only queued
+debug and UI tasks may start. Reports, merge results of closed/live/deploy-red, and `set --status closed`
+or `set --status dropped` append the start instructions.
 
 kind: phase | roadmap (add, skip, reorder, init, archive) | milestone-end | debug | ui | check | other; a new entry
 without --kind takes it from its name (`ui-nav` = ui), else phase.
@@ -190,8 +192,10 @@ def new_entry(key):
 def working(t):
     """The task holds a slot: it builds, repairs or waits for its own background job, not for the owner or a date;
     or the slot is reserved for its start."""
+    if not isinstance(t, dict) or not t.get("phase") or t.get("kind") not in SLOT_KINDS:
+        return False
     status = t.get("status")
-    return t.get("kind") in SLOT_KINDS and status != "live" and (status in WORKING or reserved(t))
+    return bool(status) and status != "live" and (status in WORKING or reserved(t))
 
 
 def silent_lines(tasks):
@@ -259,54 +263,46 @@ def git_text(root, *args):
 
 
 def project_files(root, ref):
-    fetched = git_text(root, "fetch", "-q") is not None
+    git_text(root, "fetch", "-q", "origin")
     prefix = git_text(root, "rev-parse", "--show-prefix")
-    if prefix is not None:
-        prefix = prefix.rstrip("\n")
-
-    def read(name):
-        if fetched and prefix is not None:
-            text = git_text(root, "show", f"{ref}:{prefix}{name}")
-            if text is not None:
-                return text
-        try:
-            return (Path(root) / name).read_text(encoding="utf-8")
-        except (OSError, UnicodeError):
-            return ""
-
-    return read("ROADMAP.md"), read("STATE.md"), prefix
+    if prefix is None:
+        return None, None, ""
+    prefix = prefix.rstrip("\n")
+    sha = git_text(root, "rev-parse", "--verify", f"refs/remotes/{ref}")
+    if sha is None:
+        return None, None, prefix
+    rev = f"{sha.strip()}:{prefix}"
+    return git_text(root, "cat-file", "blob", rev + "ROADMAP.md"), git_text(root, "cat-file", "blob", rev + "STATE.md"), prefix
 
 
-def dependencies(roadmap, state_check):
-    """The first unfinished earlier phase named in each phase's description."""
-    earlier, blocked = {}, {}
+def dependencies(lines, state_check, statuses):
+    """The first unfinished phase named in each phase's description."""
+    blocked, seen = {}, set()
     phase = None
-    for line in roadmap.splitlines():
+    for line in lines:
         if match := state_check.PHASE.match(line):
-            status, _, phase, line = match.groups()
-        elif re.match(r"^\s*#{1,6}\s", line):
+            _, _, phase, line = match.groups()
+            if phase in seen:
+                phase = None
+            else:
+                seen.add(phase)
+        elif re.match(r"^\s*#{1,6}(?:\s|$)", line):
             phase = None
         if phase is None:
             continue
         for ref in re.findall(state_check.PHASE_IN_HEAD, line):
-            ref = ref if ref in earlier else ref.rstrip(".")
-            if ref != phase and ref in earlier and earlier[ref] not in "xX":
+            ref = ref if ref in statuses else ref.rstrip(".")
+            if ref != phase and ref in statuses and statuses[ref] not in "xX":
                 blocked.setdefault(phase, ref)
-        if match:
-            earlier[phase] = status
     return blocked
 
 
-def other_claims(state_check, root, ref, prefix, today):
-    if prefix is None:
-        return {}
-    try:
-        refs = state_check.recent_refs(root, today)
-    except (OSError, ValueError):
-        return {}
+def other_claims(state_check, root, ref, prefix):
+    refs = git_text(root, "for-each-ref", "--format=%(refname) %(objectname)", "refs/heads", "refs/remotes/origin")
     claims, seen = {}, set()
-    for name, sha in refs:
-        if name == ref or sha in seen:
+    for line in (refs or "").splitlines():
+        name, sha = line.split()
+        if name in ("refs/remotes/origin/HEAD", f"refs/remotes/{ref}") or sha in seen:
             continue
         seen.add(sha)
         text = git_text(root, "show", f"{sha}:{prefix}ROADMAP.md")
@@ -327,24 +323,29 @@ def claim_line(state_check, phase, branch, date, today, root=None):
     return f"skip Phase {phase}: claimed on {branch} since {date}"
 
 
-def phase_lines(tasks, roadmap, root, ref, prefix, free):
-    state_check = load_sibling("state-check")
-    current = next(((heading, phases) for heading, _, _, phases in state_check.milestones(roadmap)
-                    if any(status not in "xX—" for _, status in phases)), None)
-    if current is None:
+def phase_lines(tasks, roadmap, root, ref, prefix, free, state_check, milestones):
+    lines = roadmap.splitlines()
+    first = {}
+    for i, line in enumerate(lines):
+        if match := state_check.PHASE.match(line):
+            first.setdefault(match[3], (i, match))
+    for heading, start, end, _ in milestones:
+        phases = [(phase, match) for phase, (i, match) in first.items() if start <= i < end]
+        if any(match[1] not in "xX—" for _, match in phases):
+            break
+    else:
         return
-    heading, phases = current
     today = datetime.date.today()
-    main_phases = state_check.phases(roadmap)
-    claims = other_claims(state_check, root, ref, prefix, today)
-    blocked = dependencies(roadmap, state_check)
-    entries = {t["phase"]: t["status"] for t in tasks}
+    claims = other_claims(state_check, root, ref, prefix)
+    blocked = dependencies(lines, state_check, {phase: match[1] for phase, (_, match) in first.items()})
+    entries = {t.get("phase"): t.get("status") for t in tasks}
     start = []
-    for phase, status in phases:
+    for phase, match in phases:
+        status = match[1]
         skip = f"skip Phase {phase}:"
         if status in "~!":
-            _, branch, date = main_phases[phase]
-            yield (claim_line(state_check, phase, branch, date, today, root) if branch else
+            claim = state_check.CLAIM.search(match[4])
+            yield (claim_line(state_check, phase, *claim.groups(), today, root) if claim else
                    f"ask the owner first: Phase {phase} is [{status}] without a claim")
         elif status == " ":
             entry = entries.get(phase)
@@ -362,47 +363,72 @@ def phase_lines(tasks, roadmap, root, ref, prefix, free):
             else:
                 start.append(phase)
     if start:
-        yield (f"start next free phase(s): {', '.join(start[:free])} — each: slots --take <N>, "
-               "then a task with brief /dev next <N>; no question")
+        picks = start[:free]
+        steps = "; ".join(f"`slots --take {n}`, then a task with brief `/dev next {n}`" for n in picks)
+        yield f"start next free phase(s): {', '.join(picks)} — {steps}; no question"
     else:
         yield f"no free phase in {heading}"
 
 
-def next_lines(path, d, maximum=DEFAULT_MAX):
-    repo, tasks = d["repo"], d["tasks"]
+HOLD_TAIL = ("start nothing and do not ask to resume; the owner says when "
+             "(then lead-register.py hold {repo} --off)")
+
+
+def hold_text(d):
+    hold = d.get("hold")
+    text = hold.get("text") if isinstance(hold, dict) else None
+    return " ".join(text.splitlines()) if isinstance(text, str) else ""
+
+
+def next_lines(path, d, maximum=DEFAULT_MAX, merged_phase=None):
+    repo = d["repo"]
     root, ref = d.get("root"), f"origin/{d.get('main', 'main')}"
-    hold = d.get("hold", {}).get("text")
-    if root and not hold:
-        roadmap, state, prefix = project_files(root, ref)
-        quota = load_sibling("codex-quota")
-        state = "\n".join(quota.unfenced(state))
-        roadmap = "\n".join(quota.unfenced(roadmap))
-        hold = next((line.strip() for text in (state, roadmap) for line in text.splitlines()
-                     if quota.PAUSED.search(line)), None)
-    if hold:
-        yield (f"on hold: {' '.join(hold.splitlines())} — start nothing until the owner says go on "
-               f"(lead-register.py hold {repo} --off)")
+    if hold := hold_text(d):
+        yield f"on hold: {hold} — {HOLD_TAIL.format(repo=repo)}"
         return
+    tasks = [t for t in d["tasks"] if isinstance(t, dict)
+             and all(isinstance(t.get(key), str) and t.get(key) for key in ("phase", "kind", "status"))]
     *_, free = slot_counts(path, tasks, maximum)
     if free <= 0:
         yield "no free slot: start nothing"
         return
-    queued = sorted((t for t in tasks if t["status"] == "queued" and t["kind"] in SLOT_KINDS and not reserved(t)),
+    state, milestones = "", []
+    if root:
+        roadmap, state, prefix = project_files(root, ref)
+        if roadmap is None or state is None:
+            yield f"cannot read {ref}:{prefix}ROADMAP.md: start no phase; git fetch, then lead-register.py next {repo}"
+            return
+        quota = load_sibling("codex-quota")
+        state = "\n".join(quota.unfenced(state))
+        roadmap = "\n".join(quota.unfenced(roadmap))
+        pause = next((line.strip() for text in (state, roadmap) for line in text.splitlines()
+                      if quota.PAUSED.search(line)), None)
+        if pause:
+            yield f"on hold: {pause} — {HOLD_TAIL.format(repo=repo)}"
+            return
+        state_check = load_sibling("state-check")
+        milestones = state_check.milestones(roadmap)
+    merged_milestone = next((phases for _, _, _, phases in milestones
+                             if any(phase == merged_phase for phase, _ in phases)), [])
+    milestone_due = (any(line.lstrip().startswith("Milestone End pending:") for line in state.splitlines())
+                     or any(t.get("kind") == "milestone-end" and t.get("status") not in FINISHED for t in tasks)
+                     or (bool(merged_milestone) and all(status in "xX—" for _, status in merged_milestone)))
+    if milestone_due:
+        yield "Milestone End due: start a milestone-end task first, no phase"
+    kinds = ("debug", "ui") if milestone_due else SLOT_KINDS
+    queued = sorted((t for t in tasks if t.get("status") == "queued" and t.get("kind") in kinds and not reserved(t)),
                     key=lambda t: t.get("updated") or "")
     for task in queued[:free]:
-        key = task["phase"]
+        key = task.get("phase")
         yield f"start queued: {key} (slots --take {key}, then its task)"
     free -= len(queued)
-    if free <= 0:
-        return
-    if not root:
-        yield f"start next free phases: run `lead-register.py next {repo} --root <folder with ROADMAP.md>`"
-        return
-    if any(line.lstrip().startswith("Milestone End pending:") for line in state.splitlines()):
-        yield "Milestone End pending: start a milestone-end task first, no phase"
-    else:
-        yield from phase_lines(tasks, roadmap, root, ref, prefix, free)
-    yield "first: state-check.py check — quality:/cause: phases go before these"
+    if free > 0 and not milestone_due:
+        if root:
+            yield from phase_lines(tasks, roadmap, root, ref, prefix, free, state_check, milestones)
+        else:
+            yield f"start next free phases: run `lead-register.py next {repo} --root <folder with ROADMAP.md>`"
+    if root:
+        yield "first: state-check.py check — quality:/cause: phases go before these"
 
 
 def worktree_lines(tasks, top, main):
@@ -876,7 +902,6 @@ def main():
                     print(f"owner told: {a.phase}")
                     return 0
                 replay = False
-                old_status = t["status"]
                 if a.cmd == "report":
                     before = t.copy() if t.get("status") == "closed" and t.get("notice") else None
                     out = judge(t, text, a.repo, d["tasks"])
@@ -899,9 +924,16 @@ def main():
                 if not replay or location_changed:
                     save(path, d)
                 print("\n".join(out))
-                if a.cmd == "report" or (a.cmd == "merge-end" and old_status != "closed" and t["status"] == "closed"):
-                    for line in next_lines(path, d):
-                        print(line)
+                status = t.get("status")
+                merged = (a.cmd == "merge-end" and not replay
+                          and (a.code == 8 or (a.code == 0 and a.on_main == "yes")))
+                if a.cmd == "report" or (merged and status in ("closed", "live", "deploy-red")):
+                    merged_phase = a.phase if merged and status in ("closed", "live") and t.get("kind") == "phase" else None
+                    try:
+                        for line in next_lines(path, d, merged_phase=merged_phase):
+                            print(line)
+                    except (machine.Broken, ValueError, OSError) as e:
+                        print(f"start lines unavailable: {e}")
                 return 0
             if a.cmd == "set":
                 t = next((x for x in d["tasks"] if x["phase"] == a.phase), None)
@@ -925,6 +957,12 @@ def main():
                     record_decision(t, a.decided, (a.action, normalize_scope(a.scope)) if a.action else None)
                 t["updated"] = now()
                 save(path, d)
+                if a.status in ("closed", "dropped"):
+                    try:
+                        for line in next_lines(path, d):
+                            print(line)
+                    except (machine.Broken, ValueError, OSError) as e:
+                        print(f"start lines unavailable: {e}")
                 return 0
             tasks = d["tasks"]
             if a.cmd == "worktrees":
@@ -933,6 +971,9 @@ def main():
             if a.cmd == "slots":
                 own = None
                 if a.take is not None:
+                    if hold := hold_text(d):
+                        print(f"on hold: {hold} — start nothing (lead-register.py hold {a.repo} --off)")
+                        return 5
                     own = next((t for t in tasks if t["phase"] == a.take), None) or new_entry(a.take)
                     if own["kind"] not in SLOT_KINDS:
                         print(f"no slot needed: {a.take} is a {own['kind']} task")

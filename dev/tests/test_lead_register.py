@@ -1424,6 +1424,15 @@ def test_a_pause_marker_in_state_holds_too(tmp_path):
     project(tmp_path, state="# State\n\n**Status:** pausiert seit 14.12.2026\n")
     r = nxt(tmp_path)
     assert "on hold" in r.stdout and not free_line(r.stdout)
+    assert "do not ask to resume" in r.stdout  # eval: leads asked "say go on" in their reply
+
+
+def test_the_start_line_spells_the_take_key_per_phase(tmp_path):
+    # eval: leads took slots under the branch name and left a second, queued row for the same phase
+    project(tmp_path)
+    line = free_line(nxt(tmp_path).stdout)
+    for n in ("2", "4", "5"):
+        assert f"`slots --take {n}`" in line and f"`/dev next {n}`" in line, line
 
 
 def test_milestone_end_pending_comes_before_any_phase(tmp_path):
