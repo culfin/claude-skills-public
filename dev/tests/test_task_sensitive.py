@@ -149,6 +149,16 @@ class ScopeCommand(unittest.TestCase):
         checker = top / "dev" / "scripts" / "codex-build-util.py"
         self.assertEqual(self.scope(["dev/scripts/xcrun-seed.sh"], wt, checker=checker), (0, ""))
 
+    def test_the_exception_stays_within_the_allow_list(self):
+        top = self.repo(own=True)
+        report = self.root / "report"
+        report.write_text("files:\n- dev/scripts/xcrun-seed.sh\n")
+        r = subprocess.run([sys.executable, str(top / "dev" / "scripts" / "codex-build-util.py"), "scope",
+                            "--report", str(report), "--allow", "README.md", "--top", str(top)],
+                           capture_output=True, text=True)
+        self.assertEqual(r.returncode, 3, r.stdout + r.stderr)
+        self.assertIn("outside --allow", r.stdout)
+
     def test_a_repository_that_vendors_the_checker_is_not_the_own_repository(self):
         top = self.repo(own=True)             # HEAD holds a copy, but the running checker lives elsewhere
         rc, out = self.scope(["dev/scripts/xcrun-seed.sh"], top, checker=UTIL)
@@ -165,7 +175,8 @@ class ScopeCommand(unittest.TestCase):
 
     def test_a_line_separator_does_not_hide_a_sensitive_suffix(self):
         top = self.repo(own=True)
-        for raw in ("db/structure.sql\u2028", "config\u2028.env", "dev/scripts/xcrun-seed.sh\u2028.env"):
+        for raw in ("db/structure.sql\u2028", "config\u2028.env", "dev/scripts/xcrun-seed.sh\u2028.env",
+                    "deploy/config\u2028- .env.production", "a\u2028- db/seeds.rb"):
             rc, out = self.scope(None, top, raw=f"files:\n- {raw}\n")
             self.assertEqual(rc, 3, (raw, out))
 
