@@ -147,7 +147,7 @@ class ScopeCommand(unittest.TestCase):
         rc, out = self.scope(["dev/scripts/xcrun-seed.sh"], top, checker=UTIL)
         self.assertEqual(rc, 3, out)
 
-    def test_a_checker_written_by_the_worker_does_not_count(self):
+    def test_checker_files_written_into_another_repository_do_not_count(self):
         top = self.repo(own=False, worktree_only=True)
         self.assertEqual(self.scope(["dev/scripts/xcrun-seed.sh"], top)[0], 3)
 
@@ -155,6 +155,12 @@ class ScopeCommand(unittest.TestCase):
         top = self.repo(own=True)
         rc, out = self.scope(None, top, raw="files:\n- dev/scripts/xcrun-seed.sh\u2028bak\n")
         self.assertEqual(rc, 3, out)
+
+    def test_a_line_separator_does_not_hide_a_sensitive_suffix(self):
+        top = self.repo(own=True)
+        for raw in ("db/structure.sql\u2028", "config\u2028.env", "dev/scripts/xcrun-seed.sh\u2028.env"):
+            rc, out = self.scope(None, top, raw=f"files:\n- {raw}\n")
+            self.assertEqual(rc, 3, (raw, out))
 
     def test_a_seed_file_is_refused(self):
         rc, out = self.scope(["README.md", "prisma/seed.ts"], self.repo(own=True))
