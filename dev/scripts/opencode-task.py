@@ -599,7 +599,16 @@ def fingerprint(top):
     configs = []
     scopes = ("local", "worktree") if extension.stdout == "true\n" else ("local",)
     for scope in scopes:
-        result = git(top, "config", f"--{scope}", "--list", "--null", text=False)
+        if scope == "worktree":
+            try:
+                # Only a missing file is empty. A dangling symlink must still reach Git.
+                os.lstat(os.path.join(gitdir, "config.worktree"))
+            except FileNotFoundError:
+                configs.append([b""])
+                continue
+            except OSError:
+                return "unreadable: worktree git config"
+        result = git(top, "config", f"--{scope}", "--list", "--null", "--includes", text=False)
         if result.returncode:
             return f"unreadable: {scope} git config"
         # A sibling task or the lead can update branch tracking with `git push -u`.
@@ -854,6 +863,8 @@ def cmd_run(a):
         before = None
         try:
             before = git(top, "symbolic-ref", "-q", "HEAD"), fingerprint(top)
+            if before[1].startswith("unreadable:"):
+                return bad(before[1])
             att = run_model(ctx, alias, *before)
         except (Interrupted, KeyboardInterrupt):
             change = git_layout_change(top, *before) if before else "cannot verify git layout"
