@@ -34,15 +34,13 @@ HOOK_FILES = {"lefthook.yml", "lefthook.yaml", ".lefthook.yml", ".lefthook.yaml"
 HOOK_DIRS = {".husky", ".githooks"}
 CAP = 50
 
-# Refuse auth except a complete writer form in lowercase, title case, or uppercase.
-_AUTH = r"(?!(?-i:[Aa]uthor(?:s|ed|ship)?|AUTHOR(?:S|ED|SHIP)?)(?![a-z]))auth"
-
-# Refuse seed except in a delimited xcrun tool-cache token.
-_SEED = r"(?:(?<!xcrun[-_.])|(?<=[a-z0-9]xcrun[-_.])|(?=seed[a-z]))seed"
-
-# codex-task.sh searches anywhere in a relative path case-insensitively, with the exceptions above.
+# Paths codex-task.sh never changes: a case-insensitive search anywhere in the relative path, fail closed.
+# `auth` also matches inside `author` (an author role can own sign-in code; spelling cannot tell them apart).
+# `seed` matches everywhere (database, key, wallet and random seeds) except /dev's own xcrun cache seed at its
+# exact repository paths, which a /dev run on this repository has to be able to change.
+_SEED = r"(?!(?-i:(?<=^dev/scripts/xcrun-)seed\.sh$|(?<=^dev/tests/test_xcrun_)seed\.py$))seed"
 SENSITIVE = re.compile(
-    rf"({_AUTH}|login|passw|secret|credential|crypt|permission|rbac|\bacl\b|session|oauth|jwt|"
+    rf"(auth|login|passw|secret|credential|crypt|permission|rbac|\bacl\b|session|oauth|jwt|"
     rf"migrat|{_SEED}|payment|billing|stripe|schema\.prisma|\.sql$|(^|/)\.env)", re.I)
 
 
