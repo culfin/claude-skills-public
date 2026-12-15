@@ -2,6 +2,16 @@
 
 Why things changed, not just what. Rules in the skills stay free of history; it lives here.
 
+## v4.93.0 — 2026-12-15
+
+**Tests** — The full suite took 19 minutes (1748 passed, 1 skipped) and slowed every skill round. Measured first: the run used about 10 minutes of CPU in 19 minutes of wall time, and no single cause dominated: 284 tests over a second each (873 s together) wait on real subprocesses, timeouts and signals of the scripts they test, and everything ran one after another. The slowest tests (up to 23 s) check real timeout and grace behaviour of `codex-review.sh` end to end; faking their clock would test less, so they stay as they are.
+
+**Now**
+- **Parallel run:** the documented command adds pytest-xdist, `-n 8 --dist worksteal` (README, "Tests and known limits"). `worksteal` moves queued tests to idle workers: with the default distribution 6 workers took 5:24 to 6:01, with `worksteal` 3:59. Without the two options the suite runs serially as before; the `unittest` path is unchanged. pytest-xdist 3.9.0 (newest stable, 11.12.2026) and its one new dependency execnet 2.1.2 are MIT, maintained by the pytest project, and only fetched by `uv run --with` for the test run; nothing is installed into the repo.
+- **One flaky test fixed:** `test_a_stopped_waiter_keeps_the_request_of_another_waiting_one` read `state.json` right after the want file appeared. `machine.py` creates the want file inside the state lock and writes `state.json` atomically when the lock ends, so the file could still be missing and the read raised instead of waiting. The test now treats a missing `state.json` as "not yet" (`_waiting`), as `_host_heavy` already did. The script was right. Under load: 4 of 200 repeats red before, 400 of 400 green after.
+
+**Measured** (10 cores, 1748 passed, 1 skipped, 1304 subtests in every run): serial 19:10; `-n 8` 3:06 and 3:14 (`worksteal`); `-n 10` 2:36; two `-n 8` runs at the same time (load up to 122) 5:25 and 5:45, both green. The eight tests that bound elapsed wall time stayed green in 40 runs with ten copies at once.
+
 ## v4.92.0 — 2026-12-15
 
 **dev** — The open points of v4.91.0. Four lead tasks stayed weak in both arms of the eval, and `ci_capacity.py` answered "unreadable" (exit 7) for a repo owned by a user account. The eval prompts asked the agent to read the skill from `$DEV_DIR`, which the sandbox does not set, so most runs answered from the prompt alone. With the skill loaded first, two of the four pass already on v4.91.0. The other runs showed real gaps in the lead's text: a live task was closed before the owner heard of its `DONE`; after an approval the lead ran the deploy or the store release itself; a wish at kickoff ("when done, to the store") counted as approval; and the relayed approval left out the post-deploy checks. The capacity check read organisation variables for every owner. A user account has no organisation endpoint, and a repo without self-hosted runners has no pool.

@@ -625,6 +625,14 @@ def _host_heavy(host):
         return {}
 
 
+def _waiting(home):
+    # state.json is written atomically after the want file is created.
+    try:
+        return json.loads((home / "state.json").read_text()).get("waiting", {})
+    except FileNotFoundError:
+        return {}
+
+
 def _layout(tmp_path):
     host, sbx, reply = tmp_path / "host", tmp_path / "sbx", tmp_path / "reply"
     for d in (host, sbx, reply):
@@ -797,7 +805,7 @@ def test_a_stopped_waiter_keeps_the_request_of_another_waiting_one(tmp_path):
                              env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True) for _ in range(2)]
     try:
         assert _until(lambda: (sbx / "host-slot.want").exists())
-        assert _until(lambda: len(json.loads((sbx / "state.json").read_text()).get("waiting", {})) == 2)
+        assert _until(lambda: len(_waiting(sbx)) == 2)
         runs[0].terminate()
         assert runs[0].wait(5) != 0
         assert (sbx / "host-slot.want").exists()             # the other one still asks
