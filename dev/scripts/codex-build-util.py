@@ -33,10 +33,56 @@ HOOK_FILES = {"lefthook.yml", "lefthook.yaml", ".lefthook.yml", ".lefthook.yaml"
               ".pre-commit-config.yaml"}
 HOOK_DIRS = {".husky", ".githooks"}
 CAP = 50
-# Paths codex-task.sh never changes (matched case-insensitively on the whole relative path).
-SENSITIVE = re.compile(
-    r"(auth|login|passw|secret|credential|crypt|permission|rbac|\bacl\b|session|oauth|jwt|"
-    r"migrat|seed|payment|billing|stripe|schema\.prisma|\.sql$|(^|/)\.env)", re.I)
+
+# After a codex-task.sh run, `scope` rejects the run when a changed path looks sensitive: a case-insensitive
+# search anywhere in the relative path, fail closed. `auth` also matches inside `author` (an author role can
+# own sign-in code; spelling cannot tell them apart); `seed` matches database, key, wallet and random seeds.
+_SENSITIVE = (r"auth|login|passw|secret|credential|crypt|permission|rbac|\bacl\b|session|oauth|jwt|"
+              r"migrat|{seed}payment|billing|stripe|schema\.prisma|\.sql$|(^|/)\.env")
+SENSITIVE = re.compile(f"({_SENSITIVE.format(seed='seed|')})", re.I)
+# The one exception: /dev's own xcrun cache seed, by exact path and only in /dev's own repository (own_repo),
+# where a /dev run must be able to change it. Everything else on those paths is still checked.
+SEED_TOOL_FILES = frozenset({"dev/scripts/xcrun-seed.sh", "dev/tests/test_xcrun_seed.py"})
+_SENSITIVE_BUT_SEED = re.compile(f"({_SENSITIVE.format(seed='')})", re.I)
+
+
+def sensitive(path, own_repo=False):
+    """A path keeps the full report line (U+2028 and the like stay in it); its splitlines() pieces, also without
+    a leading `- ` list marker, are checked too, so a separator cannot hide a `.sql` or `.env` match."""
+    if own_repo and path in SEED_TOOL_FILES:
+        return bool(_SENSITIVE_BUT_SEED.search(path))
+    pieces = path.splitlines()
+    return any(SENSITIVE.search(x) for x in [path, *pieces, *(x.removeprefix("- ") for x in pieces[1:])])
+
+
+def _git_dir(cwd):
+    """Absolute git common directory for cwd, or None. Raw bytes, only the final newline removed."""
+    env = dict(os.environ, GIT_CONFIG_NOSYSTEM="1", GIT_CONFIG_GLOBAL="/dev/null")
+    for k in ("GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_OBJECT_DIRECTORY", "GIT_COMMON_DIR"):
+        env.pop(k, None)
+    try:
+        r = subprocess.run(["git", "-C", cwd, "-c", "core.hooksPath=/dev/null", "-c", "core.fsmonitor=",
+                            "rev-parse", "--path-format=absolute", "--git-common-dir"],
+                           env=env, stdin=subprocess.DEVNULL, capture_output=True, timeout=30)
+    except (OSError, subprocess.SubprocessError):
+        return None
+    out = r.stdout[:-1] if r.stdout.endswith(b"\n") else r.stdout
+    if r.returncode != 0 or not out:
+        return None
+    try:
+        return os.stat(os.fsdecode(out))
+    except OSError:
+        return None
+
+
+def own_repo(top):
+    """True when the worktree is /dev's own repository: it shares its git common directory (same inode)
+    with the running checker. Worker files cannot change that; a repository that vendors a copy of the
+    checker has its own git directory. No --top or no git answer: False (fail closed)."""
+    if not top:
+        return False
+    mine, theirs = _git_dir(os.path.dirname(os.path.realpath(__file__))), _git_dir(top)
+    return bool(mine and theirs and (mine.st_dev, mine.st_ino) == (theirs.st_dev, theirs.st_ino))
 
 
 def git(a, *args):
@@ -436,7 +482,7 @@ def cmd_sweep(a):
 def report_section(text, name):
     """The `- path` lines of one section of an analyze report (paths as show() wrote them)."""
     items, inside_section = [], False
-    for line in text.splitlines():
+    for line in text.split("\n"):           # not splitlines(): U+2028 and the like are part of a path
         if re.fullmatch(r"[a-z-]+:", line):
             inside_section = line == f"{name}:"
         elif inside_section and line.startswith("- "):
@@ -453,7 +499,8 @@ def cmd_scope(a):
         print(f"task changed hooks or scripts: {', '.join(hooks[:5])}")
         return 3
     files = report_section(text, "files")
-    bad = [p for p in files if SENSITIVE.search(p)]
+    own = own_repo(a.top)
+    bad = [p for p in files if sensitive(p, own)]
     if bad:
         print(f"task touched a sensitive path: {', '.join(bad[:5])}")
         return 3
@@ -763,7 +810,7 @@ def main():
         s.add_argument(k, required=True)
     s.add_argument("--pgid", default=""); s.add_argument("--sid", default="")
     s.add_argument("--dry-run", action="store_true")
-    s = sub.add_parser("scope"); s.add_argument("--report", required=True)
+    s = sub.add_parser("scope"); s.add_argument("--report", required=True); s.add_argument("--top", default="")
     s.add_argument("--allow", action="append", required=True)
     a = ap.parse_args()
     try:

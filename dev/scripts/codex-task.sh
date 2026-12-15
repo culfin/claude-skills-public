@@ -6,10 +6,11 @@
 #
 # For work a fixed rule decides: triage or sorting by given rules (report only, no file changes),
 # the same edit across many files (translation files, test locators, renames), mechanical
-# adjustments after a dependency update. Never for sign-in, sessions, permissions, secrets,
-# crypto, payments, migrations, seeds or data: the script refuses such paths, the caller must not
-# even ask. Run from a clean worktree at --head (never the main checkout); --brief holds the rules
-# and the input, --allow the globs Codex may change (`*` crosses `/`).
+# adjustments after a dependency update. The caller must never ask for work on sign-in, sessions,
+# permissions, secrets, crypto, payments, migrations, seeds or data. The script refuses paths
+# that look sensitive (in /dev's own repository it may change exactly dev/scripts/xcrun-seed.sh
+# and dev/tests/test_xcrun_seed.py, within --allow). Run from a clean worktree at --head (never the
+# main checkout); --brief holds the rules and the input, --allow the globs Codex may change (`*` crosses `/`).
 # Same preflight (codex-hang), sandbox, checks, sweep and exit codes as codex-build.sh (it runs it with --task): only the
 # worktree and a scratch dir are writable, no network, no commit, no push. Exit 0 = changes left
 # uncommitted in the worktree, --out = `worker: codex-task`, model, files and Codex's report (its
