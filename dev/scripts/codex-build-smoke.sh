@@ -19,6 +19,7 @@
 # secret in `.env.real` never in --out. Prints one line per check and `smoke: PASS|FAIL`.
 # DEV_CODEX_EFFORT defaults to low here; DEV_CODEX_BIN as in codex-build.sh. --keep leaves the
 # layout for inspection (its path is printed); --only runs one case.
+main() {
 set -uo pipefail
 here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)
 build="$here/codex-build.sh"
@@ -117,3 +118,5 @@ fi
 [[ -n "$keep" ]] && echo "layout kept: $base"
 if (( fails )); then echo "smoke: FAIL ($fails)"; exit 1; fi
 echo "smoke: PASS"
+}
+main "$@"; exit $?

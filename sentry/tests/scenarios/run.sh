@@ -8,6 +8,7 @@
 # Usage: run.sh [--model sonnet] [--out FILE]      (needs the `claude` CLI and python3)
 # Codex: give the same prompt.txt, cases.json and a copy of the skill to a fresh read-only Codex
 # session, save its JSON answer, then run: run.sh --judge-only <answer.json>
+main() {
 set -euo pipefail
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -58,3 +59,5 @@ for cid in crit:
 ok = sum(1 for c in crit if str(v.get(c, "")).startswith("pass"))
 print(f"\n{ok} of {len(crit)} pass")
 PY
+}
+main "$@"; exit $?

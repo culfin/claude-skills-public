@@ -108,6 +108,8 @@
 # linking fail after its first dir (tests: the build goes on). Model and reasoning effort come from
 # codex-config.py (kind build; DEV_CODEX_MODEL, DEV_CODEX_EFFORT override): a model or effort the
 # Codex catalog does not know = exit 3 with the reason, never Codex's default.
+# Body in main (parsed whole before it runs): an edit of this file during a run cannot tear it.
+main() {
 set -uo pipefail
 RULE_REV=10     # bump when the profile or the check changes: invalidates cached checks
 
@@ -641,3 +643,5 @@ fi
 } >"$out"
 logrun done
 exit 0
+}
+main "$@"; exit $?

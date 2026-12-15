@@ -6,6 +6,7 @@
 # `--wait`: poll every 60 s until the load is below the cores (exit 0) or 10 minutes have passed
 # (exit 1) — ONE background command instead of one wake-up per check.
 # DEV_LOAD / DEV_CORES override the measurement, DEV_WAIT_STEP / DEV_WAIT_MAX (seconds) the polling (tests).
+main() {
 set -uo pipefail
 if [[ "${1:-}" == "--wait" ]]; then
     step="${DEV_WAIT_STEP:-60}"; max="${DEV_WAIT_MAX:-600}"; waited=0
@@ -26,3 +27,5 @@ fi
 echo "load ${load:-unknown} cores $cores"
 [[ -n "$load" ]] || exit 1          # unknown load = do not add more work
 awk -v l="$load" -v c="$cores" 'BEGIN { exit !(l < c) }'
+}
+main "$@"; exit $?

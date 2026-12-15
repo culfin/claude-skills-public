@@ -69,6 +69,7 @@
 # toolchain commands (tests). Model and reasoning
 # effort come from codex-config.py (kind review; DEV_CODEX_MODEL, DEV_CODEX_EFFORT override): a
 # model or effort the Codex catalog does not know = exit 3 with the reason, never Codex's default.
+main() {
 set -uo pipefail
 RULE_REV=6      # bump when the profile changes: invalidates cached deny checks
 
@@ -372,3 +373,5 @@ rc=$?
 (( rc == 0 )) && { logrun done; exit 0; }
 (( rc == 3 )) && fallback "$(sed -n 's/^fallback: //p' <<<"$res" | head -n 1 | grep . || echo "result check gave no reason")"
 fallback "result check failed ($rc)"
+}
+main "$@"; exit $?

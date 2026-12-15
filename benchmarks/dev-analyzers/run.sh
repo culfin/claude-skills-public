@@ -11,6 +11,7 @@
 #
 # Isolation: every run starts in a fresh temp dir (no project memory, no CLAUDE.md of a project),
 # without MCP servers and skills, with read-only tools. Needs the `claude` CLI and python3.
+main() {
 set -euo pipefail
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -76,3 +77,5 @@ PY
     done
     wait
 } | tee ${OUT:+"$OUT"}
+}
+main "$@"; exit $?

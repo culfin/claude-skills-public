@@ -9,6 +9,7 @@
 #
 # Usage: run.sh [--cases 16,17] [--model sonnet] [--out FILE]      needs `claude`, `git`, `node`
 # Uses model credit. Codex: run the same prompts in a fresh read/write sandbox and judge by hand.
+main() {
 set -euo pipefail
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -105,3 +106,5 @@ PY
     done
     wait
 } | tee ${OUT:+"$OUT"}
+}
+main "$@"; exit $?

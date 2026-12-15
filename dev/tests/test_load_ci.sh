@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 # test_load_ci.sh — load-ok.sh and ci-watch.sh with stubs; no network, no real gh.
+main() {
 set -uo pipefail
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 tmp=$(mktemp -d); trap 'rm -rf "$tmp"' EXIT
@@ -154,3 +155,5 @@ PATH="$tmp/seqbin:$PATH" STUB_DIR="$tmp/seq" DEV_CI_INTERVAL=0 DEV_CI_SETTLE=0 D
 
 echo "load/ci: $fails failed"
 [[ $fails -eq 0 ]]
+}
+main "$@"; exit $?

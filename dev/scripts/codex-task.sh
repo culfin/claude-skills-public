@@ -17,5 +17,8 @@
 # by Claude) before committing. Exit 3 = `fallback: <reason>`, worktree reset unless
 # --keep-partial; then do the task with a Claude subagent.
 # Model and effort: codex-config.py, kind task.
+main() {
 here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)
 exec bash "$here/codex-build.sh" --task "$@"
+}
+main "$@"; exit $?

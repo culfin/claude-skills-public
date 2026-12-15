@@ -9,6 +9,7 @@
 # new mtime. A seed is published only when each of the three lookups ended in time and left its entry
 # (a shim can exit 0 without writing the cache). Prints nothing when no seed can be made; always exit 0.
 # DEV_XCRUN_SHIMS (default /usr/bin) and DEV_XCRUN_TIMEOUT_SEC (default 20, per lookup) are for tests.
+main() {
 set -u
 
 [[ $# -eq 1 && -x /usr/bin/xcrun && "$(uname)" == Darwin ]] || exit 0
@@ -41,3 +42,5 @@ if [[ ! -f "$seed" || ! -s "$seed" || -n "$(find "$seed" -mtime +0 2>/dev/null)"
 fi
 [[ -f "$seed" && -s "$seed" ]] && printf '%s\n' "$seed"
 exit 0
+}
+main "$@"; exit $?
