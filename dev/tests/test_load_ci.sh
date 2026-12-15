@@ -18,6 +18,14 @@ grep -qE '^load [0-9.]+ cores [0-9]+$' <<< "$real" && ok "real measurement print
 DEV_LOAD=3 DEV_CORES=10 DEV_WAIT_STEP=0 DEV_WAIT_MAX=0 bash "$here/scripts/load-ok.sh" --wait >/dev/null && ok "wait: low load returns 0" || bad "wait low"
 DEV_LOAD=30 DEV_CORES=10 DEV_WAIT_STEP=0 DEV_WAIT_MAX=0 bash "$here/scripts/load-ok.sh" --wait >/dev/null && bad "wait: high load passed" || ok "wait: capped, exit 1"
 DEV_LOAD=30 DEV_CORES=10 DEV_WAIT_STEP=1 DEV_WAIT_MAX=2 bash "$here/scripts/load-ok.sh" --wait >/dev/null && bad "wait: high load passed (2 s)" || ok "wait: polls, then exit 1"
+copy="$tmp/load-ok.sh"
+cp "$here/scripts/load-ok.sh" "$copy"
+DEV_LOAD=30 DEV_CORES=10 DEV_WAIT_STEP=1 DEV_WAIT_MAX=2 bash "$copy" --wait >/dev/null &
+load_pid=$!
+sleep 0.5
+: > "$copy"
+wait "$load_pid"
+[[ $? -eq 1 ]] && ok "wait: truncated script still exits 1" || bad "wait: truncated script did not exit 1"
 
 # ci-watch: gh stub answers from $STUB_DIR/answer (or fails if $STUB_DIR/fail exists)
 mkdir -p "$tmp/bin" "$tmp/stub"

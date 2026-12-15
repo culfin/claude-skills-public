@@ -5,11 +5,14 @@ rewritten in place (an editor, Codex, `git apply`) moves that position: the rest
 torn lines (v4.95.0: a /dev run that changed /dev crashed its own build script with a syntax error).
 Every script therefore keeps its body in `main() { ... }` and ends with `main "$@"; exit $?` on one
 line: bash parses the whole function before it runs it, and the last line ends the run before bash
-reads the file again. The behaviour is tested here for ci-watch.sh and in test_codex_build.py and
-test_codex_review.py for the build and review scripts; the guard below holds every entry script to it.
+reads the file again. The ci-watch.sh test edits the running file during git rev-parse, before the
+polling loop, and repeats the scenario on the same script without its wrapper as a negative control.
+test_codex_build.py and test_codex_review.py cover the build and review scripts. The Bash guard
+checks that every entry script defines only main before the final invocation.
 """
 import os
 import re
+import shlex
 import shutil
 import subprocess
 import tempfile
@@ -19,72 +22,126 @@ from pathlib import Path
 REPO = Path(__file__).resolve().parents[2]
 DEV = REPO / "dev"
 LAST = 'main "$@"; exit $?'
+EDIT = "# changed while it ran\n"
+CHECK_STRUCTURE = r'''
+f=$1
+src=$(sed '$d' "$f") || exit 2
+shopt -s extdebug
+set -T
+trap 'case $BASH_COMMAND in "eval \"\$src\""|"trap - DEBUG") ;; *) printf "cmd:%s\n" "$BASH_COMMAND"; false ;; esac' DEBUG
+eval "$src"
+trap - DEBUG
+declare -F | sed 's/^declare -f /fn:/'
+'''
 
 
 def entry_scripts():
     """Every tracked shell script that is run, not sourced; benchmark case code is test data."""
-    out = subprocess.run(["git", "-C", str(REPO), "ls-files", "*.sh"], capture_output=True, text=True,
-                         check=True).stdout.split()
-    return sorted(REPO / p for p in out if not re.match(r"benchmarks/[^/]+/cases/", p))
-
-
-def rewrite_in_place(path):
-    """What an editor does: the same file (inode) gets new contents, here one line more in front."""
-    text = Path(path).read_text()
-    with open(path, "w") as fh:
-        fh.write("# changed while it ran\n" + text)
+    out = subprocess.run(["git", "-C", str(REPO), "ls-files", "-z", "*.sh"],
+                         capture_output=True, check=True).stdout
+    return sorted(REPO / p for p in os.fsdecode(out).split("\0")
+                  if p and not re.match(r"benchmarks/[^/]+/cases/", p))
 
 
 class SelfEditGuard(unittest.TestCase):
+    def assert_entry_script(self, path):
+        last_line = path.read_bytes().removesuffix(b"\n").rsplit(b"\n", 1)[-1]
+        self.assertEqual(last_line, LAST.encode(), "last line")
+        syntax = subprocess.run(["bash", "-n", str(path)], stdin=subprocess.DEVNULL,
+                                capture_output=True, text=True)
+        self.assertEqual(syntax.returncode, 0, syntax.stderr)
+        structure = subprocess.run(["bash", "-c", CHECK_STRUCTURE, "check", str(path)],
+                                   stdin=subprocess.DEVNULL, capture_output=True)
+        self.assertEqual(structure.returncode, 0, structure.stderr)
+        self.assertEqual(structure.stdout, b"fn:main\n", "top-level structure")
+
     def test_every_entry_script_runs_its_body_from_one_parsed_main(self):
         scripts = entry_scripts()
         self.assertTrue(any(p.name == "codex-build.sh" for p in scripts), scripts)
         for path in scripts:
             with self.subTest(script=str(path.relative_to(REPO))):
-                lines = path.read_text().rstrip("\n").split("\n")
-                self.assertEqual(lines[-1], LAST, "last line")
-                self.assertEqual(lines[-2], "}", "the line before closes main")
-                head = [l for l in lines if l.strip() and not l.lstrip().startswith("#")]
-                self.assertEqual(head[0], "main() {", "first command defines main")
-                self.assertEqual(lines.count("main() {"), 1)
-                ok = subprocess.run(["bash", "-n", str(path)], capture_output=True, text=True)
-                self.assertEqual(ok.returncode, 0, ok.stderr)
+                self.assert_entry_script(path)
+
+    def test_guard_rejects_top_level_commands_and_extra_functions(self):
+        with tempfile.TemporaryDirectory() as t:
+            path = Path(t) / "script.sh"
+            marker = Path(t) / "marker"
+            good = "main() {\n:\n}\n"
+            samples = {
+                "command before helper": "main() {\necho main; }\nsleep 60\nhelper() {\necho h\n}\n",
+                "conditional command": good + f"if true; then touch {shlex.quote(str(marker))}; fi\n",
+                "extra function": good + "helper() {\n:\n}\n",
+            }
+            path.write_text(good + LAST + "\n")
+            self.assert_entry_script(path)
+            for name, body in samples.items():
+                with self.subTest(sample=name):
+                    path.write_text(body + LAST + "\n")
+                    with self.assertRaisesRegex(AssertionError, "top-level structure"):
+                        self.assert_entry_script(path)
+                    self.assertFalse(marker.exists())
 
 
 class CiWatchSelfEdit(unittest.TestCase):
-    def test_ci_watch_survives_an_edit_of_its_own_file(self):
+    def run_ci_watch_during_edit(self, source):
+        real_git = shutil.which("git")
+        self.assertIsNotNone(real_git)
         with tempfile.TemporaryDirectory() as t:
             base = Path(t).resolve()
             script = base / "scripts" / "ci-watch.sh"
             script.parent.mkdir()
-            shutil.copy(DEV / "scripts" / "ci-watch.sh", script)
+            script.write_text(source)
             bindir = base / "bin"
             bindir.mkdir()
-            calls = base / "calls"
-            gh = bindir / "gh"
-            # First query: the script is edited while it waits, no run yet. Later: one green run.
-            gh.write_text(
+            git = bindir / "git"
+            git.write_text(
                 "#!/usr/bin/env python3\n"
                 "import os, sys\n"
+                "from pathlib import Path\n"
+                "calls = Path(os.environ['GIT_CALLS'])\n"
+                "if not calls.exists():\n"
+                "    calls.touch()\n"
+                "    script = Path(os.environ['SELF'])\n"
+                f"    script.write_text({EDIT!r} + script.read_text())\n"
+                "os.execv(os.environ['REAL_GIT'], [os.environ['REAL_GIT'], *sys.argv[1:]])\n")
+            git.chmod(0o755)
+            gh = bindir / "gh"
+            # First query finds no run yet. Later queries find one green run.
+            gh.write_text(
+                "#!/usr/bin/env python3\n"
+                "import os\n"
                 "c = os.environ['GH_CALLS']\n"
                 "n = int(open(c).read()) if os.path.exists(c) else 0\n"
                 "open(c, 'w').write(str(n + 1))\n"
                 "if n == 0:\n"
-                "    p = os.environ['SELF']; t = open(p).read()\n"
-                "    open(p, 'w').write('# changed while it ran\\n' + t)\n"
                 "    print('[]')\n"
                 "else:\n"
                 "    print('[{\"databaseId\": 7, \"status\": \"completed\", \"conclusion\": \"success\", \"name\": \"ci\"}]')\n")
             gh.chmod(0o755)
             status = base / "status"
-            env = dict(os.environ, PATH=f"{bindir}:{os.environ['PATH']}", GH_CALLS=str(calls), SELF=str(script),
+            env = dict(os.environ, PATH=f"{bindir}:{os.environ['PATH']}", GH_CALLS=str(base / "gh-calls"),
+                       GIT_CALLS=str(base / "git-calls"), SELF=str(script), REAL_GIT=real_git,
                        DEV_CI_INTERVAL="0.2", DEV_CI_SETTLE="0", DEV_CI_NONE_AFTER="60", DEV_CI_MAX="60",
                        DEV_CI_BRANCH="", LC_ALL="C")
             p = subprocess.run(["bash", str(script), "a" * 40, str(status)], cwd=base, capture_output=True,
                                text=True, env=env, timeout=60)
-            self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
-            self.assertEqual(p.stderr, "")
-            self.assertEqual(status.read_text(), "green 7\n")
+            self.assertTrue(script.read_text().startswith(EDIT))
+            return p, status.read_text() if status.exists() else None
+
+    def test_ci_watch_survives_an_edit_of_its_own_file(self):
+        result, status = self.run_ci_watch_during_edit((DEV / "scripts" / "ci-watch.sh").read_text())
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertEqual(result.stderr, "")
+        self.assertEqual(status, "green 7\n")
+
+    def test_unwrapped_ci_watch_breaks_when_edited(self):
+        # Negative control: the same script without its main wrapper (the code before v4.96.0).
+        lines = (DEV / "scripts" / "ci-watch.sh").read_text().rstrip("\n").split("\n")
+        self.assertEqual(lines[-2:], ["}", LAST])
+        unwrapped = [l for l in lines[:-2] if l != "main() {"]
+        self.assertEqual(len(unwrapped), len(lines) - 3)
+        result, status = self.run_ci_watch_during_edit("\n".join(unwrapped) + "\n")
+        self.assertNotEqual((status, result.stderr), ("green 7\n", ""))
 
 
 if __name__ == "__main__":
