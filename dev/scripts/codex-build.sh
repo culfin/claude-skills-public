@@ -416,7 +416,8 @@ run_codex() {
     # per-user seed (xcrun-seed.sh); without one Codex fills it on the first call.
     if [[ -x /usr/bin/xcrun && "$(uname)" == Darwin ]]; then
         seed=$("$here/xcrun-seed.sh" "$home")
-        [[ -n "$seed" ]] && cp "$seed" "$tmp/xcrun_db"
+        # A failed copy must not leave a truncated cache: xcrun then starts an empty one itself.
+        [[ -n "$seed" ]] && { cp "$seed" "$tmp/xcrun_db.part" && mv -f "$tmp/xcrun_db.part" "$tmp/xcrun_db" || rm -f "$tmp/xcrun_db.part"; }
         xdb=", xcrun_db=$(q "$tmp/xcrun_db")"
     fi
     set -m      # own process group, so the watchdog and the trap reach every Codex child

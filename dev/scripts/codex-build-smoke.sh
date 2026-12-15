@@ -3,9 +3,8 @@
 #
 #   codex-build-smoke.sh [--keep] [--only positive|negative]
 #
-# Costs Codex quota (2 builds plus a permission check if no cached pass matches).
-# The smoke uses a private xcrun seed and copies the user's permission-check cache.
-# Never part of the test suite. Builds under `mktemp -d`: a main
+# Costs Codex quota (first run: permission check + 2 builds; later runs: 2 builds, the check is
+# cached per binary and version). Never part of the test suite. Builds under `mktemp -d`: a main
 # checkout with ROADMAP.md `defaults.builder: codex`, a linked phase worktree inside it
 # (.worktrees/phase-1) and an untracked `.env` symlink in the worktree to the main checkout's
 # ignored `.env.real`, the pilot layout. Two cases:
@@ -35,10 +34,7 @@ done
 export DEV_CODEX_EFFORT="${DEV_CODEX_EFFORT:-low}"
 base=$(mktemp -d "${TMPDIR:-/tmp}/codex-build-smoke-XXXXXX") && base=$(cd "$base" && pwd -P) || exit 1
 [[ -n "$keep" ]] || trap 'rm -rf "$base"' EXIT
-pass_cache="${XDG_CACHE_HOME:-$HOME/.cache}/dev-codex-build"
-export XDG_CACHE_HOME="$base/cache"
-mkdir -p "$XDG_CACHE_HOME" || exit 1
-[[ -d "$pass_cache" ]] && cp -R "$pass_cache" "$XDG_CACHE_HOME"
+trap 'exit 130' INT; trap 'exit 143' TERM      # through the EXIT trap: bash skips it on a plain signal
 fails=0
 check() { if eval "$2"; then echo "ok    $1"; else echo "FAIL  $1"; fails=$((fails + 1)); fi; }
 

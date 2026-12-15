@@ -178,7 +178,8 @@ scratch="$work/scratch"; mkdir -p "$scratch"            # Codex's $TMPDIR: the o
 xdb=
 if [[ -x /usr/bin/xcrun && "$(uname)" == Darwin ]]; then
     seed=$("$here/xcrun-seed.sh" "$HOME")
-    [[ -n "$seed" ]] && cp "$seed" "$scratch/xcrun_db"
+    # A failed copy must not leave a truncated cache: xcrun then starts an empty one itself.
+    [[ -n "$seed" ]] && { cp "$seed" "$scratch/xcrun_db.part" && mv -f "$scratch/xcrun_db.part" "$scratch/xcrun_db" || rm -f "$scratch/xcrun_db.part"; }
     xdb=", xcrun_db=$(q "$scratch/xcrun_db")"
 fi
 

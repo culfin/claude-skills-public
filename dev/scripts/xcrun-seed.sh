@@ -16,16 +16,18 @@ if [[ ! -f "$seed" || ! -s "$seed" || -n "$(find "$seed" -mtime +0 2>/dev/null)"
     tmp=
     trap '[[ -z "$tmp" ]] || rm -rf -- "$tmp"' EXIT
     trap 'exit 0' HUP INT TERM
-    # Let mktemp report the directory to the cleanup trap even on a group signal.
     # Temp dirs a killed run left behind (SIGKILL skips the trap).
     find "$dir" -maxdepth 1 -type d -name 'xcrun-??????' -mtime +0 -exec rm -rf {} + 2>/dev/null
+    # Let mktemp report the directory to the cleanup trap even on a group signal.
     if mkdir -p -m 700 -- "$dir" 2>/dev/null &&
        tmp=$(trap '' HUP INT TERM; exec mktemp -d "$dir/xcrun-XXXXXX" 2>/dev/null); then
         # A new file gets a fresh mtime and the rename publishes all entries together.
+        # Published only when every lookup worked: else the old seed stays, or there is none.
+        ok=1
         for tool in git python3 make; do
-            xcrun_db="$tmp/xcrun-db" "/usr/bin/$tool" --version </dev/null >/dev/null 2>&1
+            xcrun_db="$tmp/xcrun-db" "/usr/bin/$tool" --version </dev/null >/dev/null 2>&1 || ok=
         done
-        if [[ -s "$tmp/xcrun-db" && ! -d "$seed" ]]; then
+        if [[ -n "$ok" && -s "$tmp/xcrun-db" && ! -d "$seed" ]]; then
             mv -f -- "$tmp/xcrun-db" "$seed" 2>/dev/null
         fi
     fi

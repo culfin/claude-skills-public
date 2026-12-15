@@ -397,6 +397,8 @@ class CodexReviewTests(unittest.TestCase):
 
     @unittest.skipUnless(sys.platform == "darwin" and os.path.exists("/usr/bin/xcrun"), "macOS xcrun")
     def test_two_reviews_at_once_each_hand_codex_a_full_cache(self):
+        # Does not force the interleaving (xcrun has no hook for that); the half-built state itself
+        # is caught by test_xcrun_seed_is_never_seen_half_built. This one guards the end state.
         procs = [subprocess.Popen(self.args(self.out.with_name(f"review-{i}.md")), cwd=self.root,
                                   stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
                                   env=self.env()) for i in range(2)]
