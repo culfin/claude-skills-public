@@ -1269,9 +1269,22 @@ def test_a_replayed_live_merge_end_after_told_changes_nothing(tmp_path):
     assert "closed already" in report(tmp_path, LIVE_DONE).stdout
 
 
-def test_a_replayed_live_done_after_told_repeats_no_warning(tmp_path):
+def test_a_late_live_done_after_told_still_relays_its_warning_but_no_notice(tmp_path):
+    # a warning may be new (a correction after the close); repeating one beats losing one
     live_merge(tmp_path)
-    report(tmp_path, LIVE_DONE + "\nWarning: disk almost full")
+    report(tmp_path, LIVE_DONE)
     reg(tmp_path, "told", "shop", "22")
-    again = report(tmp_path, LIVE_DONE + "\nWarning: disk almost full").stdout
-    assert "closed already" in again and "tell the owner" not in again
+    again = report(tmp_path, LIVE_DONE + "\nWarning: rollback target gone").stdout
+    assert "closed already" in again and "tell the owner, verbatim: Warning: rollback target gone" in again
+    assert "tell the owner in one line" not in again and "close_task" not in again
+
+
+def test_a_green_merge_end_after_a_red_one_with_the_same_sha_still_goes_live(tmp_path):
+    started(tmp_path)
+    merged(tmp_path, 8, "--on-main", "yes", "--live", "yes", "--sha", "c0ffee1")
+    report(tmp_path, "DONE from phase-22: live red, rolled back to beef042, checks green; PR none; CI none pending; "
+                     "open debug task; own calls none")
+    reg(tmp_path, "told", "shop", "22")
+    out = merged(tmp_path, 0, "--on-main", "yes", "--live", "yes", "--sha", "c0ffee1").stdout
+    assert "closed already" not in out and "merged as c0ffee1" in out
+    assert data(tmp_path)["tasks"][0]["status"] == "live"
