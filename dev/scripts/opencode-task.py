@@ -163,6 +163,21 @@ def git(top, *args, check=False, text=True):
     return r
 
 
+class GitPathError(Exception):
+    pass
+
+
+def git_path(top, option, label):
+    r = git(top, "rev-parse", option, text=False)
+    path = os.fsdecode(r.stdout.removesuffix(b"\n"))
+    if r.returncode or not path:
+        raise GitPathError("not a git worktree" if option == "--show-toplevel" else f"cannot read {label} path")
+    resolved = os.path.realpath(os.path.join(top, path))
+    if any(break_char in value for value in (path, resolved) for break_char in "\n\r"):
+        raise GitPathError(f"{label} path contains a line break")
+    return resolved
+
+
 # ---- machine-specific settings -----------------------------------------------------------------------------------
 
 def config_path():
@@ -569,12 +584,35 @@ def reset(top, head, ignored_before):
 
 
 def fingerprint(top):
-    """Git config and hooks as they are: a model that edits either has changed what later git commands run."""
-    # `branch.*` is written by `git push -u` of a sibling task or the lead: not a change of what git runs
-    cfg = "\n".join(l for l in git(top, "config", "--local", "--list").stdout.splitlines()
-                    if not l.lower().startswith("branch."))
-    common = git(top, "rev-parse", "--git-common-dir").stdout.strip()
-    common = common if os.path.isabs(common) else os.path.join(top, common)
+    """Verify the worktree root and fingerprint the git directories, config and hooks."""
+    try:
+        if git_path(top, "--show-toplevel", "worktree") != top:
+            return "unreadable: worktree root changed"
+        gitdir = git_path(top, "--absolute-git-dir", "git dir")
+        common = git_path(top, "--git-common-dir", "git common dir")
+    except GitPathError as exc:
+        return f"unreadable: {exc}"
+    # Git rejects `--worktree` in linked worktrees unless this extension is enabled.
+    extension = git(top, "config", "--local", "--type=bool", "--default=false", "--get", "extensions.worktreeConfig")
+    if extension.returncode:
+        return "unreadable: worktree config extension"
+    configs = []
+    scopes = ("local", "worktree") if extension.stdout == "true\n" else ("local",)
+    for scope in scopes:
+        if scope == "worktree":
+            try:
+                # Only a missing file is empty. A dangling symlink must still reach Git.
+                os.lstat(os.path.join(gitdir, "config.worktree"))
+            except FileNotFoundError:
+                configs.append([b""])
+                continue
+            except OSError:
+                return "unreadable: worktree git config"
+        result = git(top, "config", f"--{scope}", "--list", "--null", "--includes", text=False)
+        if result.returncode:
+            return f"unreadable: {scope} git config"
+        # A sibling task or the lead can update branch tracking with `git push -u`.
+        configs.append([entry for entry in result.stdout.split(b"\0") if not entry.lower().startswith(b"branch.")])
     hooks = []
     hdir = os.path.join(common, "hooks")
     if os.path.isdir(hdir):
@@ -584,7 +622,23 @@ def fingerprint(top):
                 hooks.append((n, st.st_size, int(st.st_mtime)))
             except OSError:
                 pass
-    return hashlib.sha256((cfg + repr(hooks)).encode()).hexdigest()
+    return hashlib.sha256(repr((gitdir, common, configs, hooks)).encode()).hexdigest()
+
+
+def git_layout_change(top, before_branch, before_fp):
+    try:
+        branch = git(top, "symbolic-ref", "-q", "HEAD")
+        # A detached HEAD returns 1; other failures leave the layout unverified.
+        if branch.returncode not in (0, 1) or before_branch.returncode not in (0, 1):
+            return "cannot read git branch"
+        if branch.stdout.strip() != before_branch.stdout.strip():
+            return "branch changed"
+        current_fp = fingerprint(top)
+    except (OSError, UnicodeError):
+        return "cannot read git layout"
+    if current_fp != before_fp or current_fp.startswith("unreadable:"):
+        return "git config changed"
+    return None
 
 
 def kill_group(pgid):
@@ -598,12 +652,10 @@ def kill_group(pgid):
 
 # ---- one opencode call ---------------------------------------------------------------------------------------------
 
-def run_model(a, ctx, alias):
+def run_model(ctx, alias, before_branch, before_fp):
     """Runs one model once; returns the attempt dict {alias, model, result, detail, ...}."""
     model = ALIASES.get(alias, alias)
     top, head = ctx["top"], ctx["head"]
-    before = {"branch": git(top, "symbolic-ref", "-q", "HEAD").stdout.strip(), "fp": fingerprint(top),
-              "ignored": ctx["ignored"]}
     prompt = (PREAMBLE.replace("{machine}", os.path.join(os.path.dirname(os.path.abspath(__file__)), "machine.py"))
               .replace("<repo>", ctx["repo_name"]).replace("{holder}", f"kimi-{os.getpid()}") + ctx["brief"])
     cmd = [ctx["bin"], "run", "--standalone", "--auto", "--archived", "--format", "json", "-m", model, prompt]
@@ -658,14 +710,11 @@ def run_model(a, ctx, alias):
     errs = error_events(events) or stderr_errors(stderr)
     att["error_text"] = one_line(errs[-1].get("message") or err_text(errs[-1])) if errs else ""
     # git first: whatever the outcome, the model must not have moved HEAD, the branch or the git config
-    now_branch = git(top, "symbolic-ref", "-q", "HEAD").stdout.strip()
+    change = git_layout_change(top, before_branch, before_fp)
+    if change:
+        att.update(result="unsafe", detail=change)
+        return att
     new_head = git(top, "rev-parse", "HEAD").stdout.strip()
-    if now_branch != before["branch"]:
-        att.update(result="unsafe", detail="branch changed")
-        return att
-    if fingerprint(top) != before["fp"]:
-        att.update(result="unsafe", detail="git config changed")
-        return att
     if new_head != head:
         if git(top, "merge-base", "--is-ancestor", head, new_head).returncode != 0:
             att.update(result="unsafe", detail="branch changed")
@@ -706,16 +755,26 @@ def cmd_run(a):
     models = resolve_models(a.models)
     if models is None:
         return bad("--models takes aliases (kimi, hy4) or opencode-go/<model> ids")
+    for label, path in (("--brief", a.brief), ("--out", a.out)):
+        if "\n" in path or "\r" in path:
+            return bad(f"{label} path contains a line break")
     if not os.path.isfile(a.brief):
         return bad("no such --brief file")
     if os.path.getsize(a.brief) > MAX_BRIEF:
         return bad(f"--brief above {MAX_BRIEF} bytes")
-    if not os.path.isdir(os.path.dirname(os.path.abspath(a.out))):
+    out_dir = os.path.dirname(a.out) or "."
+    if not os.path.isdir(out_dir):
         return bad("no directory for --out")
-    r = git(".", "rev-parse", "--show-toplevel")
-    if r.returncode:
-        return bad("not a git worktree")
-    top = os.path.realpath(r.stdout.strip())
+    # Resolve symlinks before interpreting any subsequent `..`.
+    out_dir = os.path.realpath(out_dir)
+    if "\n" in out_dir or "\r" in out_dir:
+        return bad("--out path contains a line break")
+    out = os.path.join(out_dir, os.path.basename(a.out))
+    top = git_path(".", "--show-toplevel", "worktree")
+    gitdir = git_path(top, "--absolute-git-dir", "git dir")
+    repo = git_path(top, "--git-common-dir", "git common dir")
+    if any(os.path.commonpath((os.path.normpath(out), path)) == path for path in (gitdir, repo)):
+        return bad("--out inside git metadata")
     commit = git(top, "rev-parse", "--verify", "--quiet", f"{a.head}^{{commit}}").stdout.strip()
     if not commit:
         return bad("unknown --head")
@@ -723,12 +782,9 @@ def cmd_run(a):
         return bad("worktree is not at --head")
     if git(top, "status", "--porcelain", "-uall").stdout.strip():
         return bad("worktree has uncommitted changes")
-    out = os.path.join(os.path.realpath(os.path.dirname(os.path.abspath(a.out))), os.path.basename(a.out))
     if (out + os.sep).startswith(top + os.sep):
         return bad("--out inside the worktree")
     limit_sec = int(os.environ.get("DEV_OPENCODE_TIMEOUT_SEC") or a.timeout_min * 60)
-    common = git(top, "rev-parse", "--git-common-dir").stdout.strip()
-    repo = os.path.realpath(common if os.path.isabs(common) else os.path.join(top, common))
     with open(a.brief, encoding="utf-8", errors="replace") as fh:
         brief = fh.read()
 
@@ -793,7 +849,7 @@ def cmd_run(a):
     ctx = {"top": top, "head": commit, "brief": brief, "bin": binary, "env": child_env(key), "sandbox": sandbox,
            "cfg": cfg, "repo_name":
            os.path.basename(os.path.dirname(repo) if os.path.basename(repo) == ".git" else repo),
-           "limit_sec": limit_sec, "ignored": ignored}
+           "limit_sec": limit_sec}
     tried, limited = [], []
     for alias in models:
         if alias in limited:                       # skipped below: the quota meters are used up
@@ -804,9 +860,16 @@ def cmd_run(a):
             tried.append(f"{alias} (skipped: limit reported {stamp:%H:%M} UTC, no call for an hour)")
             limited.append(alias)
             continue
+        before = None
         try:
-            att = run_model(a, ctx, alias)
+            before = git(top, "symbolic-ref", "-q", "HEAD"), fingerprint(top)
+            if before[1].startswith("unreadable:"):
+                return bad(before[1])
+            att = run_model(ctx, alias, *before)
         except (Interrupted, KeyboardInterrupt):
+            change = git_layout_change(top, *before) if before else "cannot verify git layout"
+            if change:
+                return finish(3, f"interrupted, unsafe: {change} - worktree left as it is", None, tried)
             reset(top, commit, ignored)
             return finish(3, "interrupted", None, tried)
         snap, _ = snapshot(key, cfg)
@@ -927,6 +990,8 @@ def main(argv=None):
         signal.signal(sig, _interrupt)
     try:
         return cmd_run(a)
+    except GitPathError as exc:
+        return bad(str(exc))
     except Exception as exc:                       # the caller reads exit 3 as "do it with Claude"; never a traceback
         say(f"fallback: crash (script: {one_line(f'{type(exc).__name__}: {exc}')})")
         return 3

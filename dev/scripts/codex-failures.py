@@ -92,8 +92,11 @@ def reason_class(reason):
 
 def common_dir(repo):
     r = subprocess.run(["git", "-C", repo, "rev-parse", "--path-format=absolute", "--git-common-dir"],
-                       capture_output=True, text=True)
-    return os.path.realpath(r.stdout.strip()) if r.returncode == 0 and r.stdout.strip() else None
+                       capture_output=True)
+    path = r.stdout.removesuffix(b"\n")
+    if r.returncode or not path or b"\n" in path or b"\r" in path:
+        return None
+    return os.path.realpath(os.fsdecode(path))
 
 
 def parse_now(value):

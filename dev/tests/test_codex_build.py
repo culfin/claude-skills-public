@@ -993,6 +993,133 @@ class CodexBuildTests(unittest.TestCase):
         self.assertEqual(rc, 3, out + err)
         self.assertIn("sensitive path: dev/scripts/xcrun-seed.sh", out)
 
+    def own_dev_scripts(self):
+        """Commits /dev's scripts into self.root, so the checker in it treats self.root as its own repository."""
+        shutil.copytree(DEV / "scripts", self.root / "dev" / "scripts",
+                        ignore=shutil.ignore_patterns("__pycache__", "xcrun-seed.sh"))
+        with open(self.root / ".gitignore", "a") as fh:
+            fh.write("__pycache__/\n")
+        git(self.root, "add", "-A")
+        git(self.root, "commit", "-qm", "dev scripts")
+        self.head = git(self.root, "rev-parse", "HEAD").strip()
+        return self.root / "dev" / "scripts" / "codex-task.sh"
+
+    def test_task_in_an_own_worktree_whose_path_has_edge_white_space(self):
+        own_task = self.own_dev_scripts()
+        main = self.root
+        for i, name in enumerate(("main-wt ", " main-wt", "main-wt\t")):
+            with self.subTest(worktree=name):
+                wt = self.base / name
+                git(main, "worktree", "add", "-q", "-b", f"phase-{i}", str(wt), self.head)
+                self.root = wt
+                try:
+                    rc, out, err = self.run_build("xcrunseed", ["--allow", "*"], script=own_task)
+                    self.assertEqual(rc, 0, out + err)
+                    self.assertIn("?? dev/scripts/xcrun-seed.sh", self.status())
+                finally:
+                    self.root = main
+
+    def test_task_never_works_on_a_neighbour_whose_path_lacks_the_final_line_break(self):
+        """A worktree at `repo<newline>` beside /dev's own `repo`: `$(…)` drops trailing newlines, so the build
+        must not take `repo` (another repository, the checker's own) for the worktree."""
+        own_task = self.own_dev_scripts()
+        other = self.base / "repo\n"             # a clone: same commits, its own git directory
+        git(self.base, "clone", "-q", str(self.root), str(other))
+        own_root, self.root = self.root, other
+        before = git(own_root, "status", "--porcelain", "-uall")
+        self.out.write_text("keep\n")
+        rc, out, err = self.run_build("xcrunseed", ["--allow", "*"], script=own_task)
+        self.assertEqual(rc, 2, out + err)
+        self.assertIn("line break", err)
+        self.assertEqual(self.out.read_text(), "keep\n")
+        self.assertEqual(git(own_root, "status", "--porcelain", "-uall"), before)
+        self.assertFalse((own_root / "dev" / "scripts" / "xcrun-seed.sh").exists())
+        self.assertEqual(git(other, "status", "--porcelain", "-uall"), "")
+
+    def test_task_refuses_a_worktree_whose_path_ends_in_a_carriage_return(self):
+        other = self.base / "repo\r"
+        git(self.base, "clone", "-q", str(self.root), str(other))
+        self.root = other
+        self.out.write_text("keep\n")
+        rc, out, err = self.run_build("edit", ["--allow", "*"], script=TASK)
+        self.assertEqual(rc, 2, out + err)
+        self.assertIn("line break", err)
+        self.assertEqual(self.out.read_text(), "keep\n")
+        self.assertEqual(git(other, "status", "--porcelain", "-uall"), "")
+
+    def test_an_out_folder_ending_in_a_line_break_never_touches_its_neighbour(self):
+        near, far = self.base / "outdir", self.base / "outdir\n"
+        near.mkdir()
+        far.mkdir()
+        (near / "report.md").write_text("neighbour\n")
+        self.out = far / "report.md"
+        rc, out, err = self.run_build("edit")
+        self.assertEqual(rc, 2, out + err)
+        self.assertEqual((near / "report.md").read_text(), "neighbour\n")
+        self.assertEqual(self.status(), "")
+
+    def test_an_out_name_ending_in_a_line_break_never_touches_its_neighbour(self):
+        near = self.base / "report.md"
+        near.write_text("neighbour\n")
+        self.out = self.base / "report.md\n"
+        rc, out, err = self.run_build("edit")
+        self.assertEqual(rc, 2, out + err)
+        self.assertEqual(near.read_text(), "neighbour\n")
+        self.assertEqual(self.status(), "")
+
+    def test_an_out_through_a_symlink_to_a_folder_with_a_line_break_is_refused(self):
+        far = self.base / "outdir\n"
+        far.mkdir()
+        (self.base / "lnk").symlink_to(far, target_is_directory=True)
+        self.out = self.base / "lnk" / "report.md"
+        rc, out, err = self.run_build("edit")
+        self.assertEqual(rc, 2, out + err)
+        self.assertEqual(self.calls(), [])
+        self.assertFalse((far / "report.md").exists())
+
+    def test_an_out_with_a_trailing_slash_is_refused(self):
+        (self.base / "outdir").mkdir()
+        self.out = f"{self.base}/outdir/report.md/"
+        rc, out, err = self.run_build("edit")
+        self.assertEqual(rc, 2, out + err)
+        self.assertEqual(self.calls(), [])
+
+    def test_an_out_folder_named_dash_is_the_folder_not_the_previous_directory(self):
+        (self.root / "-").mkdir()
+        with open(self.root / ".git" / "info" / "exclude", "a") as fh:
+            fh.write("-/\n")
+        sibling = self.base / "sibling"
+        sibling.mkdir()
+        (sibling / "report").write_text("neighbour\n")
+        self.out = Path("-/report")
+        rc, out, err = self.run_build("edit", OLDPWD=str(sibling))
+        self.assertEqual(rc, 2, out + err)
+        self.assertIn("--out inside the worktree", err)
+        self.assertEqual((sibling / "report").read_text(), "neighbour\n")
+
+    def test_an_out_inside_a_separate_git_dir_is_refused(self):
+        meta, clone = self.base / "meta", self.base / "clone"
+        git(self.base, "clone", "-q", f"--separate-git-dir={meta}", str(self.root), str(clone))
+        self.root = clone
+        head = (meta / "HEAD").read_text()
+        self.out = meta / "HEAD"
+        rc, out, err = self.run_build("edit")
+        self.assertEqual(rc, 2, out + err)
+        self.assertEqual((meta / "HEAD").read_text(), head)
+
+    def test_a_git_dir_with_a_line_break_is_refused(self):
+        for name in ("me\nta", "me\rta"):
+            with self.subTest(repr(name)):
+                clone = self.base / f"clone-{len(name)}-{name.encode().hex()}"
+                git(self.base, "clone", "-q", f"--separate-git-dir={self.base / name}", str(self.main), str(clone))
+                self.root = clone
+                self.out.write_text("keep\n")
+                rc, out, err = self.run_build("edit")
+                self.assertEqual(rc, 2, out + err)
+                self.assertIn("line break", err)
+                self.assertEqual(self.out.read_text(), "keep\n")
+                self.assertEqual(git(clone, "status", "--porcelain", "-uall"), "")
+
     def test_task_hook_change_is_refused(self):
         rc, out, err = self.run_build("hooks", ["--allow", "*"], script=TASK)
         self.assertEqual(rc, 3, out + err)

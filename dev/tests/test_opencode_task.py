@@ -110,6 +110,23 @@ FAKE = textwrap.dedent('''\
         subprocess.run(["git", "add", "c.txt"], check=True)
         subprocess.run(["git", "-c", "user.email=a@b.c", "-c", "user.name=x", "commit", "-qm", "model commit"], check=True)
         open("d.txt", "w").write("d\\n")
+    elif mode == "relink":          # points the worktree's .git file at another git dir
+        open("a.txt", "w").write("a\\n")
+        open(".git", "w").write("gitdir: " + os.environ["FAKE_RELINK"] + "\\n")
+    elif mode == "relinksleep":     # repoints .git, then works on until it is stopped
+        open("a.txt", "w").write("a\\n")
+        open(".git", "w").write("gitdir: " + os.environ["FAKE_RELINK"] + "\\n")
+        time.sleep(300)
+    elif mode == "wtcfg":           # moves the worktree root through worktree-only config
+        open("a.txt", "w").write("a\\n")
+        subprocess.run(["git", "config", "--worktree", "core.worktree", os.environ["FAKE_RELINK"]], check=True)
+        time.sleep(float(os.environ.get("FAKE_SLEEP", "0")))
+    elif mode == "wtkey":           # a worktree-only key that does not move the root
+        open("a.txt", "w").write("a\\n")
+        subprocess.run(["git", "config", "--worktree", "core.hooksPath", "/tmp/x"], check=True)
+    elif mode == "incl":            # writes into a config file the caller's config already includes
+        open("a.txt", "w").write("a\\n")
+        open(os.environ["FAKE_RELINK"], "a").write("[core]\\n\\thooksPath = /tmp/x\\n")
     elif mode == "config":
         open("a.txt", "w").write("a\\n")
         subprocess.run(["git", "config", "core.hooksPath", "/tmp/x"], check=True)
@@ -256,6 +273,47 @@ class OpencodeTaskTests(unittest.TestCase):
         return git(self.work, "status", "--porcelain", "-uall").stdout
 
     # ---- the normal run -------------------------------------------------------------------------------------------
+
+    def test_a_worktree_whose_path_has_edge_white_space_is_the_one_worked_on(self):
+        # self.work ("work") is the neighbour; the task runs in "work " or " work" and must never touch it.
+        for i, name in enumerate(("work ", " work", "work\t")):
+            with self.subTest(worktree=name):
+                wt = self.t / name
+                git(self.repo, "worktree", "add", "-q", "--detach", str(wt), self.head)
+                self.log.unlink(missing_ok=True)
+                r = self.run_task(cwd=wt)
+                self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+                self.assertEqual(os.path.realpath(self.calls()[0]["cwd"]), os.path.realpath(wt))
+                self.assertIn("?? a.txt", git(wt, "status", "--porcelain", "-uall").stdout)
+                self.assertEqual(self.status(), "")
+
+    def test_a_worktree_whose_path_ends_in_a_line_break_is_refused(self):
+        for name in ("work\n", "work\r"):              # the neighbour "work" is self.work
+            with self.subTest(worktree=repr(name)):
+                wt = self.t / name
+                git(self.repo, "worktree", "add", "-q", "--detach", str(wt), self.head)
+                self.out.write_text("keep\n")
+                r = self.run_task(cwd=wt)
+                self.assertEqual(r.returncode, 2, r.stdout + r.stderr)
+                self.assertIn("line break", r.stdout + r.stderr)
+                self.assertEqual(self.out.read_text(), "keep\n")
+                self.assertEqual(self.calls(), [])
+                self.assertEqual(self.status(), "")
+                self.assertEqual(git(wt, "status", "--porcelain", "-uall").stdout, "")
+
+    def test_a_common_dir_that_cannot_be_read_after_the_run_changes_the_fingerprint(self):
+        # A git layout that turns unreadable while the model ran is a change (unsafe, exit 3), not a call error.
+        import importlib.util
+        spec = importlib.util.spec_from_file_location("oct_fp", SCRIPT)
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+        before = mod.fingerprint(str(self.work))
+
+        def broken(*a, **k):
+            raise mod.GitPathError("git common dir path contains a line break")
+        mod.git_path = broken
+        self.assertNotEqual(mod.fingerprint(str(self.work)), before)
+
 
     def test_done_leaves_changes_uncommitted_and_reports(self):
         r = self.run_task()
@@ -407,6 +465,44 @@ class OpencodeTaskTests(unittest.TestCase):
             self.assertIn(word, r.stdout)
             git(self.work, "checkout", "-q", "--detach", self.head, check=False)
             git(self.work, "branch", "-D", "other", check=False)
+
+    def test_a_worktree_relinked_to_another_git_dir_is_unsafe_and_kept(self):
+        other = self.t / "work2"
+        git(self.repo, "worktree", "add", "-q", "--detach", str(other), self.head)
+        bent = self.t / "me\nta"                   # a real git dir whose path has a line break
+        git(self.t, "clone", "-q", f"--separate-git-dir={bent}", str(self.repo), str(self.t / "bent-clone"))
+        for target in (self.repo / ".git" / "worktrees" / "work2", bent):
+            with self.subTest(target=repr(str(target))):
+                (self.work / ".git").write_text(f"gitdir: {self.repo / '.git' / 'worktrees' / 'work'}\n")
+                git(self.work, "clean", "-qfd")
+                r = self.run_task(env={"FAKE_kimi": "relink", "FAKE_RELINK": str(target),
+                                       "DEV_OPENCODE_PASS_ENV": self.env["DEV_OPENCODE_PASS_ENV"] + ",FAKE_RELINK"})
+                self.assertEqual(r.returncode, 3, r.stdout + r.stderr)
+                self.assertIn("unsafe", r.stdout + self.out.read_text())
+                self.assertTrue((self.work / "a.txt").exists())        # left for the caller to inspect
+
+    def test_an_out_path_through_a_symlink_and_dot_dot_is_where_the_file_system_puts_it(self):
+        a, b = self.t / "A", self.t / "B"
+        (b / "sub").mkdir(parents=True)
+        a.mkdir()
+        (a / "link").symlink_to(b / "sub")
+        self.out = Path(f"{a}/link/../report")
+        r = self.run_task()
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertTrue((b / "report").exists())
+        self.assertFalse((a / "report").exists())
+
+    def test_a_git_dir_with_a_line_break_is_refused(self):
+        for i, name in enumerate(("me\nta", "me\rta")):
+            with self.subTest(repr(name)):
+                clone = self.t / f"clone{i}"
+                git(self.t, "clone", "-q", f"--separate-git-dir={self.t / name}", str(self.repo), str(clone))
+                self.out.write_text("keep\n")
+                r = self.run_task(cwd=clone)
+                self.assertEqual(r.returncode, 2, r.stdout + r.stderr)
+                self.assertIn("line break", r.stdout + r.stderr)
+                self.assertEqual(self.out.read_text(), "keep\n")
+                self.assertEqual(self.calls(), [])
 
     def test_new_ignored_paths_removed_on_fallback_old_ones_stay(self):
         (self.work / "node_modules").mkdir()
@@ -575,6 +671,126 @@ class OpencodeTaskTests(unittest.TestCase):
         self.assertEqual(self.status(), "")
         ps = subprocess.run(["ps", "-axo", "command"], capture_output=True, text=True).stdout
         self.assertNotIn(f"sleep {secs}", ps)
+
+    def test_an_interrupt_after_the_worker_relinked_git_resets_nothing(self):
+        import signal
+        import time
+        other = self.t / "work2"
+        git(self.repo, "worktree", "add", "-q", "--detach", str(other), self.head)
+        (other / "m.py").write_text("x = 2\n")                 # the other worktree's own uncommitted work
+        e = dict(self.env, FAKE_kimi="relinksleep", FAKE_RELINK=str(self.repo / ".git" / "worktrees" / "work2"),
+                 DEV_OPENCODE_PASS_ENV=self.env["DEV_OPENCODE_PASS_ENV"] + ",FAKE_RELINK")
+        args = [sys.executable, str(SCRIPT), "run", "--brief", str(self.brief), "--head", self.head, "--out",
+                str(self.out)]
+        p = subprocess.Popen(args, cwd=str(self.work), env=e, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                             text=True)
+        for _ in range(100):
+            if (self.work / ".git").read_text().strip().endswith("work2"):
+                break
+            time.sleep(0.1)
+        time.sleep(0.3)
+        p.send_signal(signal.SIGTERM)
+        out, err = p.communicate(timeout=30)
+        self.assertEqual(p.returncode, 3, out + err)
+        self.assertIn("unsafe", out)
+        self.assertTrue((self.work / "a.txt").exists())          # left for the caller to inspect
+        self.assertEqual((other / "m.py").read_text(), "x = 2\n")
+
+    def test_path_arguments_with_a_line_break_are_refused(self):
+        for name in ("out.md\n", "out\r.md"):
+            with self.subTest(repr(name)):
+                git(self.work, "clean", "-qfd")
+                self.out = self.t / name
+                r = self.run_task()
+                self.assertEqual(r.returncode, 2, r.stdout + r.stderr)
+                self.assertIn("line break", r.stdout + r.stderr)
+                self.assertFalse((self.t / name).exists())
+                self.assertEqual(self.calls(), [])
+
+    def test_an_out_inside_git_metadata_is_refused(self):
+        admin = self.repo / ".git" / "worktrees" / "work"
+        (admin / "sub").mkdir()
+        (self.t / "link").symlink_to(admin / "sub", target_is_directory=True)
+        head = admin / "HEAD"
+        before = head.read_text()
+        for out in (head, Path(f"{self.t}/link/../HEAD")):      # the second only through the symlink
+            with self.subTest(str(out)):
+                self.out = out
+                r = self.run_task(env={"OPENCODE_API_KEY": None})
+                self.assertEqual(r.returncode, 2, r.stdout + r.stderr)
+                self.assertEqual(head.read_text(), before)
+
+    def test_a_worktree_moved_by_worktree_config_is_unsafe_and_resets_nothing(self):
+        import signal
+        import time
+        other = self.t / "work2"
+        git(self.repo, "worktree", "add", "-q", "--detach", str(other), self.head)
+        git(self.repo, "config", "extensions.worktreeConfig", "true")
+        pass_env = self.env["DEV_OPENCODE_PASS_ENV"] + ",FAKE_RELINK,FAKE_SLEEP"
+        for sleep in ("0", "300"):
+            with self.subTest(interrupted=sleep != "0"):
+                (self.repo / ".git" / "worktrees" / "work" / "config.worktree").write_text("")
+                git(self.work, "clean", "-qfd")
+                if os.path.exists(self.out):
+                    os.remove(self.out)
+                (other / "m.py").write_text("x = 2\n")
+                e = dict(self.env, FAKE_kimi="wtcfg", FAKE_RELINK=str(other.resolve()), FAKE_SLEEP=sleep,
+                         DEV_OPENCODE_PASS_ENV=pass_env)
+                p = subprocess.Popen([sys.executable, str(SCRIPT), "run", "--brief", str(self.brief), "--head",
+                                      self.head, "--out", str(self.out), "--models", "kimi"],
+                                     cwd=str(self.work), env=e, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                                     text=True)
+                if sleep != "0":
+                    cfg = self.repo / ".git" / "worktrees" / "work" / "config.worktree"
+                    for _ in range(100):
+                        if cfg.exists() and "worktree" in cfg.read_text():
+                            break
+                        time.sleep(0.1)
+                    time.sleep(0.3)
+                    p.send_signal(signal.SIGTERM)
+                out, err = p.communicate(timeout=60)
+                self.assertEqual(p.returncode, 3, out + err)
+                self.assertIn("unsafe", out + (self.out.read_text() if self.out.exists() else ""))
+                self.assertTrue((self.work / "a.txt").exists())          # left for the caller to inspect
+                self.assertEqual((other / "m.py").read_text(), "x = 2\n")
+
+    def test_worktree_config_on_without_a_config_worktree_file_is_a_normal_run(self):
+        git(self.repo, "config", "extensions.worktreeConfig", "true")
+        self.assertFalse((self.repo / ".git" / "worktrees" / "work" / "config.worktree").exists())
+        r = self.run_task(env={"FAKE_kimi": "ok"}, models="kimi")
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+
+    def test_a_worktree_only_config_key_written_during_the_run_is_unsafe(self):
+        git(self.repo, "config", "extensions.worktreeConfig", "true")
+        (self.repo / ".git" / "worktrees" / "work" / "config.worktree").write_text("")
+        r = self.run_task(env={"FAKE_kimi": "wtkey"}, models="kimi")
+        self.assertEqual(r.returncode, 3, r.stdout + r.stderr)
+        self.assertIn("unsafe", r.stdout + self.out.read_text())
+        self.assertTrue((self.work / "a.txt").exists())
+
+    def test_config_in_an_included_file_written_during_the_run_is_unsafe(self):
+        inc = self.t / "inc.cfg"
+        inc.write_text("")
+        git(self.repo, "config", "include.path", str(inc))
+        r = self.run_task(env={"FAKE_kimi": "incl", "FAKE_RELINK": str(inc),
+                               "DEV_OPENCODE_PASS_ENV": self.env["DEV_OPENCODE_PASS_ENV"] + ",FAKE_RELINK"},
+                          models="kimi")
+        self.assertEqual(r.returncode, 3, r.stdout + r.stderr)
+        self.assertIn("unsafe", r.stdout + self.out.read_text())
+
+    def test_an_out_in_the_common_git_dir_is_refused(self):
+        cfg = self.repo / ".git" / "config"
+        before = cfg.read_text()
+        self.out = cfg
+        r = self.run_task(env={"OPENCODE_API_KEY": None})
+        self.assertEqual(r.returncode, 2, r.stdout + r.stderr)
+        self.assertEqual(cfg.read_text(), before)
+
+    def test_an_out_with_a_trailing_slash_is_refused(self):
+        self.out = f"{self.t}/report.md/"           # a str: Path would drop the slash
+        r = self.run_task(env={"OPENCODE_API_KEY": None})
+        self.assertEqual(r.returncode, 2, r.stdout + r.stderr)
+        self.assertEqual(self.calls(), [])
 
     def test_an_unexpected_failure_is_a_fallback_not_a_traceback(self):
         r = self.run_task(env={"DEV_OPENCODE_TIMEOUT_SEC": "abc"})
