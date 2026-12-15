@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Read a self-hosted runner pool's capacity for merges and CI reruns."""
 import argparse
+from dataclasses import dataclass
 import datetime
 import json
 import math
@@ -11,6 +12,19 @@ import time
 
 
 MAX_AGE = 600
+
+
+@dataclass(frozen=True)
+class Scope:
+    base: str
+    label: str
+
+    def variable_label(self, name):
+        return f"repository variable {name}" if self.label == "repository" else name
+
+
+def pool_scope(org):
+    return Scope(f"orgs/{org}", "organization") if isinstance(org, str) else org
 
 
 def load_config(path):
@@ -26,6 +40,10 @@ def load_config(path):
         return None
     if not isinstance(cfg, dict):
         return None
+    if "owners" in cfg:
+        owners = cfg["owners"]
+        if not isinstance(owners, list) or not owners or not all(isinstance(o, str) and o for o in owners):
+            return None
     keys = ("queueVar", "runnerPrefix", "instancesVar")
     if "pressureVar" in cfg:
         keys += ("pressureVar",)
@@ -49,8 +67,40 @@ def json_object(body):
     return obj if isinstance(obj, dict) else None
 
 
+def resolve_scope(slug_or_org, cfg, fetch, pages):
+    """Return (scope, exit_code, detail) for a pool, hosted runners, or an unreadable scope."""
+    owner, _, repo = slug_or_org.partition("/")
+    org = pool_scope(owner)
+    if "owners" not in cfg or owner in cfg["owners"]:
+        return org, 0, ""
+
+    account = fetch(f"users/{owner}")
+    kind = account.get("type") if account is not None else None
+    if kind not in ("User", "Organization"):
+        return None, 7, f"unreadable: account type for {owner}"
+
+    reason = f'{owner} not in "owners"'
+    if kind == "Organization":
+        runners = pages(f"{org.base}/actions/runners", "runners")
+        if runners is None:
+            return None, 7, f"unreadable: organization runner list for {owner}"
+        if runners[0]:
+            return None, 7, f"unreadable: {owner} has organization runners ({reason} in ci.json)"
+
+    if not repo:
+        return None, 0, f"no pool: {owner} has no organization runners ({reason})"
+
+    scope = Scope(f"repos/{slug_or_org}", "repository")
+    runners = pages(f"{scope.base}/actions/runners", "runners")
+    if runners is None:
+        return None, 7, f"unreadable: repository runner list for {slug_or_org}"
+    if not runners[0]:
+        return None, 0, f"no pool: {slug_or_org} has no self-hosted runners ({reason})"
+    return scope, 0, ""
+
+
 def variable(org, name, fetch):
-    return fetch(f"orgs/{org}/actions/variables/{name}")
+    return fetch(f"{pool_scope(org).base}/actions/variables/{name}")
 
 
 def timed_variable(org, name, parse, fetch):
@@ -73,8 +123,9 @@ def runner_counts(org, cfg, fetch, pages, *, require_online=False):
     The fetch callback returns a JSON object and pages returns (items, total_count).
     Both return None on a failed read.
     """
-    obj = variable(org, cfg["instancesVar"], fetch)
-    got = pages(f"orgs/{org}/actions/runners", "runners")
+    scope = pool_scope(org)
+    obj = variable(scope, cfg["instancesVar"], fetch)
+    got = pages(f"{scope.base}/actions/runners", "runners")
     runners = got[0] if got else None
     pool = re.compile(re.escape(cfg["runnerPrefix"]) + r"[0-9]")
     try:
@@ -95,13 +146,16 @@ def runner_counts(org, cfg, fetch, pages, *, require_online=False):
 
 def merge(org, cfg, fetch, pages):
     """Return (free, detail), where free is None for an unreadable pool."""
-    queue = timed_variable(org, cfg["queueVar"], int, fetch)
+    scope = pool_scope(org)
+    queue = timed_variable(scope, cfg["queueVar"], int, fetch)
+    if queue is None and scope.label == "repository":
+        return None, f"{scope.variable_label(cfg['queueVar'])} unreadable"
     if queue is not None and queue[1] <= MAX_AGE:
         jobs = queue[0]
         return jobs == 0, f"{jobs} job(s) waiting for a runner ({cfg['queueVar']})"
-    counts = runner_counts(org, cfg, fetch, pages)
+    counts = runner_counts(scope, cfg, fetch, pages)
     if counts is None:
-        return None, f"{cfg['instancesVar']} or runner list unreadable"
+        return None, f"{scope.variable_label(cfg['instancesVar'])} or runner list unreadable"
     instances, busy = counts
     limit = instances * 3 // 4
     free = busy <= limit
@@ -111,16 +165,17 @@ def merge(org, cfg, fetch, pages):
 
 def rerun(org, cfg, fetch, pages):
     """Return (free, detail), applying the pressure limit when configured."""
-    counts = runner_counts(org, cfg, fetch, pages, require_online=True)
+    scope = pool_scope(org)
+    counts = runner_counts(scope, cfg, fetch, pages, require_online=True)
     if counts is None:
-        return None, f"{cfg['instancesVar']} or runner list unreadable"
+        return None, f"{scope.variable_label(cfg['instancesVar'])} or runner list unreadable"
     instances, busy = counts
     reading = f"busy {busy} of {instances}"
     if "pressureVar" not in cfg:
         return busy * 2 < instances, f"{reading} (requires less than half busy)"
-    pressure = timed_variable(org, cfg["pressureVar"], float, fetch)
+    pressure = timed_variable(scope, cfg["pressureVar"], float, fetch)
     if pressure is None or not 0 <= pressure[0] <= 1 or pressure[1] > MAX_AGE:
-        return None, f"pressure unreadable or stale ({cfg['pressureVar']}), {reading}"
+        return None, f"pressure unreadable or stale ({scope.variable_label(cfg['pressureVar'])}), {reading}"
     value = pressure[0]
     comparison = "<" if value < 0.5 else ">="
     if busy * 2 > instances:
@@ -184,22 +239,25 @@ def main(argv=None):
     if not cfg:
         print("no pool: GitHub-hosted runners")
         return 0
-    org = args.org
+    target = args.org
     if args.repo is not None:
-        slug = repo_slug(args.repo)
-        if not slug:
+        target = repo_slug(args.repo)
+        if not target:
             parser.error("cannot derive owner/repo from the origin URL")
-        org = slug.split("/")[0]
-    if not org:
+    if not target:
         parser.error("expected an organization name")
+    scope, code, detail = resolve_scope(target, cfg, gh_json, gh_pages)
+    if scope is None:
+        print(detail)
+        return code
 
     check = rerun if args.rule == "rerun" else merge
     deadline = None
     while True:
-        first = check(org, cfg, gh_json, gh_pages)
+        first = check(scope, cfg, gh_json, gh_pages)
         print(f"read 1: {describe(first)}", flush=True)
         time.sleep(args.gap)
-        second = check(org, cfg, gh_json, gh_pages)
+        second = check(scope, cfg, gh_json, gh_pages)
         print(f"read 2: {describe(second)}", flush=True)
         if second[0] is None or first[0] is None:
             print(describe(second if second[0] is None else first))
