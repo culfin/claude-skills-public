@@ -584,18 +584,26 @@ def reset(top, head, ignored_before):
 
 
 def fingerprint(top):
-    """Fingerprint the git directories, local config and hooks used by later git commands."""
-    config_result = git(top, "config", "--local", "--list")
-    if config_result.returncode:
-        return "unreadable: local git config"
-    # `branch.*` is written by `git push -u` of a sibling task or the lead: not a change of what git runs
-    cfg = "\n".join(l for l in config_result.stdout.splitlines()
-                    if not l.lower().startswith("branch."))
+    """Verify the worktree root and fingerprint the git directories, config and hooks."""
     try:
+        if git_path(top, "--show-toplevel", "worktree") != top:
+            return "unreadable: worktree root changed"
         gitdir = git_path(top, "--absolute-git-dir", "git dir")
         common = git_path(top, "--git-common-dir", "git common dir")
     except GitPathError as exc:
         return f"unreadable: {exc}"
+    # Git rejects `--worktree` in linked worktrees unless this extension is enabled.
+    extension = git(top, "config", "--local", "--type=bool", "--default=false", "--get", "extensions.worktreeConfig")
+    if extension.returncode:
+        return "unreadable: worktree config extension"
+    configs = []
+    scopes = ("local", "worktree") if extension.stdout == "true\n" else ("local",)
+    for scope in scopes:
+        result = git(top, "config", f"--{scope}", "--list", "--null", text=False)
+        if result.returncode:
+            return f"unreadable: {scope} git config"
+        # A sibling task or the lead can update branch tracking with `git push -u`.
+        configs.append([entry for entry in result.stdout.split(b"\0") if not entry.lower().startswith(b"branch.")])
     hooks = []
     hdir = os.path.join(common, "hooks")
     if os.path.isdir(hdir):
@@ -605,7 +613,7 @@ def fingerprint(top):
                 hooks.append((n, st.st_size, int(st.st_mtime)))
             except OSError:
                 pass
-    return hashlib.sha256(repr((gitdir, common, cfg, hooks)).encode()).hexdigest()
+    return hashlib.sha256(repr((gitdir, common, configs, hooks)).encode()).hexdigest()
 
 
 def git_layout_change(top, before_branch, before_fp):

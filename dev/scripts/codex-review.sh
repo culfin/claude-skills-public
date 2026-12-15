@@ -110,6 +110,9 @@ while [[ $# -gt 0 ]]; do
             [[ $2 != *$'\n'* && $2 != *$'\r'* ]] || usage "$1 path contains a line break" ;;
     esac
     case "$1" in
+        --prompt|--out) [[ -n ${2##*/} ]] || usage "$1 needs a file name" ;;
+    esac
+    case "$1" in
         --role) role=$2 ;; --prompt) prompt=$2 ;; --input) inputs+=("$2") ;; --head) head=$2 ;;
         --out) out=$2 ;; --timeout-min) timeout_min=$2 ;; *) usage ;;
     esac

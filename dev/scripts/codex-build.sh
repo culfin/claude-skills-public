@@ -142,6 +142,7 @@ while [[ $# -gt 0 ]]; do
     esac
     case "$1" in
         --brief|--out)
+            [[ -n ${2##*/} ]] || usage "$1 needs a file name"
             [[ $2 != *$'\n'* && $2 != *$'\r'* ]] || usage "$1 path contains a line break" ;;
     esac
     case "$1" in
