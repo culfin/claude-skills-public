@@ -755,8 +755,11 @@ class DevDocsTests(unittest.TestCase):
                        # v4.84.0: a phase paused until a date held a slot on `wait`; two leads could take the last slot.
                        "Only tasks waiting for a date or outside event, never to make room: `--status paused`, no slot either; `--take` before it goes on",
                        "A production outage never waits",
-                       "Another project's `DONE` frees a slot unseen, so retry queued tasks (`<reg> list <repo> --open`, "
-                       "`--take`, oldest first, one per exit 0) at every task report, `/dev` and routine run"):
+                       # v4.99.0: with an empty queue the lead waited for the owner although slots and phases were free.
+                       "**Fill free slots, no question:** at every report, merge-end, `/dev` and routine run (another project's `DONE` frees one unseen)",
+                       "`<reg> next <repo> [--root <ROADMAP.md's folder>]` names queued tasks, then free phases; start each after `--take` exit 0",
+                       "Not while the owner pauses (`/dev pause` or their words → `<reg> hold <repo>`, stdin verbatim; \"go on\" → `hold --off`)",
+                       "a phase it says to ask about: ask that, start the rest"):
             self.assertIn(needle, lead)
         self.assertIn("OpenBot lead (the agent's own chat): `openbot-lead.md`", text("SKILL.md"))  # in the router
         self.assertTrue((DEV / "scripts" / "lead-register.py").is_file())
@@ -769,7 +772,9 @@ class DevDocsTests(unittest.TestCase):
                        "The run ends after Phase N"):
             self.assertIn(needle, pick)
         par = " ".join(text("openbot-lead.md").split())
-        for needle in ("`/dev parallel [<N> …]`", "multiSelect", "a line with the reason for each left out",
+        # v4.99.0: no numbers: the register's list; the roadmap order is the owner's, so no multiSelect question.
+        self.assertNotIn("one question (multiSelect) over the", par)
+        for needle in ("`/dev parallel [<N> …]`", "no numbers: the phases `<reg> next` names, no question (roadmap order is the owner's; `/dev reorder` changes it)",
                        "`git fetch -q && git worktree add <path> -b <branch> --no-track origin/<main>`",
                        "`<branch>` = `phase-<N>-<slug>`", "`openbot.start_task` titled `<branch>`", "never ask the user",
                        "Work only in the worktree <path>: /dev next <N>", "never merge, never start tasks"):
@@ -786,7 +791,7 @@ class DevDocsTests(unittest.TestCase):
         # Package B 2026-12-06: the lead checks the milestone after each merge and starts Milestone End as a task.
         lead = " ".join(text("openbot-lead.md").split())
         # v4.77.0: printed by `lead-register.py merge-end` after each merge.
-        self.assertIn("prints your next steps (message to the task, live deploy without a card, owner, close, new task); do them", lead)
+        self.assertIn("prints your next steps; do them. `close_task`", lead)
         self.assertIn("a `milestone-end` task", text("scripts/lead-register.py"))
         self.assertIn("on a Claude host cheap = haiku", " ".join(text("models.md").split()))
         # v4.16.7: a Milestone End task is itself a child and must run it; a non-merging child names the due milestone in its DONE.

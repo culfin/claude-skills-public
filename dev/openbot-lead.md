@@ -7,9 +7,8 @@ STATE.md edit, branch deletion, own fix) — only `git fetch`, `git worktree add
 
 - **`/dev`, `/dev status`, `/dev questions`, "what now?", "what is open?"** — read only: `git fetch -q`, `state-check.py check` (findings → a
   task), `origin/<main>:ROADMAP.md`, `<reg> list <repo> --open`,
-  `deps-status.py --root <main checkout>` (show its line), the overview and **"Open questions"** below; then start phases.
-- **`/dev next <N>`, `/dev parallel [<N> …]`** — phase tasks; no numbers: one question (multiSelect) over the
-  `[ ]` phases no branch claims that build on no phase not yet `[x]`, a line with the reason for each left out. Then the bundled round (`befragung.md`) before their start: answers go into the brief.
+  `deps-status.py --root <main checkout>` (show its line), the overview and **"Open questions"** below; then fill free slots.
+- **`/dev next <N>`, `/dev parallel [<N> …]`** — phase tasks; no numbers: the phases `<reg> next` names, no question (roadmap order is the owner's; `/dev reorder` changes it). Then the bundled round (`befragung.md`) before their start: answers go into the brief.
   `state-check.py check` reports `quality:`/`cause:` → one task first (its child runs that phase before its N,
   `next.md`); the others only once the check no longer reports it.
 - **Your own question to the owner** (after a `/dev` run too): a look or layout choice goes to the Visual
@@ -23,8 +22,9 @@ STATE.md edit, branch deletion, own fix) — only `git fetch`, `git worktree add
 
 At most **3 working tasks** (phase, `debug`, `ui`) per project and the machine's `phase_max` (default 6, less other repos' unused `phase_reserve`; before each start `<reg> slots <repo> --take <N or branch>` checks both and reserves; exit 5 →
 `--status queued`, a paused one stays `paused`, no message to the owner). A `question` or `live` task holds no slot; an
-answer resumes it even above the cap. Only tasks waiting for a date or outside event, never to make room: `--status paused`, no slot either; `--take` before it goes on. A production outage never waits. Another project's `DONE` frees a slot unseen, so retry queued tasks (`<reg> list
-<repo> --open`, `--take`, oldest first, one per exit 0) at every task report, `/dev` and routine run. Per task:
+answer resumes it even above the cap. Only tasks waiting for a date or outside event, never to make room: `--status paused`, no slot either; `--take` before it goes on. A production outage never waits. **Fill free slots, no question:** at every report, merge-end, `/dev` and routine run (another project's `DONE` frees one unseen)
+`<reg> next <repo> [--root <ROADMAP.md's folder>]` names queued tasks, then free phases; start each after `--take` exit 0.
+Not while the owner pauses (`/dev pause` or their words → `<reg> hold <repo>`, stdin verbatim; "go on" → `hold --off`); a phase it says to ask about: ask that, start the rest. Per task:
 `git fetch -q && git worktree add <path> -b <branch> --no-track origin/<main>` (`<path>` beside the repo; `<branch>` = `phase-<N>-<slug>`, slug per `runtime.md`, else `<kind>-<slug>`),
 `openbot.start_task` titled `<branch>` with this brief (ROADMAP.md not at the repo root: `cd <its
 directory>, then /dev next <N>`), `<reg> set <repo> <N or branch> [--kind <kind>]
@@ -56,9 +56,9 @@ your next steps; do them. Yours to judge, the owner is not asked:
 On each of those messages, without being told to: first the `QUESTION`s tasks wait with, then the stored ones (`docs/quality/questions.jsonl`), `python3 "$DEV_DIR/scripts/quality-register.py"
 --root <ROADMAP.md's folder> list --questions --ref origin/<main>`, P1 first.
 
-1. **Check each** against `origin/<main>` (`git show`, `git grep`): the code at its location, `Decisions:` lines, ADRs. Settled → one line with the source, not asked.
+1. **Check each** against `origin/<main>`: the code at its location, `Decisions:` lines, ADRs. Settled → one line with the source, not asked.
 2. **Prepare:** `ui`, `incomplete` and settled ones go to one task, brief `/dev questions <ids>` (branch `questions-<date>`, `--kind other --title "questions <ids>"`; no
-   slot; one already open → `openbot.message_task`). It completes them, builds and clicks through the Visual Companion pages and returns up to 4 `QUESTION` lines per report: all on one card and all in `--question`. Say so in one line. Ids in its `--title` (more sent: add them) stay with it: not asked or given out again.
+   slot; one already open → `openbot.message_task`). It completes them, builds and clicks through the Visual Companion pages and returns up to 4 `QUESTION` lines per report: all on one card and all in `--question`. Ids in its `--title` (more sent: add them) stay with it: not asked or given out again.
 3. **Ask** the others now, by card as above: P1 first, at most 4 per card. Background, effects and reason come from the entry, in the owner's language.
 4. **Answers** go verbatim with date to that task (none open: start it); it records them.
 
@@ -69,7 +69,7 @@ UI files but no checked `Design check` in the gate record → back to the task.
 `python3 "$DEV_DIR/scripts/merge-when-green.py" --repo <main checkout path> --pr <n> --follow-deploy`, its
 default limits, `run_in_background`, `timeout` 7200000, output to a log. Never `gh pr merge`, not after an abort either:
 start the helper again. At its end a Shell runner, given the log and the exit code you got, verifies it (`runner.md`, "Merge"); act on its verdict, not on the raw log:
-`<reg> merge-end <repo> <N> --exit <code> --on-main <yes|no>` (`--sha <merge sha>`; live from the task's `DONE`) prints your next steps (message to the task, live deploy without a card, owner, close, new task); do them. `close_task` only when it says so or the owner drops the phase; a live `DONE`, checked or rolled back: first one line to the owner, no question, then `close_task` and `<reg> told <repo> <N>`.
+`<reg> merge-end <repo> <N> --exit <code> --on-main <yes|no>` (`--sha <merge sha>`) prints your next steps; do them. `close_task` only when it says so or the owner drops the phase; a live `DONE`, checked or rolled back: first one line to the owner, no question, then `close_task` and `<reg> told <repo> <N>`.
 
 ## Approvals beyond dev
 
@@ -88,5 +88,5 @@ remove <path>` — never `--force`, never delete the branch; "just clean up" cha
 a daily routine `python3 "$DEV_DIR/scripts/morning-report.py" --repo <path>`.
 
 **Context:** the register is the lead's memory — update it at every start, report and exit. After ~15
-reports or a Milestone End: `openbot.start_new_chat` (not allowed → say so once); a new chat reads
+reports or a Milestone End: `openbot.start_new_chat`; a new chat reads
 `<reg> list <repo> --open` first, sending each `tell the owner` line.
