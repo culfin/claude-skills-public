@@ -2,7 +2,10 @@
 """Test double for `gh api` (REST `api` plus `pr list` for the morning report; any other command exits 2),
 driven by a JSON file ($FAKE_GH_STATE) and logging calls to $FAKE_GH_LOG.
 
-State keys: variable (str|null), pressure_seq (one value per query, last repeats, null = missing),
+State keys: owner_type (type served by users/<owner>, absent or null = unreadable),
+repo_busy_seq (like busy_seq, overrides it for repository runner queries),
+runner_total (overrides the runner list's total_count; null omits it),
+variable (str|null), pressure_seq (one value per query, last repeats, null = missing),
 pressure_age (seconds since pressure was updated), busy_seq (list of ints, consumed one per runner query, last
 repeats; null = unreadable), other ("free"|"busy"|"offline"), checks_seq (per check-runs query (also NONE, STALE, PENDPAGE2, MISMATCH = total_count 5),
 last repeats: SUCCESS | PENDING | FAILURE (a success plus a failure) | OKMIX (success, neutral,
@@ -139,7 +142,11 @@ path, _, query = path.partition("?")
 q = dict(p.split("=") for p in query.split("&") if p)
 page, per = int(q.get("page", 1)), int(q.get("per_page", 30))
 
-if re.fullmatch(r"repos/[^/]+/[^/]+", path):
+if re.fullmatch(r"users/[^/]+", path):
+    if st.get("owner_type") is None:
+        emit(404, message="Not Found")
+    emit(200, {"type": st["owner_type"]})
+elif re.fullmatch(r"repos/[^/]+/[^/]+", path):
     if "repo" in st and st["repo"] is None:
         emit(500, message="boom")
     if st.get("repo_hidden"):  # a token that may merge but not see the settings: the fields are missing
@@ -263,7 +270,8 @@ elif path.endswith("variables/CI_POOL_SIZE"):
         emit(404, message="Not Found")
     emit(200, {"name": "CI_POOL_SIZE", "value": st["variable"]})
 elif path.endswith("actions/runners"):
-    busy = pop("busy_seq")
+    key = "repo_busy_seq" if path.startswith("repos/") and "repo_busy_seq" in st else "busy_seq"
+    busy = pop(key)
     if busy is None:
         emit(404, message="Not Found")
     h = st.get("other", "free")
@@ -273,6 +281,10 @@ elif path.endswith("actions/runners"):
         runners.append({"status": "online", "busy": False})
     if h != "offline":
         runners.append({"name": "other-runner", "status": "online", "busy": h == "busy"})
-    emit(200, {"total_count": len(runners), "runners": runners[(page - 1) * per:page * per]})
+    result = {"runners": runners[(page - 1) * per:page * per]}
+    total = st.get("runner_total", len(runners))
+    if total is not None:
+        result["total_count"] = total
+    emit(200, result)
 else:
     emit(404, message="unexpected " + path)
