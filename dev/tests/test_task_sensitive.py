@@ -73,7 +73,7 @@ class SensitivePattern(unittest.TestCase):
 
     def test_the_xcrun_seed_passes_only_in_the_own_repository(self):
         self.assertEqual([p for p in NOT_SEEDS if util.sensitive(p, own_repo=True)], [])
-        self.assertEqual([p for p in NOT_SEEDS if not util.sensitive(p, own_repo=False)], NOT_SEEDS)
+        self.assertEqual([p for p in NOT_SEEDS if not util.sensitive(p, own_repo=False)], [])
         self.assertEqual([p for p in NOT_SEEDS if not util.SENSITIVE.search(p)], [])
 
     def test_exception_is_exact_string_equality(self):

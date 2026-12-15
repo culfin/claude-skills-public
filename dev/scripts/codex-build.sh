@@ -626,7 +626,7 @@ fi
 [[ -n "$quota" ]] && fallback "quota"
 (( rc == 0 )) || fallback "codex exit $rc"
 if [[ "$kind" == task ]]; then
-    scope=$(python3 "$util" scope --report "$work/report" "${allows[@]/#/--allow=}") \
+    scope=$(python3 "$util" scope --report "$work/report" --top "$top" "${allows[@]/#/--allow=}") \
         || fallback "${scope:-scope check failed}"
 else
     (( nfiles > 0 )) || fallback "codex made no changes"
