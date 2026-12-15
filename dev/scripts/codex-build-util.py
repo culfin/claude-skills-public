@@ -52,7 +52,7 @@ def sensitive(path, own_repo=False):
     if own_repo and path in SEED_TOOL_FILES:
         return bool(_SENSITIVE_BUT_SEED.search(path))
     pieces = path.splitlines()
-    return any(SENSITIVE.search(x) for x in [path, *pieces, *(x.removeprefix("- ") for x in pieces)])
+    return any(SENSITIVE.search(x) for x in [path, *pieces, *(x.removeprefix("- ") for x in pieces[1:])])
 
 
 def _git_dir(cwd):
