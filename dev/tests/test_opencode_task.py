@@ -117,6 +117,10 @@ FAKE = textwrap.dedent('''\
         open("a.txt", "w").write("a\\n")
         open(".git", "w").write("gitdir: " + os.environ["FAKE_RELINK"] + "\\n")
         time.sleep(300)
+    elif mode == "wtcfg":           # moves the worktree root through worktree-only config
+        open("a.txt", "w").write("a\\n")
+        subprocess.run(["git", "config", "--worktree", "core.worktree", os.environ["FAKE_RELINK"]], check=True)
+        time.sleep(float(os.environ.get("FAKE_SLEEP", "0")))
     elif mode == "config":
         open("a.txt", "w").write("a\\n")
         subprocess.run(["git", "config", "core.hooksPath", "/tmp/x"], check=True)
@@ -709,6 +713,52 @@ class OpencodeTaskTests(unittest.TestCase):
                 r = self.run_task(env={"OPENCODE_API_KEY": None})
                 self.assertEqual(r.returncode, 2, r.stdout + r.stderr)
                 self.assertEqual(head.read_text(), before)
+
+    def test_a_worktree_moved_by_worktree_config_is_unsafe_and_resets_nothing(self):
+        import signal
+        import time
+        other = self.t / "work2"
+        git(self.repo, "worktree", "add", "-q", "--detach", str(other), self.head)
+        git(self.repo, "config", "extensions.worktreeConfig", "true")
+        pass_env = self.env["DEV_OPENCODE_PASS_ENV"] + ",FAKE_RELINK,FAKE_SLEEP"
+        for sleep in ("0", "300"):
+            with self.subTest(interrupted=sleep != "0"):
+                git(self.work, "config", "--worktree", "--unset", "core.worktree", check=False)
+                git(self.work, "clean", "-qfd")
+                (other / "m.py").write_text("x = 2\n")
+                e = dict(self.env, FAKE_kimi="wtcfg", FAKE_RELINK=str(other.resolve()), FAKE_SLEEP=sleep,
+                         DEV_OPENCODE_PASS_ENV=pass_env)
+                p = subprocess.Popen([sys.executable, str(SCRIPT), "run", "--brief", str(self.brief), "--head",
+                                      self.head, "--out", str(self.out), "--models", "kimi"],
+                                     cwd=str(self.work), env=e, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                                     text=True)
+                if sleep != "0":
+                    cfg = self.repo / ".git" / "worktrees" / "work" / "config.worktree"
+                    for _ in range(100):
+                        if cfg.exists() and "worktree" in cfg.read_text():
+                            break
+                        time.sleep(0.1)
+                    time.sleep(0.3)
+                    p.send_signal(signal.SIGTERM)
+                out, err = p.communicate(timeout=60)
+                self.assertEqual(p.returncode, 3, out + err)
+                self.assertIn("unsafe", out + (self.out.read_text() if self.out.exists() else ""))
+                self.assertTrue((self.work / "a.txt").exists())          # left for the caller to inspect
+                self.assertEqual((other / "m.py").read_text(), "x = 2\n")
+
+    def test_an_out_in_the_common_git_dir_is_refused(self):
+        cfg = self.repo / ".git" / "config"
+        before = cfg.read_text()
+        self.out = cfg
+        r = self.run_task(env={"OPENCODE_API_KEY": None})
+        self.assertEqual(r.returncode, 2, r.stdout + r.stderr)
+        self.assertEqual(cfg.read_text(), before)
+
+    def test_an_out_with_a_trailing_slash_is_refused(self):
+        self.out = f"{self.t}/report.md/"           # a str: Path would drop the slash
+        r = self.run_task(env={"OPENCODE_API_KEY": None})
+        self.assertEqual(r.returncode, 2, r.stdout + r.stderr)
+        self.assertEqual(self.calls(), [])
 
     def test_an_unexpected_failure_is_a_fallback_not_a_traceback(self):
         r = self.run_task(env={"DEV_OPENCODE_TIMEOUT_SEC": "abc"})

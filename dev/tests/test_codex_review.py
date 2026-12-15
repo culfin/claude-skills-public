@@ -604,6 +604,21 @@ class CodexReviewTests(unittest.TestCase):
         self.assertEqual(near.read_text(), "neighbour\n")
         self.assertEqual(self.calls(), [])
 
+    def test_an_out_through_a_symlink_to_a_folder_with_a_line_break_is_refused(self):
+        far = self.root.parent / "outdir\n"
+        far.mkdir()
+        (self.root.parent / "lnk").symlink_to(far, target_is_directory=True)
+        rc, out, err = self.run_review(out=self.root.parent / "lnk" / "review.md")
+        self.assertEqual(rc, 2, out + err)
+        self.assertEqual(self.calls(), [])
+        self.assertFalse((far / "review.md").exists())
+
+    def test_an_out_with_a_trailing_slash_is_refused(self):
+        (self.root.parent / "outdir").mkdir()
+        rc, out, err = self.run_review(out=f"{self.root.parent}/outdir/review.md/")
+        self.assertEqual(rc, 2, out + err)
+        self.assertEqual(self.calls(), [])
+
     def test_an_out_folder_named_dash_is_the_folder_not_the_previous_directory(self):
         (self.root / "-").mkdir()
         sibling = self.root.parent / "sibling"

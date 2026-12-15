@@ -1067,6 +1067,23 @@ class CodexBuildTests(unittest.TestCase):
         self.assertEqual(near.read_text(), "neighbour\n")
         self.assertEqual(self.status(), "")
 
+    def test_an_out_through_a_symlink_to_a_folder_with_a_line_break_is_refused(self):
+        far = self.base / "outdir\n"
+        far.mkdir()
+        (self.base / "lnk").symlink_to(far, target_is_directory=True)
+        self.out = self.base / "lnk" / "report.md"
+        rc, out, err = self.run_build("edit")
+        self.assertEqual(rc, 2, out + err)
+        self.assertEqual(self.calls(), [])
+        self.assertFalse((far / "report.md").exists())
+
+    def test_an_out_with_a_trailing_slash_is_refused(self):
+        (self.base / "outdir").mkdir()
+        self.out = f"{self.base}/outdir/report.md/"
+        rc, out, err = self.run_build("edit")
+        self.assertEqual(rc, 2, out + err)
+        self.assertEqual(self.calls(), [])
+
     def test_an_out_folder_named_dash_is_the_folder_not_the_previous_directory(self):
         (self.root / "-").mkdir()
         with open(self.root / ".git" / "info" / "exclude", "a") as fh:
