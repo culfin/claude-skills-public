@@ -39,7 +39,7 @@ class SelfEditGuard(unittest.TestCase):
         self.assertEqual(lines[-1], LAST, "last line")
         self.assertEqual(lines[-2:-1], ["}"], "top-level structure")
         main_start = next(i for i, line in enumerate(lines)
-                          if line.strip() and not line.lstrip().startswith("#"))
+                          if line.strip(" \t") and not line.lstrip(" \t").startswith("#"))
         self.assertEqual(lines[main_start], "main() {", "top-level structure")
 
         body = "\n".join(lines[main_start + 1:-2]) + "\n"
@@ -65,6 +65,7 @@ class SelfEditGuard(unittest.TestCase):
             samples = {
                 "command before helper": "main() {\necho main; }\nsleep 60\nhelper() {\necho h\n}\n",
                 "conditional command": good + f"if true; then touch {shlex.quote(str(marker))}; fi\n",
+                "nbsp comment": f"\u00a0# setup; touch {shlex.quote(str(marker))}\n" + good,
                 "redirected group": good + f"{{ sleep 60; touch {shlex.quote(str(marker))}; }} >/dev/null 2>&1\n",
                 "extra function": good + "helper() {\n:\n}\n",
                 "loop": good + "while :; do break; done\n",
@@ -79,10 +80,12 @@ class SelfEditGuard(unittest.TestCase):
                     path.write_text(body + LAST + "\n")
                     with self.assertRaises(AssertionError) as error:
                         self.assert_entry_script(path)
-                    self.assertRegex(str(error.exception), "top-level structure|last line")
+                    expected_error = "top-level structure" if name == "nbsp comment" else "top-level structure|last line"
+                    self.assertRegex(str(error.exception), expected_error)
                     self.assertFalse(marker.exists())
 
 
+@unittest.skipUnless(shutil.which("jq"), "ci-watch.sh needs jq")
 class CiWatchSelfEdit(unittest.TestCase):
     def run_ci_watch_during_edit(self, source):
         real_git = shutil.which("git")
