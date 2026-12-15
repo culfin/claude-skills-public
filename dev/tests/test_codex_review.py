@@ -551,6 +551,29 @@ class CodexReviewTests(unittest.TestCase):
         self.assertIn(f'"{linked}"="deny"', perm)
         self.assertIn(f'"{self.root}"="deny"', perm)    # the shared repository too
 
+    def test_runs_from_a_linked_worktree_whose_path_has_edge_white_space(self):
+        for i, name in enumerate(("linked ", " linked", "linked\t")):
+            with self.subTest(repr(name)):
+                linked = self.root.parent / name
+                git(self.root, "worktree", "add", "-q", "--detach", str(linked), self.head)
+                if self.log.exists():
+                    self.log.unlink()
+                p = subprocess.run(self.args(), cwd=linked, capture_output=True, text=True, env=self.env(),
+                                   timeout=60)
+                self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
+                call, = self.calls()
+                perm = [a for a in call["argv"] if a.startswith("permissions.dev-review.filesystem=")][0]
+                self.assertIn(f'"{linked}"="deny"', perm)
+
+    def test_never_reviews_a_neighbour_whose_path_lacks_the_final_line_break(self):
+        # $(...) drops a final line break: from "repo\n" the review must not run on "repo".
+        clone = self.root.parent / "repo\n"
+        subprocess.run(["git", "clone", "-q", str(self.root), str(clone)], check=True, capture_output=True)
+        p = subprocess.run(self.args(), cwd=clone, capture_output=True, text=True, env=self.env(), timeout=60)
+        self.assertNotEqual(p.returncode, 0, p.stdout + p.stderr)
+        self.assertEqual(self.calls(), [])
+        self.assertFalse(self.out.exists())
+
     # Review Focus 1: exit 0 without having read anything is a fallback, not "no findings"
     def test_exit0_but_unverified_is_fallback(self):
         cases = {

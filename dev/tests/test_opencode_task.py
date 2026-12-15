@@ -257,6 +257,29 @@ class OpencodeTaskTests(unittest.TestCase):
 
     # ---- the normal run -------------------------------------------------------------------------------------------
 
+    def test_a_worktree_whose_path_has_edge_white_space_is_the_one_worked_on(self):
+        # self.work ("work") is the neighbour; the task runs in "work " or " work" and must never touch it.
+        for i, name in enumerate(("work ", " work", "work\t")):
+            with self.subTest(worktree=name):
+                wt = self.t / name
+                git(self.repo, "worktree", "add", "-q", "--detach", str(wt), self.head)
+                self.log.unlink(missing_ok=True)
+                r = self.run_task(cwd=wt)
+                self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+                self.assertEqual(os.path.realpath(self.calls()[0]["cwd"]), os.path.realpath(wt))
+                self.assertIn("?? a.txt", git(wt, "status", "--porcelain", "-uall").stdout)
+                self.assertEqual(self.status(), "")
+
+    def test_a_worktree_whose_path_ends_in_a_line_break_is_refused(self):
+        wt = self.t / "work\n"                       # its neighbour "work" is self.work
+        git(self.repo, "worktree", "add", "-q", "--detach", str(wt), self.head)
+        r = self.run_task(cwd=wt)
+        self.assertNotEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertEqual(self.calls(), [])
+        self.assertEqual(self.status(), "")
+        self.assertEqual(git(wt, "status", "--porcelain", "-uall").stdout, "")
+
+
     def test_done_leaves_changes_uncommitted_and_reports(self):
         r = self.run_task()
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)

@@ -993,6 +993,46 @@ class CodexBuildTests(unittest.TestCase):
         self.assertEqual(rc, 3, out + err)
         self.assertIn("sensitive path: dev/scripts/xcrun-seed.sh", out)
 
+    def own_dev_scripts(self):
+        """Commits /dev's scripts into self.root, so the checker in it treats self.root as its own repository."""
+        shutil.copytree(DEV / "scripts", self.root / "dev" / "scripts",
+                        ignore=shutil.ignore_patterns("__pycache__", "xcrun-seed.sh"))
+        with open(self.root / ".gitignore", "a") as fh:
+            fh.write("__pycache__/\n")
+        git(self.root, "add", "-A")
+        git(self.root, "commit", "-qm", "dev scripts")
+        self.head = git(self.root, "rev-parse", "HEAD").strip()
+        return self.root / "dev" / "scripts" / "codex-task.sh"
+
+    def test_task_in_an_own_worktree_whose_path_has_edge_white_space(self):
+        own_task = self.own_dev_scripts()
+        main = self.root
+        for i, name in enumerate(("main-wt ", " main-wt", "main-wt\t")):
+            with self.subTest(worktree=name):
+                wt = self.base / name
+                git(main, "worktree", "add", "-q", "-b", f"phase-{i}", str(wt), self.head)
+                self.root = wt
+                try:
+                    rc, out, err = self.run_build("xcrunseed", ["--allow", "*"], script=own_task)
+                    self.assertEqual(rc, 0, out + err)
+                    self.assertIn("?? dev/scripts/xcrun-seed.sh", self.status())
+                finally:
+                    self.root = main
+
+    def test_task_never_works_on_a_neighbour_whose_path_lacks_the_final_line_break(self):
+        """A worktree at `repo<newline>` beside /dev's own `repo`: `$(…)` drops trailing newlines, so the build
+        must not take `repo` (another repository, the checker's own) for the worktree."""
+        own_task = self.own_dev_scripts()
+        other = self.base / "repo\n"             # a clone: same commits, its own git directory
+        git(self.base, "clone", "-q", str(self.root), str(other))
+        own_root, self.root = self.root, other
+        before = git(own_root, "status", "--porcelain", "-uall")
+        rc, out, err = self.run_build("xcrunseed", ["--allow", "*"], script=own_task)
+        self.assertNotEqual(rc, 0, out + err)
+        self.assertEqual(git(own_root, "status", "--porcelain", "-uall"), before)
+        self.assertFalse((own_root / "dev" / "scripts" / "xcrun-seed.sh").exists())
+        self.assertEqual(git(other, "status", "--porcelain", "-uall"), "")
+
     def test_task_hook_change_is_refused(self):
         rc, out, err = self.run_build("hooks", ["--allow", "*"], script=TASK)
         self.assertEqual(rc, 3, out + err)
