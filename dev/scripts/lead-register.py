@@ -64,9 +64,11 @@ keep their existing paths. `merge-end` uses `liveDeploy` to decide if the task g
 `after merge`, or to check live for `by merge` because the merge already deploys. It includes the recorded rollback.
 Exit 8 with live enabled sends the rollback and live check instruction and starts a debug task.
 A live DONE leaves a `notice` with its time and text. If the task was reopened, its next live DONE appends to
-any pending notice. A repeated live DONE on a closed entry or a repeated successful live merge with the same
-SHA leaves the notice as it is. Closing instructions show any pending notice before `openbot.close_task`
-and the `told` command just after it. `list` shows pending notices even with `--open`.
+any pending notice. A repeated live DONE on a closed entry leaves any pending notice as it is. With no pending
+notice, it prints any warnings and `closed already: nothing to do`. A repeated successful live merge on a closed
+entry leaves the notice as it is if `liveOk` records the same SHA from a previous exit 0 live merge.
+Closing instructions show any pending notice before `openbot.close_task` and the `told` command just after it.
+`list` shows pending notices even with `--open`.
 After sending a notice to the owner, run `told` to move it to the entry's notice history.
 
 kind: phase | roadmap (add, skip, reorder, init, archive) | milestone-end | debug | ui | check | other; a new entry
@@ -414,7 +416,7 @@ def judge(t, text, repo="<repo>", tasks=()):
     live_done = not questions and first.startswith("DONE") and (t.get("live") or t.get("status") == "live")
     replaying = live_done and t.get("status") == "closed"
     if replaying and not t.get("notice"):
-        return [CLOSED_ALREADY]
+        return out + [CLOSED_ALREADY]
     for x in lines:
         link = re.search(r"\b(?:Prototype|URL):\s*(https?://\S+)", x)
         if link:
@@ -524,13 +526,13 @@ def merge_end(t, code, on_main, main, repo, live="derive", sha=None):
     if live == "derive":
         live = "yes" if deploy else "no"
     if (code == 0 and on_main == "yes" and live == "yes"
-            and t.get("status") == "closed" and sha is not None and t.get("merged") == sha):
+            and t.get("status") == "closed" and sha is not None and t.get("liveOk") == sha):
         return [CLOSED_ALREADY] + (closing(t, main, repo) if t.get("notice") else [])
     t["main"] = main
     if code != 5:
         t.pop("notReady", None)
     if code == 0 and on_main == "yes" and live == "yes":
-        t.update(status="live", live=True, merged=sha)
+        t.update(status="live", live=True, merged=sha, liveOk=sha)
         checks = 'live deploy of that commit and its checks per ci.md, "Live deploy"'
         if deploy == "by merge":
             checks = 'the merge already deploys: check live (ci.md, "Live deploy" steps 3-4)'
