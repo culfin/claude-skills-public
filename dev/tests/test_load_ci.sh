@@ -3,7 +3,7 @@
 main() {
 set -uo pipefail
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-tmp=$(mktemp -d); trap 'rm -rf "$tmp"' EXIT
+tmp=$(mktemp -d) || { echo "mktemp failed" >&2; exit 1; }; trap 'rm -rf "$tmp"' EXIT
 fails=0
 ok(){ echo "PASS: $*"; }; bad(){ echo "FAIL: $*"; fails=$((fails+1)); }
 

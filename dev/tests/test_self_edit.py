@@ -1,7 +1,7 @@
 """Shell scripts survive an edit of their own file while they run.
 
 bash reads a script while it runs, a piece at a time, and seeks back to where it stopped. A file
-rewritten in place (an editor, Codex, `git apply`) moves that position: the rest of the run executes
+rewritten in place (an editor, Codex) moves that position: the rest of the run executes
 torn lines (v4.95.0: a /dev run that changed /dev crashed its own build script with a syntax error).
 Every script therefore keeps its body in `main() { ... }` and ends with `main "$@"; exit $?` on one
 line: bash parses the whole function before it runs it, and the last line ends the run before bash
@@ -22,7 +22,7 @@ from pathlib import Path
 REPO = Path(__file__).resolve().parents[2]
 DEV = REPO / "dev"
 LAST = 'main "$@"; exit $?'
-EDIT = "# changed while it ran\n"
+EDIT = b"# changed while it ran\n"
 
 
 def entry_scripts():
@@ -88,14 +88,14 @@ class SelfEditGuard(unittest.TestCase):
 
 @unittest.skipUnless(shutil.which("jq"), "ci-watch.sh needs jq")
 class CiWatchSelfEdit(unittest.TestCase):
-    def run_ci_watch_during_edit(self, source):
+    def run_ci_watch_during_edit(self, source: bytes):
         real_git = shutil.which("git")
         self.assertIsNotNone(real_git)
         with tempfile.TemporaryDirectory() as t:
             base = Path(t).resolve()
             script = base / "scripts" / "ci-watch.sh"
             script.parent.mkdir()
-            script.write_text(source)
+            script.write_bytes(source)
             bindir = base / "bin"
             bindir.mkdir()
             git = bindir / "git"
@@ -107,7 +107,7 @@ class CiWatchSelfEdit(unittest.TestCase):
                 "if not calls.exists():\n"
                 "    calls.touch()\n"
                 "    script = Path(os.environ['SELF'])\n"
-                f"    script.write_text({EDIT!r} + script.read_text())\n"
+                f"    script.write_bytes({EDIT!r} + script.read_bytes())\n"
                 "os.execv(os.environ['REAL_GIT'], [os.environ['REAL_GIT'], *sys.argv[1:]])\n")
             git.chmod(0o755)
             gh = bindir / "gh"
@@ -130,22 +130,22 @@ class CiWatchSelfEdit(unittest.TestCase):
                        DEV_CI_BRANCH="", LC_ALL="C")
             p = subprocess.run(["bash", str(script), "a" * 40, str(status)], cwd=base, capture_output=True,
                                text=True, env=env, timeout=60)
-            self.assertTrue(script.read_text().startswith(EDIT))
+            self.assertTrue(script.read_bytes().startswith(EDIT))
             return p, status.read_text() if status.exists() else None
 
     def test_ci_watch_survives_an_edit_of_its_own_file(self):
-        result, status = self.run_ci_watch_during_edit((DEV / "scripts" / "ci-watch.sh").read_text())
+        result, status = self.run_ci_watch_during_edit((DEV / "scripts" / "ci-watch.sh").read_bytes())
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         self.assertEqual(result.stderr, "")
         self.assertEqual(status, "green 7\n")
 
     def test_unwrapped_ci_watch_breaks_when_edited(self):
         # Negative control: the same script without its main wrapper (the code before v4.96.0).
-        lines = (DEV / "scripts" / "ci-watch.sh").read_text().rstrip("\n").split("\n")
-        self.assertEqual(lines[-2:], ["}", LAST])
-        unwrapped = [l for l in lines[:-2] if l != "main() {"]
+        lines = (DEV / "scripts" / "ci-watch.sh").read_bytes().rstrip(b"\n").split(b"\n")
+        self.assertEqual(lines[-2:], [b"}", LAST.encode()])
+        unwrapped = [l for l in lines[:-2] if l != b"main() {"]
         self.assertEqual(len(unwrapped), len(lines) - 3)
-        result, status = self.run_ci_watch_during_edit("\n".join(unwrapped) + "\n")
+        result, status = self.run_ci_watch_during_edit(b"\n".join(unwrapped) + b"\n")
         self.assertNotEqual((status, result.stderr), ("green 7\n", ""))
 
 

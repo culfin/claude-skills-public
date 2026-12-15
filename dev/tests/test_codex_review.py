@@ -88,8 +88,8 @@ rec["xcrun_db"] = (open(xdb, "rb").read().decode("latin-1")
 with open(os.environ["STUB_LOG"], "a") as fh:
     fh.write(json.dumps(rec) + "\n")
 if kind == "review" and os.environ.get("STUB_SELFEDIT"):     # the running script edited in place, as an editor or Codex does
-    _p = os.environ["STUB_SELFEDIT"]; _t = open(_p).read()
-    open(_p, "w").write("# changed while it ran\n" + _t)
+    _p = os.environ["STUB_SELFEDIT"]; _t = open(_p, "rb").read()
+    open(_p, "wb").write(b"# changed while it ran\n" + _t)
 out = args[args.index("-o") + 1] if "-o" in args else None
 if mode == "sleep":
     time.sleep(float(os.environ.get("STUB_SLEEP", "30")))
@@ -188,7 +188,7 @@ class CodexReviewTests(unittest.TestCase):
         self.head = git(self.root, "rev-parse", "HEAD").strip()
         (self.root / ".env").write_text("SECRET=working-dir-only\n")   # untracked, like Orca setup
         self.stub = base / "codex-stub"
-        self.stub.write_text(STUB)
+        self.stub.write_bytes(STUB.encode("utf-8"))
         self.stub.chmod(0o755)
         self.log = base / "stub.log"
         self.prompt = base / "prompt.md"
@@ -266,10 +266,10 @@ class CodexReviewTests(unittest.TestCase):
         script = copy / "scripts" / "codex-review.sh"
         rc, out, err = self.run_review(script=script, STUB_SELFEDIT=str(script), LC_ALL="C")
         self.assertEqual(rc, 0, out + err)
-        self.assertTrue(script.read_text().startswith("# changed while it ran\n"))
+        self.assertTrue(script.read_bytes().startswith(b"# changed while it ran\n"))
         self.assertNotRegex(err, r"line \d+:|syntax error|command not found")
         self.assertEqual(len(self.calls()), 1)
-        self.assertIn("add subtracts", self.out.read_text())
+        self.assertIn("add subtracts", self.out.read_text(encoding="utf-8"))
 
     def check_summary(self, checked):
         """Only the check of the answer, as codex-review.sh calls it: one sentence in 0.1 s instead of 2 s."""
