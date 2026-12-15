@@ -555,7 +555,7 @@ def test_port_check_reports_servers_still_listening_on_the_holders_ports(tmp_pat
         assert r.returncode == 7
         lines = [line for line in r.stdout.splitlines() if line.startswith(f"port {mine}:")]
         assert len(lines) == 1
-        assert re.search(rf"\b{s1.proc.pid}\b", lines[0])
+        assert str(s1.proc.pid) in re.findall(r"\bpid (\d+)", lines[0])
         assert f"port {other}:" not in r.stdout  # the other holder's server is none of its business
         assert m(tmp_path, "port", "check", "--holder", "c").returncode == 0
         m(tmp_path, "port", "free", str(mine), "--holder", "a", "--stop")
