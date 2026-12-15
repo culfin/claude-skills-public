@@ -116,6 +116,16 @@ set -uo pipefail
 RULE_REV=10     # bump when the profile or the check changes: invalidates cached checks
 
 usage() { echo "usage: codex-build.sh --brief <file> --head <sha> --out <file> [--timeout-min N] [--keep-partial] [--roadmap <path> | --task --allow <glob>...]${1:+ ($1)}" >&2; exit 2; }
+read_path() {
+    local path target=$1 label=$2
+    shift 2
+    path=$("$@" 2>/dev/null && printf x) || return
+    path=${path%x}                 # Keep trailing line breaks until they can be checked.
+    path=${path%$'\n'}
+    [[ $path != *$'\n'* ]] || usage "$label path contains a line break"
+    [[ -n "$path" ]] && printf -v "$target" '%s' "$path"
+}
+physical_dir() ( CDPATH= cd -P -- "$1" >/dev/null && pwd -P )
 q() { local s=${1//\\/\\\\}; s=${s//\"/\\\"}; printf '"%s"' "$s"; }     # TOML string
 real() { python3 -c 'import os,sys; print(os.path.realpath(sys.argv[1]))' "$1"; }
 
@@ -150,8 +160,14 @@ limit=${DEV_CODEX_TIMEOUT_SEC:-$((timeout_min * 60))}
 
 here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)
 util="$here/codex-build-util.py"
-top=$(git rev-parse --show-toplevel 2>/dev/null) || usage "not a git worktree"
-top=$(cd "$top" && pwd -P)
+read_path top worktree git rev-parse --show-toplevel || usage "not a git worktree"
+read_path top worktree physical_dir "$top" || usage
+# The git layout, recorded before Codex runs; afterwards git runs only against it (g).
+read_path gitdir 'git dir' git -C "$top" rev-parse --absolute-git-dir || usage
+read_path gitdir 'git dir' physical_dir "$gitdir" || usage
+read_path common 'git common dir' git -C "$top" rev-parse --git-common-dir || usage
+[[ "$common" == /* ]] || common="$top/$common"
+read_path common 'git common dir' physical_dir "$common" || usage
 commit=$(git -C "$top" rev-parse --verify --quiet "$head^{commit}") || usage "unknown --head"
 [[ "$(git -C "$top" rev-parse HEAD)" == "$commit" ]] || usage "worktree is not at --head"
 [[ -z "$(git -C "$top" status --porcelain -uall)" ]] || usage "worktree has uncommitted changes"
@@ -180,12 +196,9 @@ for line in block.splitlines():
 sys.exit(0)
 ' || usage "$roadmap frontmatter sets defaults.builder to another builder than codex"
 fi
-rm -f "$out"
 cd "$top" || usage
+rm -f "$out"
 
-# The git layout, recorded before Codex runs; afterwards git runs only against it (g).
-gitdir=$(git rev-parse --absolute-git-dir) && gitdir=$(cd "$gitdir" && pwd -P) || usage
-common=$(cd "$(git rev-parse --git-common-dir)" && pwd -P) || usage
 main=; [[ "$(basename "$common")" == .git ]] && main=$(dirname "$common")
 orig_sym=$(git symbolic-ref -q HEAD)
 g() { GIT_DIR="$gitdir" GIT_WORK_TREE="$top" GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null \

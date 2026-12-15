@@ -163,6 +163,21 @@ def git(top, *args, check=False, text=True):
     return r
 
 
+class GitPathError(Exception):
+    pass
+
+
+def git_path(top, option, label):
+    r = git(top, "rev-parse", option, text=False)
+    path = os.fsdecode(r.stdout.removesuffix(b"\n"))
+    if r.returncode or not path:
+        raise GitPathError("not a git worktree" if option == "--show-toplevel" else f"cannot read {label} path")
+    resolved = os.path.realpath(os.path.join(top, path))
+    if "\n" in path or "\n" in resolved:
+        raise GitPathError(f"{label} path contains a line break")
+    return resolved
+
+
 # ---- machine-specific settings -----------------------------------------------------------------------------------
 
 def config_path():
@@ -573,8 +588,7 @@ def fingerprint(top):
     # `branch.*` is written by `git push -u` of a sibling task or the lead: not a change of what git runs
     cfg = "\n".join(l for l in git(top, "config", "--local", "--list").stdout.splitlines()
                     if not l.lower().startswith("branch."))
-    common = git(top, "rev-parse", "--git-common-dir").stdout.strip()
-    common = common if os.path.isabs(common) else os.path.join(top, common)
+    common = git_path(top, "--git-common-dir", "git common dir")
     hooks = []
     hdir = os.path.join(common, "hooks")
     if os.path.isdir(hdir):
@@ -712,10 +726,9 @@ def cmd_run(a):
         return bad(f"--brief above {MAX_BRIEF} bytes")
     if not os.path.isdir(os.path.dirname(os.path.abspath(a.out))):
         return bad("no directory for --out")
-    r = git(".", "rev-parse", "--show-toplevel")
-    if r.returncode:
-        return bad("not a git worktree")
-    top = os.path.realpath(r.stdout.strip())
+    top = git_path(".", "--show-toplevel", "worktree")
+    git_path(top, "--absolute-git-dir", "git dir")
+    repo = git_path(top, "--git-common-dir", "git common dir")
     commit = git(top, "rev-parse", "--verify", "--quiet", f"{a.head}^{{commit}}").stdout.strip()
     if not commit:
         return bad("unknown --head")
@@ -727,8 +740,6 @@ def cmd_run(a):
     if (out + os.sep).startswith(top + os.sep):
         return bad("--out inside the worktree")
     limit_sec = int(os.environ.get("DEV_OPENCODE_TIMEOUT_SEC") or a.timeout_min * 60)
-    common = git(top, "rev-parse", "--git-common-dir").stdout.strip()
-    repo = os.path.realpath(common if os.path.isabs(common) else os.path.join(top, common))
     with open(a.brief, encoding="utf-8", errors="replace") as fh:
         brief = fh.read()
 
@@ -927,6 +938,8 @@ def main(argv=None):
         signal.signal(sig, _interrupt)
     try:
         return cmd_run(a)
+    except GitPathError as exc:
+        return bad(str(exc))
     except Exception as exc:                       # the caller reads exit 3 as "do it with Claude"; never a traceback
         say(f"fallback: crash (script: {one_line(f'{type(exc).__name__}: {exc}')})")
         return 3
