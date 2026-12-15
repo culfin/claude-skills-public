@@ -87,6 +87,55 @@ class XcrunSeedTests(unittest.TestCase):
         self.assertFalse(old.exists())
         self.assertTrue(new.exists())       # may belong to a run that is still building
 
+    # Stand-in shims (DEV_XCRUN_SHIMS): each writes its entry the way xcrun does, unless told not to.
+    SHIM = """#!/bin/sh
+case "${SHIM_BROKEN:-}" in
+  "${0##*/}") exit 0 ;;                       # exits 0 without writing the cache
+  "hang-${0##*/}") exec sleep 30 ;;
+esac
+{ [ -f "$xcrun_db" ] && cat "$xcrun_db"; printf '/usr/bin/%s\\n' "${0##*/}"; } > "$xcrun_db.new"
+mv -f "$xcrun_db.new" "$xcrun_db"
+"""
+
+    def run_shims(self, broken):
+        shims = self.home / "shims"
+        shims.mkdir(parents=True)
+        for tool in TOOLS:
+            (shims / Path(tool).name).write_text(self.SHIM)
+            (shims / Path(tool).name).chmod(0o755)
+        t0 = time.monotonic()
+        p = subprocess.run([str(SCRIPT), str(self.home)], capture_output=True, text=True, timeout=60,
+                           env=dict(os.environ, XDG_CACHE_HOME=str(self.cache), DEV_XCRUN_SHIMS=str(shims),
+                                    DEV_XCRUN_TIMEOUT_SEC="1", SHIM_BROKEN=broken))
+        self.assertEqual(p.returncode, 0, p.stderr)
+        return p.stdout, time.monotonic() - t0
+
+    def test_the_stand_in_shims_publish_a_complete_seed(self):
+        out, _ = self.run_shims("")
+        self.assertEqual(out, f"{self.seed}\n")
+        self.assert_complete(self.seed)
+
+    def test_a_lookup_that_writes_no_entry_publishes_nothing(self):
+        # A shim can exit 0 although it could not write its cache (a full disk).
+        out, _ = self.run_shims("make")
+        self.assertEqual(out, "")
+        self.assertEqual(list(self.seed.parent.iterdir()), [])
+
+    def test_a_failed_lookup_keeps_the_old_seed(self):
+        self.build_seed()
+        before = self.seed.read_bytes()
+        old = time.time() - 3 * 86400
+        os.utime(self.seed, (old, old))
+        out, _ = self.run_shims("python3")
+        self.assertEqual(out, f"{self.seed}\n")            # a stale complete seed beats none
+        self.assertEqual(self.seed.read_bytes(), before)
+
+    def test_a_hanging_lookup_is_cut_off(self):
+        out, secs = self.run_shims("hang-python3")
+        self.assertEqual(out, "")
+        self.assertLess(secs, 15)                            # 1 s bound per lookup, not the shim's 30 s
+        self.assertEqual(list(self.seed.parent.iterdir()), [])
+
 
 if __name__ == "__main__":
     unittest.main()

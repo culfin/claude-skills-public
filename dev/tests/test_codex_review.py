@@ -365,6 +365,7 @@ class CodexReviewTests(unittest.TestCase):
         # xcrun rewrites its cache only when an entry is new: a complete seed older than a day kept its
         # old mtime for good, so every review refreshed it again and codex-build.sh never took it.
         self.build_seed(self.seed())
+        self.assertTrue(self.full(self.seed().read_bytes().decode("latin-1")))   # else a review adding an entry renews it
         old = time.time() - 3 * 86400
         os.utime(self.seed(), (old, old))
         rc, out, err = self.run_review()
