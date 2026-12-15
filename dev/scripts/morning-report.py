@@ -7,9 +7,11 @@ Sections: Merged (PRs merged since --since), Open, Red (open PRs whose CI has a 
 run of each workflow on --branch, default the repo's default branch, when it ended red) and Codex (fallbacks of
 the Codex scripts in this repository's worktrees in the 24 hours before --now, by reason: codex-hang, quota, timeout,
 model, sandbox, other; from codex-failures.py), Own calls (what the project's tasks decided themselves in those 24
-hours; lead-register.py `report` collects it in $DEV_LEAD_HOME/<repo>.json). --since is HH:MM
+hours) and Owner not told yet (pending notices from live DONEs of any age). Both come from the lead register
+in $DEV_LEAD_HOME/<repo>.json. --since is HH:MM
 (the latest such time in the past, so 18:00 at 07:30 means yesterday evening) or an ISO date-time; --now
-replaces the wall clock. If gh fails, the report is one failure line and exit 7.
+replaces the wall clock. If gh fails, the report prints the failure line and the Owner not told yet section,
+then exits 7.
 Exit codes: 0 ok, 2 bad input, 7 gh failed.
 """
 import argparse
@@ -69,18 +71,27 @@ def codex_failures(repo, now):
     return mod.summary_lines(repo, 24, now.timestamp())
 
 
-def own_calls(name, now):
+def register_lines(name, render):
     path = os.path.join(os.environ.get("DEV_LEAD_HOME") or os.path.expanduser("~/.claude/dev-lead"), f"{name}.json")
     if not os.path.exists(path):
         return []
     try:
         with open(path) as f:
             tasks = json.load(f)["tasks"]
-        day = now - datetime.timedelta(hours=24)
-        return [f"- {t.get('title') or t.get('phase')}: {c['text']}" for t in tasks for c in t.get("ownCalls") or []
-                if (at := parse_time(c.get("at"))) and at >= day]
+        return render(tasks)
     except (OSError, ValueError, KeyError, TypeError, AttributeError) as exc:
         return [f"- register unreadable: {type(exc).__name__}"]
+
+
+def own_calls(tasks, now):
+    day = now - datetime.timedelta(hours=24)
+    return [f"- {t.get('title') or t.get('phase')}: {c['text']}" for t in tasks for c in t.get("ownCalls") or []
+            if (at := parse_time(c.get("at"))) and at >= day]
+
+
+def owner_notices(tasks, name):
+    return [f"- {t.get('title') or t['phase']}: {t['notice']['text']} (lead: `lead-register.py told {name} {t['phase']}`)"
+            for t in tasks if isinstance(t.get("notice"), dict)]
 
 
 def red(pr):
@@ -127,17 +138,20 @@ def main(argv=None):
         merged, rest, reds, main_red = collect(a.repo, since, branch)
     except (RuntimeError, ValueError, KeyError, TypeError) as exc:
         print(f"# {name} morning report FAILED: {' '.join(str(exc).split())[:120]}")
-        return 7
-    fmt = lambda p: f"- #{p['number']} {p['title']}"
-    print(f"# {name} morning report (since {since.strftime('%Y-%m-%d %H:%M')})")
-    for title, items in (("Merged", [fmt(p) for p in merged]), ("Open", [fmt(p) for p in rest]),
-                         ("Red", [fmt(p) for p in reds]),
-                         ("Main", [f"- {r.get('workflowName')} red: {r.get('url')}" for r in main_red]),
-                         ("Codex failures (24 h)", codex_failures(a.repo, now)),
-                         ("Own calls (24 h)", own_calls(name, now))):
+        code, sections = 7, ()
+    else:
+        fmt = lambda p: f"- #{p['number']} {p['title']}"
+        print(f"# {name} morning report (since {since.strftime('%Y-%m-%d %H:%M')})")
+        code = 0
+        sections = (("Merged", [fmt(p) for p in merged]), ("Open", [fmt(p) for p in rest]),
+                    ("Red", [fmt(p) for p in reds]),
+                    ("Main", [f"- {r.get('workflowName')} red: {r.get('url')}" for r in main_red]),
+                    ("Codex failures (24 h)", codex_failures(a.repo, now)),
+                    ("Own calls (24 h)", register_lines(name, lambda tasks: own_calls(tasks, now))))
+    for title, items in (*sections, ("Owner not told yet", register_lines(name, lambda tasks: owner_notices(tasks, name)))):
         print(f"\n## {title}")
         print("\n".join(items) if items else "- none")
-    return 0
+    return code
 
 
 if __name__ == "__main__":

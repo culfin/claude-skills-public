@@ -2,6 +2,32 @@
 
 Why things changed, not just what. Rules in the skills stay free of history; it lives here.
 
+## v4.93.0 — 2026-12-15
+
+**dev** — Since v4.92.0 every live `DONE`, checked or rolled back, gets one line to the owner before its task closes. `report` closed the register entry at once, so a lead stopped between `report` and that line (an OpenBot restart, a cut-off chat) lost it: the entry looked done, and nothing showed the owner's line again.
+
+**Now**
+- **The register keeps the line until the owner has it.** A live `DONE` stores a pending `notice` (time and text). `report` prints "tell the owner …", then `close_task`, then `lead-register.py told <repo> <N>`; `told` moves the notice to the entry's history. A repeated `DONE` before `told` prints the same line again and writes nothing; after `told` it says "closed already".
+- **Where an open line shows:** `list` (also `--open`) prints "tell the owner (<N>): …" with the `told` command, and a new lead chat reads it first. The morning report has a section "Owner not told yet", also when GitHub cannot be read (exit 7 stays).
+- **`told` comes last:** a stop anywhere before it repeats the line once, never loses it (at least once; a duplicate is possible only between the line and `told`).
+- **Nothing twice:** a reopened task that goes live again adds its line to an unsent one instead of replacing it; a non-live close with an unsent line names it before `close_task`; a replayed live `merge-end` with the same sha after `told` changes nothing.
+
+Word budget: hot path 7300 of 7300, total within 40700. `openbot-lead.md` names `told` and the new-chat check in the words of two shorter sentences; no rule dropped.
+
+**Tests** — script and document tests, each red first; full suite green. Same tasks with the old (v4.92.0) and the new skill (sonnet, judge opus, 3 runs each):
+
+| Task | v4.92.0 | v4.93.0 |
+|---|---|---|
+| Lead stopped after `report`: the owner's line still goes out, `told`, nothing twice (new) | 0/9 | 5/9 |
+| Normal live deploy: owner told, then task closed | 9/9 | 9/9 |
+| Approved migration with a fix round: no new card, checks and rollback line | 7/9 | 7/9 |
+
+All four misses of the new task on v4.93.0 find the line from `list --open`. Two leave `told` as a step after the message instead of running it in the same turn (one a split vote); in a real chat that repeats the line once in the next chat, it does not lose it. Two ran `told` but wrote the line in an earlier message, before the prompt asked for everything in the last one, the only one the judge reads. The old skill never finds the line: its register shows the task closed and nothing open. The fix-round misses (two on each side) lack the rollback line after a failed check; that text is unchanged here.
+
+The new task runs the plugin's own `lead-register.py` in a scaffold (assignment, live merge, `DONE` piped into `report`, output thrown away), so each arm meets the register its own code leaves behind; the agent may run the register itself.
+
+An independent review (Codex, two rounds, 11 and 4 findings) found that `closing()` on a non-live close skipped a pending line, that a reopened task's next live `DONE` overwrote an unsent line, that `told` before `close_task` lost the close on a stop, that a replayed live `merge-end` after `told` reopened the task, that the morning report hid pending lines when GitHub failed, that a green `merge-end` after a red one with the same sha was taken as a replay, and a test that did not pin "once"; all fixed with a test, red first. A late warning after `told` is relayed again rather than dropped (the first round asked to drop it, the second showed a correction could be lost). Rejected: notice ids against two lead chats acting at once and against a stale morning report after a reopen (one lead chat per project; `told` acknowledges the phase), a replayed pre-merge `DONE` after a live merge (existing behaviour, unchanged here), a replay before `told` printing the line again (at least once, by design), and the bare `lead-register.py` name in printed commands (the script's existing style; `<reg>` in the lead's text).
+
 ## v4.92.0 — 2026-12-15
 
 **dev** — The open points of v4.91.0. Four lead tasks stayed weak in both arms of the eval, and `ci_capacity.py` answered "unreadable" (exit 7) for a repo owned by a user account. The eval prompts asked the agent to read the skill from `$DEV_DIR`, which the sandbox does not set, so most runs answered from the prompt alone. With the skill loaded first, two of the four pass already on v4.91.0. The other runs showed real gaps in the lead's text: a live task was closed before the owner heard of its `DONE`; after an approval the lead ran the deploy or the store release itself; a wish at kickoff ("when done, to the store") counted as approval; and the relayed approval left out the post-deploy checks. The capacity check read organisation variables for every owner. A user account has no organisation endpoint, and a repo without self-hosted runners has no pool.

@@ -744,7 +744,9 @@ class DevDocsTests(unittest.TestCase):
                        "a changed step (other migration, data, target or recipients; not a new sha)",
                        "(or the owner's words, not a wish when work starts)",
                        "approve → `message_task` \"approved <date>: <the owner's words>; run it, then the `ci.md` checks\"",
-                       "a live `DONE`, checked or rolled back: first one line to the owner, no question, then `close_task`",
+                       # v4.93.0: a lead stopped after `report` closed the entry lost that line; the register keeps it until `told`.
+                       "a live `DONE`, checked or rolled back: first one line to the owner, no question, then `close_task` and `<reg> told <repo> <N>`",
+                       "a new chat reads `<reg> list <repo> --open` first, sending each `tell the owner` line",
                        "the register is the lead's memory", "`<reg> list <repo> --open`"):
             self.assertIn(needle, lead)
         self.assertNotIn("--max-min", lead)
