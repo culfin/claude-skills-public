@@ -471,6 +471,7 @@ class CodexBuildTests(unittest.TestCase):
         rc, out, err = self.run_build(script=copy / "scripts" / "codex-task.sh",
                                       extra_args=("--allow", "*.py"), STUB_SELFEDIT=str(build), LC_ALL="C")
         self.assertEqual(rc, 0, out + err)
+        self.assertTrue(build.read_bytes().startswith(b"# changed while it ran\n"))
         self.assertNotRegex(err, r"line \d+:|syntax error|command not found")
         self.assertTrue(self.out.read_text(encoding="utf-8").startswith("worker: codex-task"))
 
