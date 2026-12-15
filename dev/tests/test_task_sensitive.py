@@ -1,9 +1,9 @@
 """codex-task.sh refuses sensitive paths (codex-build-util.py SENSITIVE, used by `scope`).
 
-Database seeds stay refused; a file that only has "seed" somewhere in its name (xcrun-seed.sh, a random seed)
-does not. Same for "author" (blog authors, AUTHORS), which is not "auth". No other sensitive kind gets weaker:
-every path that was refused before for auth, sessions, secrets, crypto, permissions, migrations, payments, SQL
-or `.env` is still refused.
+`seed` stays refused everywhere (database seeds, but also key and wallet seeds, random seeds a seeder may use),
+except the one tool cache seed /dev itself keeps (`xcrun-seed.sh`). "author" as a writer (blog authors, AUTHORS)
+is not "auth"; `AuthOr...` (auth OR guest) still is. No other sensitive kind gets weaker: every path that was
+refused before for auth, sessions, secrets, crypto, permissions, migrations, payments, SQL or `.env` still is.
 """
 import importlib.util
 import subprocess
@@ -25,21 +25,26 @@ SEEDS = [
     "scripts/db-seed.js", "scripts/dbseed.ts", "db/test_seeds/a.rb", "SEEDS/A.RB", "seed_data.json",
     "migrations/0001_seed.sql", "lib/seeding/run.ts", "scripts/run-seeds.ts", "scripts/run_seed.ts",
     "scripts/demo_seed.rb", "lib/tasks/initial-seed.exs", "src/test_seed.ts",
+    # seed entry points outside data dirs, joined to any word (review, round 1)
+    "lib/tasks/initialSeed.rake", "users/management/commands/loadseed.py", "src/bootstrap/InitialUserSeed.ts",
+    "priv/repo/prodseed.exs", "cmd/demoseed/main.go", "scripts/mongooseSeed.ts",
+    # random data a seeder inserts, and key or wallet seeds (crypto)
+    "scripts/bootstrap/20260101000000-random-seed.js", "ml/random_seed.py", "src/rng-seed.rs",
+    "wallet/mnemonicSeed.ts", "wallet/bip39Seed.ts", "src/linseed_oil.ts",
+    # the tool exception is exact: another word before or after it is not the tool cache seed
+    "scripts/notxcrun-seed.sh", "db/xcrun-seed.sql", "scripts/xcrun-seeds.rb", "xcrun-seed/../seed.ts",
 ]
-NOT_SEEDS = [
-    # "seed" after a separator counts as a database seed (fail closed) unless a random-number or tool word
-    # names it; no separator before it (linseed) is a word of its own
-    "dev/scripts/xcrun-seed.sh", "scripts/xcrun-seed.sh", "ml/random_seed.py", "src/rng-seed.rs",
-    "src/prng_seed.c", "lib/hash-seed.go", "gen/noise_seed.ts", "src/linseed_oil.ts",
-]
-AUTHORS = ["AUTHORS", "content/authors/jane.md", "src/components/author-card.tsx", "src/AuthorBio.tsx",
-           "src/authored.ts", "docs/authorship.md"]
+NOT_SEEDS = ["dev/scripts/xcrun-seed.sh", "scripts/xcrun-seed.sh", "xcrun_seed.py", "tools/XCRUN-SEED.SH"]
+AUTHORS = ["AUTHORS", "content/authors/jane.md", "src/components/author-card.tsx", "src/authored.ts",
+           "docs/authorship.md", "Author.md", "src/author_list.py"]
 STILL_SENSITIVE = [
     # auth and sign-in, including what starts with "author" but means access control
     "src/auth/login.py", "src/authorization/policy.ts", "src/authorize.ts", "src/authorise.py",
     "src/authority.ts", "lib/oauth.ts", "src/authors_auth.py", "src/author/login.ts", "src/jwt.ts",
     "src/passwords.py", "app/session_store.rb", "src/credentials.ts", "src/permissions.ts", "src/rbac.py",
     "src/acl.py", "lib/crypto.ts", "lib/decrypt.go",
+    # "Auth" followed by "Or": auth OR something (review, round 1); a letter after "author" stays refused
+    "src/access/AuthOrGuest.ts", "src/authOrApiKey.ts", "src/AuthOr.ts", "src/AUTHORIZE.ts", "src/AuthorBio.tsx",
     # secrets and env
     "config/secrets.yml", ".env", ".env.local", "web/.env.production",
     # migrations, schema, SQL
