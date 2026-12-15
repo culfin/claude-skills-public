@@ -11,6 +11,7 @@ import re
 import shutil
 import signal
 import subprocess
+import sys
 import tempfile
 import time
 import tomllib
@@ -45,8 +46,12 @@ if args[:2] == ["debug", "models"]:
 prompt = args[-1]
 kind = "check" if prompt.startswith("permission-check:") else "build"
 root = args[args.index("-C") + 1]
+envset = next(a.split("=", 1)[1] for a in args if a.startswith("shell_environment_policy.set="))
+shell = tomllib.loads("p = " + envset)["p"]
+xdb = shell.get("xcrun_db")
 with open(os.environ["STUB_LOG"], "a") as fh:
-    fh.write(json.dumps({"kind": kind, "argv": args, "cwd": os.getcwd()}) + "\n")
+    fh.write(json.dumps({"kind": kind, "argv": args, "cwd": os.getcwd(),
+                         "xcrun_db_exists": xdb is not None and os.path.isfile(xdb)}) + "\n")
 out = args[args.index("-o") + 1]
 fs = next(a.split("=", 1)[1] for a in args if a.startswith("permissions.dev-build.filesystem="))
 profile = tomllib.loads("p = " + fs)["p"]
@@ -271,10 +276,6 @@ for act in actions:
                    "ws": rp("@s", "lib"), "cache": os.path.lexists(os.path.join(nm, ".vite"))},
                   open(os.environ["STUB_DEPS"], "w"))
         write("feature.py", "x = 1\n")
-    if act in ("heavy", "which"):
-        # The shells' environment as codex-build.sh sets it (shell_environment_policy.set).
-        envset = next(a.split("=", 1)[1] for a in args if a.startswith("shell_environment_policy.set="))
-        shell = tomllib.loads("p = " + envset)["p"]
     if act == "heavy":
         # A heavy run as the prompt asks for it; the command copies the shared state while it runs.
         mp, proj = re.search(r"python3 '([^']+/machine\.py)' heavy run '([^']+)'", prompt).groups()
@@ -449,6 +450,27 @@ class CodexBuildTests(unittest.TestCase):
             self.assertNotIn("never-printed-42", t)
 
     # Tests inside the sandbox: dependencies, toolchains, PATH
+
+    @unittest.skipUnless(sys.platform == "darwin" and os.path.exists("/usr/bin/xcrun"), "macOS xcrun")
+    def test_build_renews_a_stale_xcrun_seed(self):
+        cache = self.base / "cache"
+        seed = cache / "dev-codex" / "xcrun-db"
+        seed.parent.mkdir(parents=True)
+        tools = ("/usr/bin/git", "/usr/bin/python3", "/usr/bin/make")
+        for tool in tools:
+            subprocess.run([tool, "--version"], env=dict(os.environ, xcrun_db=str(seed)),
+                           stdin=subprocess.DEVNULL, capture_output=True, timeout=60)
+        data = seed.read_bytes()
+        for tool in tools:
+            self.assertRegex(data, re.escape(tool.encode()) + rb"(?![\w.-])")
+        old = time.time() - 3 * 86400
+        os.utime(seed, (old, old))
+
+        rc, out, err = self.run_build(XDG_CACHE_HOME=str(cache))
+        self.assertEqual(rc, 0, out + err)
+        (call,) = self.calls()
+        self.assertGreater(seed.stat().st_mtime, time.time() - 600)
+        self.assertTrue(call["xcrun_db_exists"])
 
     def test_linked_worktree_gets_main_node_modules_read_only_and_loses_them_after(self):
         main = self.root

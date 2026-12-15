@@ -173,15 +173,13 @@ work=$(mktemp -d "$base/dev-codex-XXXXXX") || fallback "no temporary directory"
 work=$(cd "$work" && pwd -P)
 scratch="$work/scratch"; mkdir -p "$scratch"            # Codex's $TMPDIR: the one place it may write
 # macOS: /usr/bin/git, python3, make … are xcrun shims. In the sandbox xcrun cannot write its lookup
-# cache (it ignores $TMPDIR) and each call takes 20-45 s. A cache built outside, at most a day old,
-# is copied into the scratch dir and named by `xcrun_db`; Codex cannot change the original.
+# cache (it ignores $TMPDIR) and each call takes 20-45 s. So `xcrun_db` always names a cache in the
+# scratch dir, seeded with a copy of the per-user seed (xcrun-seed.sh); Codex cannot change the original.
 xdb=
 if [[ -x /usr/bin/xcrun && "$(uname)" == Darwin ]]; then
-    seed="${XDG_CACHE_HOME:-$HOME/.cache}/dev-codex/xcrun-db"; mkdir -p -m 700 "$(dirname "$seed")" 2>/dev/null
-    if [[ ! -s "$seed" || -n "$(find "$seed" -mtime +0 2>/dev/null)" ]]; then
-        for t in git python3 make; do xcrun_db="$seed" "/usr/bin/$t" --version </dev/null >/dev/null 2>&1; done
-    fi
-    [[ -s "$seed" ]] && cp "$seed" "$scratch/xcrun_db" && xdb=", xcrun_db=$(q "$scratch/xcrun_db")"
+    seed=$("$here/xcrun-seed.sh" "$HOME")
+    [[ -n "$seed" ]] && cp "$seed" "$scratch/xcrun_db"
+    xdb=", xcrun_db=$(q "$scratch/xcrun_db")"
 fi
 
 # The profile. Paths are real paths: the sandbox matches resolved paths (/tmp is /private/tmp).
