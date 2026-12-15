@@ -772,6 +772,7 @@ class OpencodeTaskTests(unittest.TestCase):
         self.assertEqual(self.quota().stdout.split()[0], "unknown")
         self.stub.body = "{}"
         self.assertEqual(self.quota().stdout.split()[0], "unknown")
+        self.stub.set(rolling=10)
         with refused_url() as url:
             r = self.quota(env={"DEV_OPENCODE_USAGE_URL": url})
         self.assertEqual((r.returncode, r.stdout.split()[0]), (1, "unknown"))

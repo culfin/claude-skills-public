@@ -2,12 +2,13 @@ import errno
 import fcntl
 import json
 import os
+import re
 import socket
 import stat
 import subprocess
 import sys
 import time
-from contextlib import suppress
+from contextlib import ExitStack, suppress
 from pathlib import Path
 
 SCRIPT = Path(__file__).resolve().parents[1] / "scripts" / "machine.py"
@@ -396,14 +397,16 @@ def test_a_signal_while_the_command_starts_reaches_the_command(tmp_path, monkeyp
 # --- servers a task started: `port take --link`, `port free --stop`, `port check` -------------------------------
 
 SERVER = """
-import socket, subprocess, sys, time
+import os, socket, subprocess, sys, time
 stubborn = len(sys.argv) > 3  # a worker that ignores SIGTERM
 child = subprocess.Popen(["sh", "-c", "trap '' TERM; sleep 300"] if stubborn else ["sleep", "300"])  # a worker, listening on nothing
-open(sys.argv[2], "w").write(str(child.pid))
 s = socket.socket()
 s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
 s.bind(("0.0.0.0", int(sys.argv[1])))
 s.listen()
+with open(sys.argv[2] + ".tmp", "w") as pidfile:
+    pidfile.write(str(child.pid))
+os.replace(sys.argv[2] + ".tmp", sys.argv[2])
 time.sleep(300)
 """
 
@@ -432,10 +435,10 @@ class Server:
         self.proc = subprocess.Popen(argv, start_new_session=True)
         try:
             for _ in range(100):
-                with socket.socket() as s:
-                    s.settimeout(0.2)
-                    if s.connect_ex(("127.0.0.1", port)) == 0:
-                        break
+                if self.pidfile.exists():
+                    break
+                if self.proc.poll() is not None:
+                    raise AssertionError(f"Test server exited before listening on port {port}")
                 time.sleep(0.1)
             else:
                 raise AssertionError(f"Test server did not start listening on port {port}")
@@ -543,18 +546,20 @@ def test_port_check_reports_servers_still_listening_on_the_holders_ports(tmp_pat
     mine, other = take(tmp_path, "a", lo), take(tmp_path, "b", lo)
     ok = m(tmp_path, "port", "check", "--holder", "a")
     assert ok.returncode == 0 and "no server" in ok.stdout
-    s1 = Server(tmp_path, mine)
-    s2 = Server(tmp_path, other)
-    try:
+    with ExitStack() as stack:
+        s1 = Server(tmp_path, mine)
+        stack.callback(s1.close)
+        s2 = Server(tmp_path, other)
+        stack.callback(s2.close)
         r = m(tmp_path, "port", "check", "--holder", "a")
-        assert r.returncode == 7 and f"port {mine}" in r.stdout and str(s1.proc.pid) in r.stdout
+        assert r.returncode == 7
+        lines = [line for line in r.stdout.splitlines() if line.startswith(f"port {mine}:")]
+        assert len(lines) == 1
+        assert re.search(rf"\b{s1.proc.pid}\b", lines[0])
         assert f"port {other}:" not in r.stdout  # the other holder's server is none of its business
         assert m(tmp_path, "port", "check", "--holder", "c").returncode == 0
         m(tmp_path, "port", "free", str(mine), "--holder", "a", "--stop")
         assert m(tmp_path, "port", "check", "--holder", "a").returncode == 0
-    finally:
-        s1.close()
-        s2.close()
 
 
 def test_a_link_port_is_the_prototype_server_and_port_check_leaves_it(tmp_path):
@@ -563,10 +568,14 @@ def test_a_link_port_is_the_prototype_server_and_port_check_leaves_it(tmp_path):
     link = take(tmp_path, "a", lo, "--link")  # a second port for the same holder
     assert link != test_port
     assert take(tmp_path, "a", lo, "--link") == link and take(tmp_path, "a", lo) == test_port  # both stable
-    s_test, s_link = Server(tmp_path, test_port), Server(tmp_path, link)
-    try:
+    with ExitStack() as stack:
+        s_test = Server(tmp_path, test_port)
+        stack.callback(s_test.close)
+        s_link = Server(tmp_path, link)
+        stack.callback(s_link.close)
         r = m(tmp_path, "port", "check", "--holder", "a")
-        assert r.returncode == 7 and f"port {test_port}" in r.stdout and f"port {link}: still" not in r.stdout
+        assert r.returncode == 7 and f"port {link}: still" not in r.stdout
+        assert any(line.startswith(f"port {test_port}:") for line in r.stdout.splitlines())
         m(tmp_path, "port", "free", str(test_port), "--holder", "a", "--stop")
         r = m(tmp_path, "port", "check", "--holder", "a")
         assert r.returncode == 0 and f"port {link}: link" in r.stdout and s_link.alive()
@@ -576,9 +585,6 @@ def test_a_link_port_is_the_prototype_server_and_port_check_leaves_it(tmp_path):
         # the lead releases it by name
         assert m(tmp_path, "port", "free", str(link), "--holder", "a", "--stop").returncode == 0
         assert not s_link.alive()
-    finally:
-        s_test.close()
-        s_link.close()
 
 
 def test_port_check_and_stop_are_listed_commands(tmp_path):
