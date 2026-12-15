@@ -122,7 +122,7 @@ read_path() {
     path=$("$@" 2>/dev/null && printf x) || return
     path=${path%x}                 # Keep trailing line breaks until they can be checked.
     path=${path%$'\n'}
-    [[ $path != *$'\n'* ]] || usage "$label path contains a line break"
+    [[ $path != *$'\n'* && $path != *$'\r'* ]] || usage "$label path contains a line break"
     [[ -n "$path" ]] && printf -v "$target" '%s' "$path"
 }
 physical_dir() ( CDPATH= cd -P -- "$1" >/dev/null && pwd -P )
@@ -153,7 +153,6 @@ if [[ "$kind" == task ]]; then
 else
     (( ${#allows[@]} == 0 )) || usage "--allow only with --task"
 fi
-[[ -d "$(dirname "$out")" ]] || usage "no directory for --out"
 [[ "$timeout_min" =~ ^[1-9][0-9]*$ ]] || usage
 limit=${DEV_CODEX_TIMEOUT_SEC:-$((timeout_min * 60))}
 [[ "$limit" =~ ^[1-9][0-9]*$ ]] || usage
@@ -168,11 +167,15 @@ read_path gitdir 'git dir' physical_dir "$gitdir" || usage
 read_path common 'git common dir' git -C "$top" rev-parse --git-common-dir || usage
 [[ "$common" == /* ]] || common="$top/$common"
 read_path common 'git common dir' physical_dir "$common" || usage
+read_path brief_dir --brief dirname -- "$brief" || usage
+read_path brief_dir --brief physical_dir "$brief_dir" || usage
+read_path out_dir --out dirname -- "$out" || usage "no directory for --out"
+read_path out_dir --out physical_dir "$out_dir" || usage "no directory for --out"
 commit=$(git -C "$top" rev-parse --verify --quiet "$head^{commit}") || usage "unknown --head"
 [[ "$(git -C "$top" rev-parse HEAD)" == "$commit" ]] || usage "worktree is not at --head"
 [[ -z "$(git -C "$top" status --porcelain -uall)" ]] || usage "worktree has uncommitted changes"
-brief=$(cd "$(dirname "$brief")" && pwd -P)/$(basename "$brief")
-out=$(cd "$(dirname "$out")" && pwd -P)/$(basename "$out")
+brief=${brief_dir%/}/$(basename -- "$brief")
+out=${out_dir%/}/$(basename -- "$out")
 [[ "$out" == "$top"/* ]] && usage "--out inside the worktree"
 if [[ "$kind" == build ]]; then     # the opt-in guards phase builds; --task is scoped by --allow
 case "/$roadmap/" in /../*|*/../*|*/./*|//*|*//*) usage "--roadmap must be a relative path without .. inside the worktree" ;; esac

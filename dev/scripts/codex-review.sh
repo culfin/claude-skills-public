@@ -81,7 +81,7 @@ read_path() {
     path=$("$@" 2>/dev/null && printf x) || return
     path=${path%x}                 # Keep trailing line breaks until they can be checked.
     path=${path%$'\n'}
-    [[ $path != *$'\n'* ]] || usage "$label path contains a line break"
+    [[ $path != *$'\n'* && $path != *$'\r'* ]] || usage "$label path contains a line break"
     [[ -n "$path" ]] && printf -v "$target" '%s' "$path"
 }
 physical_dir() ( CDPATH= cd -P -- "$1" >/dev/null && pwd -P )
@@ -115,7 +115,6 @@ for f in "${inputs[@]}"; do
     [[ -f "$f" ]] || usage
     case "$(basename "$f")" in .env|.env.*) usage ;; esac
 done
-[[ -d "$(dirname "$out")" ]] || usage
 [[ "$timeout_min" =~ ^[1-9][0-9]*$ ]] || usage
 limit=${DEV_CODEX_TIMEOUT_SEC:-$((timeout_min * 60))}
 [[ "$limit" =~ ^[1-9][0-9]*$ ]] || usage
@@ -129,9 +128,13 @@ read_path gitdir 'git dir' physical_dir "$gitdir" || usage
 read_path common 'git common dir' git -C "$top" rev-parse --git-common-dir || usage
 [[ "$common" == /* ]] || common="$top/$common"
 read_path common 'git common dir' physical_dir "$common" || usage
+read_path prompt_dir --prompt dirname -- "$prompt" || usage
+read_path prompt_dir --prompt physical_dir "$prompt_dir" || usage
+read_path out_dir --out dirname -- "$out" || usage
+read_path out_dir --out physical_dir "$out_dir" || usage
 commit=$(git -C "$top" rev-parse --verify --quiet "$head^{commit}") || usage
-prompt=$(cd "$(dirname "$prompt")" && pwd)/$(basename "$prompt")
-out=$(cd "$(dirname "$out")" && pwd)/$(basename "$out")
+prompt=${prompt_dir%/}/$(basename -- "$prompt")
+out=${out_dir%/}/$(basename -- "$out")
 rm -f "$out"
 
 base="${TMPDIR:-/tmp}"; base=$(cd "$base" && pwd -P) || fallback "no temporary directory"

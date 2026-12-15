@@ -173,7 +173,7 @@ def git_path(top, option, label):
     if r.returncode or not path:
         raise GitPathError("not a git worktree" if option == "--show-toplevel" else f"cannot read {label} path")
     resolved = os.path.realpath(os.path.join(top, path))
-    if "\n" in path or "\n" in resolved:
+    if any(break_char in value for value in (path, resolved) for break_char in "\n\r"):
         raise GitPathError(f"{label} path contains a line break")
     return resolved
 
@@ -588,7 +588,10 @@ def fingerprint(top):
     # `branch.*` is written by `git push -u` of a sibling task or the lead: not a change of what git runs
     cfg = "\n".join(l for l in git(top, "config", "--local", "--list").stdout.splitlines()
                     if not l.lower().startswith("branch."))
-    common = git_path(top, "--git-common-dir", "git common dir")
+    try:
+        common = git_path(top, "--git-common-dir", "git common dir")
+    except GitPathError as exc:
+        return f"unreadable: {exc}"
     hooks = []
     hdir = os.path.join(common, "hooks")
     if os.path.isdir(hdir):
