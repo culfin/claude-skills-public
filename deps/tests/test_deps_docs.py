@@ -1,4 +1,5 @@
 """Guards for the /deps scan instructions."""
+import re
 import unittest
 from pathlib import Path
 
@@ -58,6 +59,19 @@ class RepoRulesDocTests(unittest.TestCase):
         self.assertNotIn("git revert", merge)
         self.assertIn('ledger.py" revert', merge)
         self.assertIn("git bisect start --first-parent", merge)
+
+    def test_branches_never_track_the_dev_branch(self):
+        # 2026-12-16: a task worktree made with `-b deps-… origin/main` tracked origin/main; with
+        # `push.default=upstream`, `git push -u origin deps-…` landed the lockfile commit on main, no PR.
+        for name, body in self.docs.items():
+            flat = " ".join(body.split())
+            for m in re.finditer(r"(worktree add|switch -c|checkout -b)[^`#]{0,80}?origin/[^`#\s]*", flat):
+                self.assertIn("--no-track", m.group(0), name)
+            self.assertNotRegex(flat, r"git push -u origin \"?\$TOPIC", name)
+        roles = " ".join(self.docs["references/who-decides.md"].split())
+        self.assertIn("git worktree add <path> -b deps-<command>-<date> --no-track origin/$DEV_BRANCH", roles)
+        self.assertIn("git -c dev.allowPushTo=$DEV_BRANCH push origin HEAD:$DEV_BRANCH", roles)
+        self.assertIn('git push -u origin "HEAD:refs/heads/$TOPIC"', self.docs["references/own-commits.md"])
 
     def test_a_push_is_no_probe(self):
         self.assertIn("Never test this with a push", self.docs["references/own-commits.md"])

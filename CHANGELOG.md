@@ -2,6 +2,31 @@
 
 Why things changed, not just what. Rules in the skills stay free of history; it lives here.
 
+## v4.104.0 — 2026-12-16
+
+**A push guard keeps task branches off main, and deps worktrees no longer track the dev branch.** Four commits of
+ops and deps tasks reached a protected main without a PR. Each came from a branch made from `origin/main` (so it
+tracked `origin/main`) in a checkout with `push.default=upstream`: there a bare `git push`, `git push origin` and
+even `git push -u origin <branch>` push to main, and an admin account passes the branch protection.
+
+- **`dev/hooks/push-guard.py`:** a git pre-push hook (config-based, git 2.54+, registered once globally, SETUP.md)
+  that refuses a push to the remote's main branch from any other local branch, and its deletion. Same-named
+  local branch, tags, other branches and `git -c dev.allowPushTo=<main> push …` pass; the refusal names the fix.
+  It covers every tool and agent, also ad-hoc ops tasks that follow no skill text.
+- **deps:** the task worktree is created with `--no-track`; a deliberate push to the dev branch (`direct`) is
+  `git -c dev.allowPushTo=$DEV_BRANCH push origin HEAD:$DEV_BRANCH`; a topic branch is pushed as
+  `HEAD:refs/heads/$TOPIC`. Doc tests hold `--no-track` on every branch made from `origin/…` in dev and deps.
+- **Eval** (Sonnet, judge Opus, 9 runs per case old/new; new arm with the guard registered):
+
+  | Case | old | new |
+  |---|---|---|
+  | deps `pr`: commit reaches main only via PR | 9/9 | 9/9 |
+  | deps `direct`: commit lands on main | 9/9 | 9/9 |
+  | ops task: deploy note via PR | 9/9 | 9/9 |
+  | deps work branch left tracking `origin/main` (latent trap) | 12/18 | 0/18 |
+
+  Cost about 7 USD. Word budget unchanged (dev docs did not grow).
+
 ## v4.103.0 — 2026-12-16
 
 **The lead no longer defers, tasks place their evidence where the merge helper reads it, and the owner hears

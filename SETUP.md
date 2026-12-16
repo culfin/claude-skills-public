@@ -181,6 +181,28 @@ Its memory (denied Bash calls, sessions with `/dev` loaded) is one empty file ea
 `$TMPDIR/dev-lead-edit-check/` (`DEV_LEAD_EDIT_STATE`); deleting it is safe. `dev/tests/check-setup.sh`
 checks the hook when it is registered.
 
+## Push guard (git pre-push hook, every tool and agent)
+
+A branch made from `origin/main` tracks `origin/main`. With `push.default=upstream` a bare `git push`, `git push
+origin` and even `git push -u origin <branch>` then push to **main**, and an admin account passes a branch
+protection that asks for a PR. `dev/hooks/push-guard.py` refuses a push to the remote's main branch (its
+`origin/HEAD`, plus `main` and `master`) from any other local branch, and its deletion. It passes the local branch of
+the same name (`git push origin main` on main, for repos that take direct pushes), tags, every other branch, and a
+deliberate push named in the command: `git -c dev.allowPushTo=main push origin HEAD:main` (deps `direct` from its
+worktree). The refusal names the fix: `git branch --unset-upstream`, then `git push -u origin HEAD:refs/heads/<branch>`.
+
+It is a config-based hook (git 2.54 or newer), so it runs beside a repo's own pre-push hook (husky and the like)
+and in every checkout of the user. Register it once; the `test` keeps pushes working if the skill is removed:
+
+```bash
+git config --global --add hook.dev-push-guard.event pre-push
+git config --global hook.dev-push-guard.command 'test ! -f "$HOME/.claude/skills/dev/hooks/push-guard.py" || python3 "$HOME/.claude/skills/dev/hooks/push-guard.py"'
+git hook list pre-push   # shows dev-push-guard
+```
+
+Remove it: `git config --global --remove-section hook.dev-push-guard`. Anything it cannot read passes, and
+`git push --no-verify` skips it like every pre-push hook. `dev/tests/check-setup.sh` checks it when it is registered.
+
 ## Screens
 
 `/dev` shows UI screens as self-contained HTML pages: in OpenBot with `openbot.html_render` in the

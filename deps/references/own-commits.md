@@ -37,7 +37,7 @@ TOPIC="deps/lockfile-$(date +%Y%m%d-%H%M)"         # or overrides, revert-PACKAG
 git switch -c "$TOPIC"                             # before committing
 # Already committed on the local dev branch? The commits are now on $TOPIC too; put the local pointer back:
 #   git branch -f "$DEV_BRANCH" "origin/$DEV_BRANCH"
-git push -u origin "$TOPIC"
+git push -u origin "HEAD:refs/heads/$TOPIC"     # never a bare push: it may go to $DEV_BRANCH
 gh pr create --base "$DEV_BRANCH" --head "$TOPIC" --title "<commit subject>" --body "<what and why>"
 ```
 

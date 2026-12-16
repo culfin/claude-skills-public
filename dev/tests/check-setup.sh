@@ -52,6 +52,14 @@ if [ "$(readlink "$HOME/.claude/skills/dev" 2>/dev/null)" = "$REPO/dev" ]; then
   else
     info "lead edit hook not registered (optional, SETUP.md)"
   fi
+  if git config --global --get-all hook.dev-push-guard.command 2>/dev/null | grep -q 'dev/hooks/push-guard.py'; then
+    if git config --global --get-all hook.dev-push-guard.event 2>/dev/null | grep -qx pre-push \
+       && (cd "$REPO/dev/hooks" && python3 -m unittest -q test_push_guard >/dev/null 2>&1); then
+      ok "push guard registered as a pre-push hook, tests green"
+    else fail "push guard registered but its event is not pre-push or its tests fail"; fi
+  else
+    info "push guard not registered (optional, SETUP.md)"
+  fi
 fi
 
 DEV_DESIGN_DIR="${DEV_DESIGN_DIR:-$HOME/.claude/dev-design}"
