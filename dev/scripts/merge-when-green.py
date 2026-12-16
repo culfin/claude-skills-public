@@ -98,6 +98,7 @@ as `sha=` to the REST merge (like --match-head-commit); if the head moves, or th
 import argparse
 import base64
 import datetime
+import hashlib
 import json
 import os
 import random
@@ -844,7 +845,9 @@ PHASE_RX = re.compile(r"(?:(.+)/)?\.dev/phase-[^/]+\.md")
 CHECK_RX = re.compile(r"(?:(.+)/)?docs/gates/check-[^/]+\.md")
 GATE_RX = re.compile(r"(?:(.+)/)?docs/gates/phase-[^/]+\.md")
 BOOK_RX = re.compile(r"(?:.+/)?(?:ROADMAP\.md|\.dev/phase-[^/]+\.md|\.dev/\.gitkeep|docs/gates/.+|docs/quality/.+)")
-STATE_PROGRESS_RX = re.compile(r"\d+/\d+|\[[ ~!xX—]\]")
+STATE_STATUS_RX = re.compile(r"^\s*Milestone End pending:")
+STATE_COUNTER_RX = re.compile(r"(\s*)[0-9]+/[0-9]+(\s*)")
+STATE_MARK_RX = re.compile(r"(\b(?:Phase +)?[0-9][a-zA-Z0-9.]* +)\[[ ~!xX—]\](?![\[(])")
 
 
 def merge_base(git, pr, sha, base_ref):
@@ -967,31 +970,87 @@ def point_ok(git, repo, tmp, script, point):
             git("worktree", "remove", "--force", wt)
 
 
-def state_bookkeeping(lines):
-    """True when a STATE.md diff (-U0) is bookkeeping: `Milestone End pending:` lines, which the /dev flow
-    writes, and table rows whose only change is progress counters (n/m) or phase marks ([x]), which a project
-    may mirror from ROADMAP.md and check in its own tests. Anything else in STATE.md stays code."""
-    removed, added = [], []
-    in_hunk = False
-    for line in lines:
-        if line.startswith(("@@", "diff ")):
-            if removed != added:
-                return False
-            removed, added = [], []
-            in_hunk = line.startswith("@@")
-        elif not in_hunk and line.startswith(("+++", "---", "index ", "new file", "deleted file")) \
-                or line.startswith("\\ No newline"):
-            continue
-        elif in_hunk and line.startswith(("-", "+")):
-            content = line[1:]
-            if content.startswith("Milestone End pending:"):
+def state_bookkeeping(git, since, sha, f):
+    """Compare STATE.md blobs in line order so bookkeeping is independent of Git's diff hunks.
+
+    The /dev flow writes `Milestone End pending:` lines, and projects may mirror progress counters (n/m)
+    and phase marks ([x]) from ROADMAP.md in tables checked by their own tests.
+    """
+    # A leading colon otherwise introduces pathspec syntax.
+    pathspec = f"./{f}" if f.startswith(":") else f
+
+    def read_state(commit, *, allow_missing=False):
+        entry = git("ls-tree", "--full-tree", "-z", commit, "--", pathspec)
+        if entry.returncode:
+            return None
+        if not entry.stdout:
+            return "" if allow_missing else None
+        header, _, path = entry.stdout.removesuffix("\0").partition("\t")
+        if path != f:
+            return None
+        mode, kind, oid = header.split()
+        if mode not in ("100644", "100755") or kind != "blob":
+            return None
+        blob = git("cat-file", "blob", oid)
+        if blob.returncode:
+            return None
+        data = blob.stdout.encode()
+        algorithm = {40: "sha1", 64: "sha256"}.get(len(oid))
+        # Git output is read in text mode, which can hide carriage returns.
+        if algorithm and hashlib.new(algorithm, b"blob %d\0" % len(data) + data).hexdigest() == oid:
+            return blob.stdout
+        return None
+
+    def state_lines(text):
+        lines = text.split("\n")
+        if STATE_STATUS_RX.match(lines[-1]):
+            # Keep the preceding line's ending when dropping an unterminated status line.
+            lines[-1] = ""
+        fence = None
+        headers = None
+        for i, line in enumerate(lines):
+            stripped = line.lstrip(" ")
+            if fence:
+                if re.fullmatch(re.escape(fence[0]) + "{%d,} *" % len(fence), stripped):
+                    fence = None
+                yield line
                 continue
-            if not content.strip().startswith("|"):
-                return False
-            (removed if line[0] == "-" else added).append(STATE_PROGRESS_RX.sub("\0", content))
-        else:
+            if match := re.match(r"`{3,}|~{3,}", stripped):
+                fence = match.group()
+            if STATE_STATUS_RX.match(line):
+                continue
+            if not re.match(r"^ {0,3}\|", line) or "\\|" in line:
+                headers = None
+                yield line
+                continue
+            cells = line.split("|")
+            if headers is None and i + 1 < len(lines):
+                sep = lines[i + 1].strip().strip("|").split("|")
+                labels = [c.strip().lower() for c in line.strip().strip("|").split("|")]
+                if (len(sep) == len(labels) and all(re.fullmatch(r":?-+:?", c.strip()) for c in sep)
+                        and set(labels) & {"done", "progress", "fortschritt", "erledigt"}):
+                    headers = labels
+                yield line
+                continue
+            if headers and len(line.strip().strip("|").split("|")) == len(headers):
+                for col, label in enumerate(headers, 1):
+                    cell = cells[col]
+                    if label in {"done", "progress", "fortschritt", "erledigt"} and STATE_COUNTER_RX.fullmatch(cell):
+                        cells[col] = STATE_COUNTER_RX.sub(r"\g<1>" + "\x00C" + r"\g<2>", cell)
+                    elif label in {"notes", "status", "phase", "phasen", "phases", "notizen"}:
+                        cells[col] = STATE_MARK_RX.sub(r"\g<1>" + "\x00M", cell)
+            yield "|".join(cells)
+
+    try:
+        new = read_state(sha)
+        if new is None:
             return False
-    return removed == added
+        old = read_state(since, allow_missing=True)
+    except UnicodeError:
+        return False
+    if old is None or "\x00" in old or "\x00" in new:
+        return False
+    return list(state_lines(old)) == list(state_lines(new))
 
 
 def unchecked_changes(git, since, sha, bref):
@@ -1008,10 +1067,8 @@ def unchecked_changes(git, since, sha, bref):
     for f in names:
         if BOOK_RX.fullmatch(f):
             continue
-        if os.path.basename(f) == "STATE.md":
-            d = git("diff", "-U0", since, sha, "--", f).stdout.splitlines()
-            if state_bookkeeping(d):
-                continue
+        if os.path.basename(f) == "STATE.md" and state_bookkeeping(git, since, sha, f):
+            continue
         head = blob(sha, f)
         if not any(blob(s, f) == head for s in sources):
             out.append(f)

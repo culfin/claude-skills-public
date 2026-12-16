@@ -2149,3 +2149,21 @@ def test_the_worktree_checkout_does_not_inherit_blocked_stop_signals(tmp_path):
     r, log, _ = run(tmp_path, ev_script=True, pr_phase="good")
     assert r.returncode == 0, r.stdout + r.stderr
     assert seen.read_text() == "False", seen.read_text()
+
+
+def test_unrelated_fraction_in_progress_notes_exits_6(tmp_path):
+    text = STATE_HEAD + "| A | 1/5 | Limit 2/3 |\n"
+    r, log, _ = state_after_gate(tmp_path, "", before=text, after=text.replace("2/3", "1/3"))
+    assert r.returncode == 6 and not merged(log), r.stdout + r.stderr
+
+
+def test_unrelated_table_after_gate_exits_6(tmp_path):
+    text = "| Policy | Quota |\n|---|---|\n| A | 1/5 |\n"
+    r, log, _ = state_after_gate(tmp_path, "", before=text, after=text.replace("1/5", "2/5"))
+    assert r.returncode == 6 and not merged(log), r.stdout + r.stderr
+
+
+def test_progress_in_localized_table_after_gate_merges(tmp_path):
+    text = "| Milestone | Fortschritt | Status |\n|---|---|---|\n| A | 36/39 | **17a [x]** |\n"
+    r, log, _ = state_after_gate(tmp_path, "", before=text, after=text.replace("36/39", "37/39"))
+    assert r.returncode == 0 and merged(log), r.stdout + r.stderr

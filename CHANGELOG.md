@@ -2,6 +2,13 @@
 
 Why things changed, not just what. Rules in the skills stay free of history; it lives here.
 
+## v4.99.1 — 2026-12-16
+
+**Phase completion after the gate.** A project test can require a progress table in `STATE.md` to match
+the roadmap. Updating the count at completion used to force a second check. The merge helper now accepts
+whole-cell counts in progress columns and phase marks beside phase numbers in the same table, alongside
+`Milestone End pending:` lines. Changes to notes, dates or other tables still need evidence.
+
 ## v4.99.0 — 2026-12-15
 
 **The OpenBot lead fills free slots on its own** — After a merge `lead-register.py merge-end` only said "start a queued task". With an empty queue the lead stopped and waited, although slots and phases were free and the owner had said to keep going. `/dev parallel` without numbers also asked a multiSelect question over the free phases.
