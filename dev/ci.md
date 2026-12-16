@@ -20,7 +20,7 @@ If `.github/workflows/` exists, CI checks the gate commit while `/dev` goes on. 
    committed and code files that differ from both parents → `/dev check` on them (`dev-check.md`) right
    after the merge commit, before the push and `DONE`; else the merge helper exits 6.
 2. After the push start `bash "$DEV_DIR/scripts/ci-watch.sh" <gate sha>` with `run_in_background` (its end wakes
-   you; an OpenBot task starts none and finishes with `CI <sha> pending`, `runtime.md`); the gate SHA goes into the phase file right after the gate commit:
+   you; an OpenBot task starts none, `runtime.md`); the gate SHA goes into the phase file right after the gate commit:
    ```markdown
    ## CI
    - <sha>
