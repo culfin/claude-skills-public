@@ -1167,6 +1167,41 @@ def test_milestone_end_line_in_state_md_is_bookkeeping(tmp_path):
     assert r.returncode == 0, r.stdout + r.stderr
 
 
+# A project may keep a progress table in STATE.md that a test of its own checks against ROADMAP.md: the
+# completion commit moves its counters and phase marks after the gate. Only those tokens in table rows.
+STATE_ROW = "| 7. Upkeep | 36/39 | Phase 7a [~] · notes |\n"
+
+
+def state_after_gate(tmp_path, row, extra=""):
+    gate = (GATE[0], {**GATE[1], "STATE.md": "# State\n" + STATE_ROW + "Constraint: 5/10 slots\n"})
+    done = (DONE[0], {**DONE[1], "STATE.md": "# State\n" + row + extra})
+    return run_hist(tmp_path, [gate, done])
+
+
+def test_progress_counter_in_state_md_table_after_gate_merges(tmp_path):
+    r, log, _ = state_after_gate(tmp_path, "| 7. Upkeep | 37/39 | Phase 7a [x] · notes |\n",
+                                 "Constraint: 5/10 slots\nMilestone End pending: M1\n")
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert merged(log)
+
+
+def test_progress_row_with_other_text_changed_after_gate_exits_6(tmp_path):
+    r, log, _ = state_after_gate(tmp_path, "| 7. Upkeep | 37/39 | Phase 7a [x] · new claim |\n",
+                                 "Constraint: 5/10 slots\n")
+    assert r.returncode == 6 and not merged(log), r.stdout + r.stderr
+    assert "STATE.md" in r.stdout
+
+
+def test_new_state_md_table_row_after_gate_exits_6(tmp_path):
+    r, log, _ = state_after_gate(tmp_path, STATE_ROW + "| 8. New | 0/1 | |\n", "Constraint: 5/10 slots\n")
+    assert r.returncode == 6 and not merged(log), r.stdout + r.stderr
+
+
+def test_counter_outside_a_state_md_table_after_gate_exits_6(tmp_path):
+    r, log, _ = state_after_gate(tmp_path, STATE_ROW, "Constraint: 6/10 slots\n")
+    assert r.returncode == 6 and not merged(log), r.stdout + r.stderr
+
+
 def test_quality_register_after_gate_is_bookkeeping(tmp_path):
     # Milestone End or a later triage writes docs/quality/ after the phase's gate: no code change.
     reg = ("roadmap: milestone end", {"docs/quality/register.jsonl": '{"id": "1-1"}\n',
