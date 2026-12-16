@@ -1172,10 +1172,45 @@ def test_milestone_end_line_in_state_md_is_bookkeeping(tmp_path):
 STATE_ROW = "| 7. Upkeep | 36/39 | Phase 7a [~] · notes |\n"
 
 
-def state_after_gate(tmp_path, row, extra=""):
-    gate = (GATE[0], {**GATE[1], "STATE.md": "# State\n" + STATE_ROW + "Constraint: 5/10 slots\n"})
-    done = (DONE[0], {**DONE[1], "STATE.md": "# State\n" + row + extra})
+STATE_HEAD = "# State\n| Milestone | Done | Notes |\n|---|---|---|\n"
+
+
+def state_after_gate(tmp_path, row, extra="", before=None, after=None):
+    gate = (GATE[0], {**GATE[1], "STATE.md": before if before is not None
+                      else STATE_HEAD + STATE_ROW + "Constraint: 5/10 slots\n"})
+    done = (DONE[0], {**DONE[1], "STATE.md": after if after is not None else STATE_HEAD + row + extra})
     return run_hist(tmp_path, [gate, done])
+
+
+def test_neighbouring_progress_rows_after_gate_merge(tmp_path):
+    rows = lambda a, b: f"{STATE_HEAD}| A | {a}/5 | |\n| A | {b}/5 | |\n"
+    r, log, _ = state_after_gate(tmp_path, "", before=rows(1, 2), after=rows(2, 3))
+    assert r.returncode == 0, r.stdout + r.stderr
+
+
+def test_progress_row_in_a_code_fence_after_gate_exits_6(tmp_path):
+    fenced = lambda n: f"# State\n```\n| Sync | {n}/5 |\n```\n"
+    r, log, _ = state_after_gate(tmp_path, "", before=fenced(1), after=fenced(2))
+    assert r.returncode == 6 and not merged(log), r.stdout + r.stderr
+
+
+def test_link_path_in_a_progress_row_after_gate_exits_6(tmp_path):
+    link = lambda p: f"{STATE_HEAD}| A | 1/5 | [Read](docs/1/{p}.md) |\n"
+    r, log, _ = state_after_gate(tmp_path, "", before=link(2), after=link(3))
+    assert r.returncode == 6 and not merged(log), r.stdout + r.stderr
+
+
+def test_state_md_deleted_after_gate_exits_6(tmp_path):
+    gate = (GATE[0], {**GATE[1], "STATE.md": "Milestone End pending: M1\n"})
+    done = (DONE[0], {**DONE[1], "STATE.md": None})
+    r, log, _ = run_hist(tmp_path, [gate, done])
+    assert r.returncode == 6 and not merged(log), r.stdout + r.stderr
+
+
+def test_state_md_line_endings_changed_after_gate_exits_6(tmp_path):
+    text = STATE_HEAD + STATE_ROW
+    r, log, _ = state_after_gate(tmp_path, "", before=text, after=text.replace("\n", "\r\n"))
+    assert r.returncode == 6 and not merged(log), r.stdout + r.stderr
 
 
 def test_progress_counter_in_state_md_table_after_gate_merges(tmp_path):
