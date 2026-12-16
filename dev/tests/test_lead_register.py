@@ -1597,7 +1597,7 @@ def test_a_broken_machine_config_after_a_saved_report_keeps_exit_0(tmp_path):
     assert r.returncode == 0 and "--pr 91" in r.stdout and "start lines unavailable" in r.stdout, (r.stdout, r.stderr)
 
 
-# v4.100.0: a phase PR whose phase file has no gate checklist goes back before the merge helper refuses it (exit 6).
+# v4.101.0: a phase PR whose phase file has no gate checklist goes back before the merge helper refuses it (exit 6).
 def phase_branch(tmp_path, body):
     """Main checkout `shop` (stored root) and branch phase-22-x on origin with `.dev/phase-22.md` = body (None: no file)."""
     main = project(tmp_path)

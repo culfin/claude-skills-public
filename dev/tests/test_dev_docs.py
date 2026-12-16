@@ -471,7 +471,7 @@ class DevDocsTests(unittest.TestCase):
                       "table, also when repeating or summing up open questions.", r)
         lead = " ".join(text("openbot-lead.md").split())
         self.assertIn("**Ask the owner** the rest with options as `runtime.md` says (each card", lead)
-        # v4.100.0: "what now?" repeats them via the overview's "Open questions" (its first bullet).
+        # v4.101.0: "what now?" repeats them via the overview's "Open questions" (its first bullet).
         self.assertIn('"what now?", "what is open?"** — read only', lead)
 
     def test_full_design_check_and_triage(self):
@@ -1756,7 +1756,7 @@ class DevDocsTests(unittest.TestCase):
         self.assertIn("one about merge, CI, a dev or a `ci.md` live deploy", lead)
 
     def test_merge_refusal_and_owner_reports(self):
-        # v4.100.0, owner 2026-12-16: "das soll nicht wieder passieren" - a lead reported a merge refusal (exit 6, no
+        # v4.101.0, owner 2026-12-16: "das soll nicht wieder passieren" - a lead reported a merge refusal (exit 6, no
         # gate checklist) at length to the owner instead of sending it back. Eval old/new: back-to-task 7/9 -> 9/9, short 0/9 -> 7/9.
         lead = " ".join(text("openbot-lead.md").split())
         self.assertIn("Exit 3, 4, 6: `merge-end` messages the task, not the owner; its next `DONE` restarts the helper.", lead)

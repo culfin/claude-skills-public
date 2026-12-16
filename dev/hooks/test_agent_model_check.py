@@ -373,7 +373,7 @@ class BuildChainFirst(unittest.TestCase):
                   "Implementer 4.1 (finish: two red tests Codex left)", "Implement Phase 5 (ui)", "Implement Phase 5 (UI, lean)",
                   "Fix agent (attempt 1, sensitive: SQL: F2)", "Fix agent (attempt 1: F2; chain: claude, timeout)",
                   "Fix agent (attempt 2: F3; chain: claude, codex quota tight)", "Fix agent (attempt 2, sensitive: SQL: F3)",
-                  "Fix agent (attempt 2: F3; finish: one red test)", "Fix agent (attempt 3: F3)", "Fix agent (attempt 4: Task 3)",
+                  "Fix agent (attempt 2: F3; finish: one red test)", "Fix agent (attempt 3: F3)",
                   "Fix round 3 (attempt 1: F9, attempt 3: F3)"):
             later = any(f"attempt {n}" in d for n in (2, 3, 4))
             self.assertIsNone(self.reason(d, "opus" if later else "sonnet"), d)
@@ -638,6 +638,56 @@ class FableBrake(unittest.TestCase):
             fh.write('{"name":"Read","input":{}}\n')
         for _ in range(4):
             self.assertIsNone(self.reason("Fix agent (attempt 3: F3; kind: utc)", "opus", session="s3"))
+
+
+class PrueflastBrake(unittest.TestCase):
+    """v4.100.0: real runs of 2026-12-16 kept patching past attempt 3 (descriptions `Fix agent (attempt 4)` up to
+    `(attempt 8)`, the round number used as the attempt) and dispatched review sweeps as forks, which inherit the
+    session model (fable) and its full context."""
+
+    setUp = BuildChainFirst.setUp
+    reason = BuildChainFirst.reason
+
+    def test_a_fourth_attempt_goes_to_the_root_cause_pass(self):
+        for d in ("Fix agent (attempt 4) Phase 43.1 round 4 (sensitive: SQL)",
+                  "Fix agent (attempt 8) Phase 43.1 round 8 kind: queue-collision (sensitive: SQL)",
+                  "Fix agent (attempt 4: F2 EXPLAIN test checker) round 6", "Fix agent (5th attempt: F2; sensitive: SQL)"):
+            for m in ("sonnet", "opus"):
+                got = self.reason(d, m)
+                self.assertIsNotNone(got, (d, m))
+                self.assertIn("DEV-ATTEMPT-4", got)
+                self.assertIn("Root-cause pass", got)
+                self.assertIn("a new finding is attempt 1", got)
+
+    def test_attempts_up_to_three_and_the_cause_fix_pass(self):
+        for d, m in (("Fix agent (attempt 3: F3; sensitive: SQL)", "opus"), ("Fix agent (attempt 2, sensitive: SQL: F3)", "opus"),
+                     ("Fix round 11 (attempt 3: source guards re-opened thrice)", "opus"),
+                     ("Fix agent (cause, sensitive: SQL: F7; attempt 4)", "opus"),
+                     ("Fix review round 5 (attempt 4 of F2)", "sonnet"), ("Root-cause pass (critical: health data, F2 after attempt 4)", "fable")):
+            got = self.reason(d, m)
+            self.assertTrue(got is None or "DEV-ATTEMPT-4" not in got, (d, got))
+
+    def test_a_fourth_attempt_outside_dev_is_not_judged(self):
+        self.transcript = os.path.join(self.tmp.name, "plain.jsonl")
+        with open(self.transcript, "w") as fh:
+            fh.write('{"name":"Read","input":{}}\n')
+        self.assertIsNone(self.reason("Fix agent (attempt 4: F3)", "opus"))
+
+    def test_a_fork_in_a_dev_session_is_denied(self):
+        for d in ("Server actions authz sweep", "Infra and CI security sweep", "Fix review round 2"):
+            code, out = run({**call(description=d, prompt="x", subagent_type="fork"), "transcript_path": self.transcript})
+            self.assertEqual(code, 0)
+            got = out["hookSpecificOutput"]["permissionDecisionReason"]
+            self.assertIn("DEV-FORK", got)
+            self.assertIn("general-purpose", got)
+
+    def test_a_fork_elsewhere_passes(self):
+        plain = os.path.join(self.tmp.name, "plain.jsonl")
+        with open(plain, "w") as fh:
+            fh.write('{"name":"Read","input":{}}\n')
+        for extra in ({"transcript_path": plain}, {}, {"transcript_path": self.transcript, "agent_id": "a1"}):
+            code, out = run({**call(description="sweep", prompt="x", subagent_type="fork"), **extra})
+            self.assertEqual((code, out), (0, None), extra)
 
 
 if __name__ == "__main__":

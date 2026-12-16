@@ -64,7 +64,7 @@ def test_one_argument_is_a_shell_line_in_the_callers_folder(tmp_path):
 
 def test_a_long_command_returns_still_running_and_goes_on(tmp_path):
     r = lr(tmp_path, "--", "echo first; sleep 3; echo last; exit 3")
-    assert r.returncode == 75 and "last" not in r.stdout
+    assert r.returncode == 75 and "last" not in r.stdout.splitlines()  # a line, not a path that contains it
     i, codes = run_id(r), []
     for _ in range(10):
         r = lr(tmp_path, "wait", i)

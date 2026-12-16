@@ -2,7 +2,7 @@
 
 Why things changed, not just what. Rules in the skills stay free of history; it lives here.
 
-## v4.100.0 — 2026-12-16
+## v4.101.0 — 2026-12-16
 
 **A phase without its gate goes back to the task, not to the owner.** A phase task reported `DONE` with a
 green PR but no `## Quality Gate` section in `.dev/phase-<N>.md`. The merge helper refused with exit 6, and
@@ -19,6 +19,32 @@ the lead wrote the owner a long report instead of sending the task back.
   short owner report 0/9 → 7/9, phase task finishing the gate before `DONE` 17/18 → 17/18 (no change; the
   baseline already passed, so no new wording for it). Cost about 17 USD. Word budget unchanged (offset by cuts
   in `openbot-lead.md` and `runtime.md`).
+
+## v4.100.0 — 2026-12-16
+
+**Fewer expensive subagents in the quality loop** (owner 2026-12-16). One day of a project's logs, read-only: the
+analyzers (Tech-Stack, Diff, Fix review, Similar-bugs, Spec checker) already ran on Sonnet, as `models.md` says.
+The opus and fable cost came from sensitive work as the tiers intend (Security review, sensitive Implementer, fix
+attempts 2 and 3) and from two gaps the hook did not close:
+- **Attempt 4 and later** — a phase patched on to `Fix agent (attempt 8)`, the round number taken as the attempt,
+  each on opus, without the root-cause pass `gate.md` asks for after 3 attempts (about 7 % of the day's subagent
+  cost). In a /dev session `hooks/agent-model-check.py` now denies a Fix agent naming attempt 4 or higher unless it is
+  the fix at the cause (`DEV-ATTEMPT-4`); the reason says a new finding is attempt 1 (sonnet) and sends the fourth
+  try at one finding to the root-cause pass.
+- **Forks** — three review sweeps ran as `fork` subagents: a fork names no model, inherits the session's (fable there)
+  and its whole context (about 8 %). In a /dev session a fork is denied (`DEV-FORK`); the reason asks for a
+  `general-purpose` dispatch with role, model and a prompt carrying only what it needs.
+
+Both rules enforce what `models.md` and `gate.md` already say; no skill text changed (word budget unchanged,
+hot path 7300, total 40700). No round limit: rounds still run until nothing critical is open (owner 2026-12-13).
+
+**Eval:** none; a hook change with unit tests and no change to what the skill tells the agent. Replayed on the
+day's 210 real subagent descriptions: `DEV-ATTEMPT-4` hits exactly the six attempt-4-to-8 fix agents, nothing else.
+
+**Tests** (written red first): `test_agent_model_check.py` — attempts 4 to 8 denied in a /dev session, attempts up
+to 3, the cause fix, a Fix review and a root-cause pass that name attempt 4 pass, nothing outside /dev; a fork
+denied in a /dev session, allowed elsewhere and in a subagent. `test_long_run.py` checks output lines, not a
+substring: a worktree path containing "last" failed it. Full suite: 1916 passed, 1 skipped.
 
 ## v4.99.2 — 2026-12-16
 
