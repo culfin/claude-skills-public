@@ -56,7 +56,7 @@ valid step supplies action and scope. The remaining questions stay open. After t
 `running` and the open question and send-back history are cleared.
 `ownCalls` collects [{"at", "text"}] for the morning report.
 
-A task finishes with `DONE from phase-<N>: <result>; PR <url|none>; CI <sha|none> pending;
+A task finishes with `DONE from phase-<N>: <result>; PR <url|none>; CI <sha|none> green;
 live <no | after merge | by merge>; rollback <trigger, steps, time to restore | none>; open <…>; own calls <…>`.
 For a phase's DONE with a PR, a `.dev/phase-<N>.md` on origin/<branch> (read from the stored root) without a
 `## Quality Gate` section is sent back before merging, with status unchanged (merge-when-green.py would exit 6).

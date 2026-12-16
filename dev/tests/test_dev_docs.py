@@ -438,9 +438,10 @@ class DevDocsTests(unittest.TestCase):
         self.assertIn("So end a turn only with `DONE` or `QUESTION` and wait inside it", r)
         self.assertIn("the turn ends with `WAIT <what>, ~<min> min`", r)
         self.assertIn("Never a `sleep` or polling loop or `openbot.await_event` in a task", r)
-        self.assertIn("**CI after the push** is the merger's wait: `DONE` right after the push, with `CI <sha> pending`", r)
+        self.assertIn("**CI after the push** is waited for in the task: `merge-when-green.py --repo <worktree> --pr <n> "
+                      "--dry-run` via `long-run.py` until `would merge`, then `DONE` with `CI <sha> green`", " ".join(r.split()))
         self.assertIn("`run_in_background`, `timeout` 7200000", " ".join(text("openbot-lead.md").split()))
-        self.assertIn("an OpenBot task starts none and finishes with `CI <sha> pending`", " ".join(text("ci.md").split()))
+        self.assertIn("an OpenBot task starts none, `runtime.md`)", " ".join(text("ci.md").split()))
         self.assertIn("### Child tasks", r)
         hint = text("SKILL.md").split("**Context hint.**", 1)[1].split("\n\n", 1)[0]
         self.assertIn('As a child task: `runtime.md`, "Child tasks" instead.', hint)
@@ -1761,12 +1762,29 @@ class DevDocsTests(unittest.TestCase):
         self.assertIn("take it, go on\" (a live deploy: all `ci.md` \"Live deploy\" steps)", lead)
         self.assertIn("one about merge, CI, a dev or a `ci.md` live deploy", lead)
 
+    def test_lead_never_defers_places_evidence_and_bundles_reports(self):
+        # v4.103.0, owner 2026-12-16 ("warum muss ich immer nachfragen?"): leads ended turns on "start later", tasks
+        # placed gate evidence where the merge helper does not read it, and leads relayed WAITs and send-backs.
+        lead = " ".join(text("openbot-lead.md").split())
+        self.assertIn("**Never end a turn on \"start later\":** exit 5 or high load → `bash \"$DEV_DIR/scripts/load-ok.sh\" "
+                      "--wait` (Bash `timeout` 600000), `--take` again; still full → one OpenBot routine per repo", lead)
+        self.assertIn("A turn ends with tasks started, done or a question to the owner.", lead)
+        self.assertIn("with this brief (verbatim, only `<…>` filled;", lead)
+        self.assertIn("else `docs/gates/check-<date>-<slug>.md`. Each result ends with `@<state>`; after later code "
+                      "changes or a merge of main: a new section for the new state.", lead)
+        self.assertIn("DONE only once `merge-when-green.py --repo <path> --pr <n> --dry-run` prints `would merge`.", lead)
+        self.assertIn("CI <sha|none> green;", lead)
+        self.assertIn("**To the owner:** a finished result or a decision that is theirs", lead)
+        self.assertIn("Anything else (a `WAIT`, a send-back, a merge refusal, a restart) ends your turn with no text.", lead)
+        self.assertNotIn("pending;", lead)
+        self.assertIn("CI <sha|none> green;", text("scripts/lead-register.py"))
+
     def test_merge_refusal_and_owner_reports(self):
         # v4.102.0, owner 2026-12-16: "das soll nicht wieder passieren" - a lead reported a merge refusal (exit 6, no
         # gate checklist) at length to the owner instead of sending it back. Eval old/new: back-to-task 7/9 -> 9/9, short 0/9 -> 7/9.
         lead = " ".join(text("openbot-lead.md").split())
         self.assertIn("Exit 3, 4, 6: `merge-end` messages the task, not the owner; its next `DONE` restarts the helper.", lead)
-        self.assertIn("**To the owner:** result first, then what needs them; at most 3 points, no SHAs or exit codes.", lead)
+        self.assertIn("result first, then what needs them; at most 3 points, no SHAs or exit codes.", lead)
         reg = text("scripts/lead-register.py")
         self.assertIn("has no `## Quality Gate` ", reg)
         self.assertIn("not the owner: its next DONE starts the merge again", reg)
@@ -1790,9 +1808,10 @@ class DevDocsTests(unittest.TestCase):
         # 39404 for the per-phase builder in lean.md (owner decision 2026-12-04); 40500 for the
         # findings-register rebuild, packages 1 and 2 (owner decision 2026-12-05).
         # v4.73.0 (owner 2026-12-13): Codex reviews first lives in runtime.md (total 40500 → 40700); the hot path stays.
-        msg = f"hot path {hot}/7300, total {total}/40700; largest: {sizes[:5]}"
+        # v4.103.0 (owner 2026-12-16): the lead's no-defer, evidence-placement and quiet-report rules (40700 → 40830).
+        msg = f"hot path {hot}/7300, total {total}/40830; largest: {sizes[:5]}"
         self.assertLessEqual(hot, 7300, msg)
-        self.assertLessEqual(total, 40700, msg)
+        self.assertLessEqual(total, 40830, msg)
 
 
 if __name__ == "__main__":

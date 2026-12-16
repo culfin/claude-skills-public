@@ -2,6 +2,33 @@
 
 Why things changed, not just what. Rules in the skills stay free of history; it lives here.
 
+## v4.103.0 — 2026-12-16
+
+**The lead no longer defers, tasks place their evidence where the merge helper reads it, and the owner hears
+only results and decisions.** The owner asked why they always had to follow up: leads ended turns on "start
+later" when slots or load were full, tasks put gate evidence where `merge-when-green.py` does not look (so the
+merge was refused after `DONE`), and leads relayed `WAIT`s, send-backs and merge refusals.
+
+- **No "start later":** exit 5 or high load → `load-ok.sh --wait` in the same turn, `--take` again; still full →
+  one OpenBot routine per repo that starts queued tasks. A turn ends with tasks started, done or a question.
+- **Brief:** copied verbatim, only `<…>` filled. New lines: evidence in the phase file's `## Quality Gate` or
+  `docs/gates/check-<date>-<slug>.md`, `@<state>` on each result, a new section after later code changes or a
+  merge of main; `DONE` only once `merge-when-green.py --dry-run` prints `would merge`. `runtime.md` and
+  `ci.md`: a task waits for CI itself; the `DONE` line says `CI <sha> green`.
+- **To the owner:** a finished result or a decision that is theirs; anything else ends the turn with no text.
+- **Eval** (Sonnet, judge Opus, 9 runs per case old/new; brief wording re-measured after a first 4/9):
+
+  | Case | old | new |
+  |---|---|---|
+  | queued, slot frees in turn | 0/9 | 9/9 |
+  | queued, stays full (routine) | 0/9 | 9/9 |
+  | debug brief carries evidence + dry run | 0/9 | 16/18 |
+  | merge refusal not relayed to owner | 4/9 | 9/9 |
+  | task told after refusal | 9/9 | 9/9 |
+  | `WAIT` not relayed | 9/9 | 9/9 |
+
+  Cost about 25 USD. Total word budget 40700 → 40830 (owner decision 2026-12-16); hot path unchanged.
+
 ## v4.102.0 — 2026-12-16
 
 **A phase without its gate goes back to the task, not to the owner.** A phase task reported `DONE` with a

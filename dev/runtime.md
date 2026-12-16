@@ -64,8 +64,8 @@ its first 30 characters).
   foreground (parallel ones in one message), commands in the foreground with Bash `timeout` up to 600000. A longer wait with nothing else to do (heavy run, long build): in the
   background, `timeout` above its limit, the turn ends with `WAIT <what>, ~<min> min`. Never a `sleep` or
   polling loop or `openbot.await_event` in a task. Subagents wait as `dispatch-footer.md` says.
-- **CI after the push** is the merger's wait: `DONE` right after the push, with `CI <sha> pending`; a
-  `full: CI <job>` item (`gate.md`, "Local or CI") does not wait for it. That item names a job the PR's CI
+- **CI after the push** is waited for in the task: `merge-when-green.py --repo <worktree> --pr <n> --dry-run` via
+  `long-run.py` until `would merge`, then `DONE` with `CI <sha> green`; a `full: CI <job>` item (`gate.md`, "Local or CI") does not wait for it. That item names a job the PR's CI
   runs, never `pending`; a suite it does not run (E2E only after the merge) is a local heavy run (below).
 - **Subagent worktrees:** `isolation: "worktree"` fails in a task (its directory is not the repo): `git -C
   <phase worktree> worktree add <path beside it> -b <task branch> <base>` (Spec checker: `--detach <sha>`),

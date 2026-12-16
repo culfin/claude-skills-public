@@ -15,9 +15,10 @@ STATE.md edit, branch deletion, own fix) — only `git fetch`, `git worktree add
   Companion (`runtime.md`, "Asking for the user"; a task builds and clicks through the page at desktop and phone
   width first), asked with its `URL:`; never a sketch or ASCII `preview` in `AskUserQuestion`
   (`hooks/ui-question-check.py` denies it). Small details stay in chat.
-- **To the owner:** result first, then what needs them; at most 3 points, no SHAs or exit codes.
+- **To the owner:** a finished result or a decision that is theirs: result first, then what needs them; at most 3 points, no SHAs or exit codes.
+  Anything else (a `WAIT`, a send-back, a merge refusal, a restart) ends your turn with no text.
 - **Whatever writes ROADMAP.md or STATE.md** (`add`, `skip`, `reorder`, `init`, migration, Milestone End,
-  archive) and `debug`, `check`, `ui`, `review`: a task with that command and the owner's words verbatim.
+  archive) and `debug`, `check`, `ui`, `review`: a task with that command in the brief below and the owner's words verbatim.
 
 ## Tasks
 
@@ -25,9 +26,10 @@ At most **3 working tasks** (phase, `debug`, `ui`) per project and the machine's
 `--status queued`, a paused one stays `paused`, no message to the owner). A `question` or `live` task holds no slot; an
 answer resumes it even above the cap. Only tasks waiting for a date or outside event, never to make room: `--status paused`, no slot either; `--take` before it goes on. A production outage never waits. **Fill free slots, no question:** at every report, merge-end, `/dev` and routine run (another project's `DONE` frees one unseen)
 `<reg> next <repo> [--root <ROADMAP.md's folder>]` names queued tasks, then free phases; start each after `--take` exit 0.
+**Never end a turn on "start later":** exit 5 or high load → `bash "$DEV_DIR/scripts/load-ok.sh" --wait` (Bash `timeout` 600000), `--take` again; still full → one OpenBot routine per repo, every 30 min, running `<reg> next` and its starts. A turn ends with tasks started, done or a question to the owner.
 Not while the owner pauses (`/dev pause` or their words → `<reg> hold <repo>`, stdin verbatim; "go on" → `hold --off`); a phase it says to ask about: ask that, start the rest. Per task:
 `git fetch -q && git worktree add <path> -b <branch> --no-track origin/<main>` (`<path>` beside the repo; `<branch>` = `phase-<N>-<slug>`, slug per `runtime.md`, else `<kind>-<slug>`),
-`openbot.start_task` titled `<branch>` with this brief (ROADMAP.md not at the repo root: `cd <its
+`openbot.start_task` titled `<branch>` with this brief (verbatim, only `<…>` filled; ROADMAP.md not at the repo root: `cd <its
 directory>, then /dev next <N>`), `<reg> set <repo> <N or branch> [--kind <kind>]
 --title <branch> --task <id> --branch <branch> --worktree <path> --status running`:
 
@@ -35,7 +37,10 @@ directory>, then /dev next <N>`), `<reg> set <repo> <N or branch> [--kind <kind>
 Work only in the worktree <path>: /dev next <N>
 You are a child task of the lead: never ask the user, never merge, never start tasks.
 Ask (only befragung.md, "Who decides"; all at once, one line each): end your turn with `QUESTION <id>: <phase name — area>: <background>. <question>; options <a (recommended): effect, reason | b: effect | …>; owner: <product | rule | beyond dev | access>, <why>`; beyond dev add `[; step: <live-db|store-release|payment|message|secret|…> <exact target>]`
-Finish: DONE from phase-<N>: <result>; PR <url|none>; CI <sha|none> pending; live <no | after merge | by merge>; rollback <trigger, steps, time to restore | none>; open <items|none>; own calls <what: why, …|none>
+Evidence where `merge-when-green.py` reads it: the phase file's `## Quality Gate`, else `docs/gates/check-<date>-<slug>.md`.
+Each result ends with `@<state>`; after later code changes or a merge of main: a new section for the new state.
+DONE only once `merge-when-green.py --repo <path> --pr <n> --dry-run` prints `would merge`.
+Finish: DONE from phase-<N>: <result>; PR <url|none>; CI <sha|none> green; live <no | after merge | by merge>; rollback <trigger, steps, time to restore | none>; open <items|none>; own calls <what: why, …|none>
 Owner decisions: <verbatim with date, also those `<reg> list` stores for it | none>
 ```
 
