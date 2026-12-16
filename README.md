@@ -256,7 +256,9 @@ dev/tests/check-setup.sh                                     # your Claude Code 
 The suite needs pytest; `uv run --with pytest --with pytest-xdist` brings both without an install, or use
 `python3 -m pytest …` where they are installed. pytest-xdist runs it in eight worker processes (`-n 8`);
 `--dist worksteal` moves queued tests to idle workers, which shortens the idle tail (a running test is not moved).
-The tests do not depend on each other or on their order. Each works in its own temporary directory. The machine tests,
+The tests do not depend on each other or on their order. Each works in its own temporary directory. git in the tests
+never reads the machine's global or system config (hooks such as the push guard, `push.default`, identity):
+`conftest.py` and `dev/tests/git_isolation.py` give every run its own. The machine tests,
 which stop servers by port, take their ports from a range their test process holds alone among this user's test runs.
 The locks are per user, so two users running the suite on the same host can claim the same range. Other servers in
 tests keep the port the system gave them bound. Without `-n 8 --dist worksteal` the same suite runs serially.
