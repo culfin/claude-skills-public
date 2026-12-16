@@ -2,6 +2,14 @@
 
 Why things changed, not just what. Rules in the skills stay free of history; it lives here.
 
+## v4.104.1 — 2026-12-16
+
+**A milestone-end task that went live no longer keeps Milestone End due.** `lead-register.py next` treated every
+milestone-end task outside merged, closed or dropped as open, so after a live merge it kept printing
+"Milestone End due" and started no phase until the lead closed the task by hand. Only that check now also counts
+`live` as done. `FINISHED` itself stays: a live task keeps its worktree, its row in `--open` and its skip line
+until it is closed, as the clean-up rule wants. A red deploy (`deploy-red`) still keeps the milestone due.
+
 ## v4.104.0 — 2026-12-16
 
 **A push guard keeps task branches off main, and deps worktrees no longer track the dev branch.** Four commits of

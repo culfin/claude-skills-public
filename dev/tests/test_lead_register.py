@@ -1540,6 +1540,21 @@ def test_the_last_phase_of_a_milestone_merged_means_milestone_end_first(tmp_path
     assert "milestone-end" in r.stdout and not free_line(r.stdout), r.stdout
 
 
+def test_a_milestone_end_task_that_went_live_is_no_longer_due(tmp_path):
+    # field report: after the milestone-end task went live, `next` kept saying "Milestone End due"
+    project(tmp_path)
+    reg(tmp_path, "set", "shop", "milestone-end-1", "--kind", "milestone-end", "--task", "t-m",
+        "--branch", "milestone-end-1", "--status", "merging")
+    nxt(tmp_path)
+    r = reg(tmp_path, "merge-end", "shop", "milestone-end-1", "--exit", "0", "--on-main", "yes", "--live", "yes")
+    assert r.returncode == 0, r.stderr
+    assert data(tmp_path)["tasks"][0]["status"] == "live"
+    r = nxt(tmp_path)
+    assert "Milestone End due" not in r.stdout and free_line(r.stdout), r.stdout
+    reg(tmp_path, "set", "shop", "milestone-end-1", "--status", "deploy-red")  # a red deploy is still its work
+    assert "Milestone End due" in nxt(tmp_path).stdout
+
+
 def test_a_live_merge_and_a_red_deploy_also_print_the_start_lines(tmp_path):
     project(tmp_path)
     reg(tmp_path, "set", "shop", "1", "--task", "t-1", "--branch", "phase-1-login", "--status", "merging")
