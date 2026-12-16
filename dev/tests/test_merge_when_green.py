@@ -2213,3 +2213,52 @@ def test_state_deletion_inherited_from_main(tmp_path):
     r, log, _ = run_hist(tmp_path, [GATE, DONE], initial={"STATE.md": "old"},
                          main_after={"STATE.md": None}, merge_main_at=1)
     assert r.returncode == 0 and merged(log), r.stdout + r.stderr
+
+
+def merged_gate_repo(tmp_path, *, completed=False, conflict=False):
+    """The phase and the base touch separate ends of one document."""
+    doc = "title\n" + "middle\n" * 10 + "footer\n"
+    gate = ("phase", {"guide.md": doc.replace("title", "phase"), ".dev/phase-1.md": "pending"})
+    repo = history_repo(tmp_path, [gate], initial={"guide.md": doc},
+                        main_after={"guide.md": doc.replace("footer", "base"), "STATE.md": "base notes"})
+    def g(*args):
+        return subprocess.run([*GIT, *args], cwd=repo, check=True, capture_output=True, text=True).stdout.strip()
+    g("checkout", "-q", "prbranch")
+    (repo / ".dev/.gitkeep").touch()
+    checker = SCRIPT.with_name("check-evidence.py")
+    tag = subprocess.check_output([sys.executable, str(checker), "id"], cwd=repo, text=True).strip()
+    phase = repo / ".dev/phase-1.md"
+    phase.write_text(f"## Quality Gate\n- [x] Tests — 3 passed @{tag}\n")
+    g("add", "-A")
+    g("commit", "-qm", "gate")
+    if completed:
+        phase.unlink()
+        g("commit", "-qam", "complete")
+    old = g("rev-parse", "HEAD")
+    g("merge", "-q", "--no-edit", "adv")
+    if conflict:
+        (repo / "guide.md").write_text("own resolution\n")
+        g("commit", "-qam", "merge with edits", "--amend")
+    g("push", "-q", "origin", "HEAD:refs/pull/7/head")
+    g("checkout", "-q", "main")
+    return old, str(checker)
+
+
+def test_update_branch_preserves_gate_on_new_ci_head(tmp_path):
+    old, checker = merged_gate_repo(tmp_path)
+    r, log, sha = run(tmp_path, ev_arg=checker, heads=[old, "PR"], extra_state={"mergeable_seq": ["behind", "clean"]})
+    assert r.returncode == 0 and f"UPDATED {old}" in log and f"MERGED {sha}" in log, r.stdout + r.stderr
+
+
+def test_manual_base_merge_combines_disjoint_lines_after_gate(tmp_path):
+    _, checker = merged_gate_repo(tmp_path, completed=True)
+    r, log, _ = run(tmp_path, ev_arg=checker)
+    assert r.returncode == 0 and merged(log), r.stdout + r.stderr
+
+
+@pytest.mark.parametrize("completed", [True, False])
+def test_edited_merge_reports_only_own_paths(tmp_path, completed):
+    _, checker = merged_gate_repo(tmp_path, completed=completed, conflict=True)
+    r, log, _ = run(tmp_path, ev_arg=checker)
+    assert r.returncode == 6 and not merged(log), r.stdout + r.stderr
+    assert "guide.md" in r.stdout and "STATE.md" not in r.stdout and "/dev check" in r.stdout, r.stdout
