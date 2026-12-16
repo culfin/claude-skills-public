@@ -58,9 +58,14 @@ triage, research subagents) that it is enforced here instead of only written dow
   breakpoint fixes. `(ui)` now lifts the chain for the Implementer only; a Fix agent's `sensitive:` counts only with a
   subject of SENSITIVE_SUBJECT that does not name the phase ("phase" without a number; up to the next `,` or `;`), for
   the fix at the cause `critical:` likewise. An Implementer keeps any subject (lean.md).
+- v4.100.0 (owner 2026-12-16, "Prüflast senken"): a day of real runs patched on to `Fix agent (attempt 8)`, the round
+  number taken as the attempt, without the root-cause pass gate.md asks for after 3 attempts. In a /dev session a Fix
+  agent naming attempt 4 or higher is denied unless it is the fix at the cause: the reason says a new finding is attempt 1
+  and sends the fourth try at one finding to the root-cause pass. A `fork` in a /dev session is denied too: it can
+  name no model, inherits the session's (fable there) and its whole context; three review sweeps ran so.
 - `effort` is not required: the hook input has no tool schema or host version, and hosts without the
   parameter (Claude Code before 2.1.292, Codex) could never satisfy it. The deny reason names the tier's effort.
-- `subagent_type: "fork"` passes: a fork always runs on the parent's model and ignores `model`.
+- `subagent_type: "fork"` passes outside a /dev session: a fork always runs on the parent's model and ignores `model`.
 - Any other tool, unreadable input or a missing `tool_input` passes (fail-open).
 """
 import hashlib
@@ -114,6 +119,14 @@ CHAIN_REASON = ("DEV-BUILD-CHAIN: Codex builds first (runtime.md \"Build chain\"
                 "files or secrets (a Fix agent: what its finding touches, not the phase's type); `(attempt 3: <finding>)` for a third "
                 "attempt at the same finding; `(ui)` only for the Implementer with `flow: lean`, never a Fix agent. Model: sonnet, opus for attempt 2 (models.md); a sensitive Implementer may run on "
                 "opus. Write only a reason that is true.")
+
+ATTEMPT_REASON = ("DEV-ATTEMPT-4: an attempt counts the tries at one finding, not the rounds: a new finding is attempt 1 "
+                  "(standard tier, sonnet). A finding still open after 3 attempts gets no fourth patch (gate.md \"New approach, "
+                  "not another patch\"): dispatch `Root-cause pass (kind: <mechanism>)` first (models.md tier, 45 minutes, it only "
+                  "searches), then the one fix at the cause (`cause:` in its description); attempts restart after it.")
+FORK_REASON = ("DEV-FORK: no `fork` in a /dev session: a fork names no model, inherits the session's (often fable) and its "
+               "whole context (models.md: name a model in every dispatch). Dispatch the same work as `general-purpose` "
+               "with its role, model and reason in `description` and a prompt that carries only what it needs (files, diff, findings).")
 
 # Real exempt roles: /dev debug, the Security review itself, a Spec checker with a Domain model. Each is read from
 # the role's own position, not from a word anywhere in the description.
@@ -274,6 +287,29 @@ def dev_phase_dispatch(data, desc):
         return False
 
 
+def attempt_reason(desc):
+    """DEV-ATTEMPT-4 for a Fix agent at attempt 4 or higher that is not the fix at the cause, else None."""
+    if any(p.search(desc) for p in (RUNNER_ROLE, TRIAGE_ROLE, DEBUG_ROLE, SECURITY_ROLE, ROOT_CAUSE_PASS)):
+        return None
+    if ALWAYS_CAPPED.search(desc) or cause_fix(desc) or not (FIX_BUILD.search(desc) or FIX_AGENT_NAME.search(desc)):
+        return None
+    return ATTEMPT_REASON if max_attempt(desc) >= 4 else None
+
+
+def dev_session(data):
+    """The main session of a /dev run (lead-edit-check.py's reading); an error means no."""
+    if data.get("agent_id"):
+        return False
+    try:
+        path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "lead-edit-check.py")
+        spec = importlib.util.spec_from_file_location("lead_edit_check", path)
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+        return bool(mod.dev_loaded(data))
+    except Exception:
+        return False
+
+
 def capped_reason(desc, model=""):
     """The deny reason when `desc` names a role of at most standard tier, else None."""
     if RUNNER_ROLE.search(desc):
@@ -393,10 +429,17 @@ def main():
         if data.get("tool_name") not in ("Agent", "Task"):
             return
         inp = data.get("tool_input")
-        if not isinstance(inp, dict) or inp.get("subagent_type") == "fork":
+        if not isinstance(inp, dict):
+            return
+        if inp.get("subagent_type") == "fork":
+            if dev_session(data):
+                deny(FORK_REASON)
             return
         desc = inp.get("description")
         desc = desc[:500] if isinstance(desc, str) else ""
+        if attempt_reason(desc) and dev_phase_dispatch(data, desc):
+            deny(attempt_reason(desc))
+            return
         chain = CHAIN_REASON if chain_skipped(desc) and dev_phase_dispatch(data, desc) else ""
         model = inp.get("model")
         if not (isinstance(model, str) and model.strip()):
