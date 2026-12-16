@@ -427,7 +427,9 @@ def next_lines(path, d, maximum=DEFAULT_MAX, merged_phase=None):
     merged_milestone = next((phases for _, _, _, phases in milestones
                              if any(phase == merged_phase for phase, _ in phases)), [])
     milestone_due = (any(line.lstrip().startswith("Milestone End pending:") for line in state.splitlines())
-                     or any(t.get("kind") == "milestone-end" and t.get("status") not in FINISHED for t in tasks)
+                     # live: merged and deployed, the milestone is closed even while the task stays open
+                     or any(t.get("kind") == "milestone-end" and t.get("status") not in (*FINISHED, "live")
+                            for t in tasks)
                      or (bool(merged_milestone) and all(status in "xX—" for _, status in merged_milestone)))
     if milestone_due:
         yield "Milestone End due: start a milestone-end task first, no phase"
