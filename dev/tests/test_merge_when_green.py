@@ -1185,6 +1185,11 @@ def test_progress_counter_in_state_md_table_after_gate_merges(tmp_path):
     assert merged(log)
 
 
+def test_milestone_line_without_final_newline_after_gate_merges(tmp_path):
+    r, log, _ = state_after_gate(tmp_path, STATE_ROW, "Constraint: 5/10 slots\nMilestone End pending: M1")
+    assert r.returncode == 0, r.stdout + r.stderr
+
+
 def test_progress_row_with_other_text_changed_after_gate_exits_6(tmp_path):
     r, log, _ = state_after_gate(tmp_path, "| 7. Upkeep | 37/39 | Phase 7a [x] · new claim |\n",
                                  "Constraint: 5/10 slots\n")

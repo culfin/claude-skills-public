@@ -844,6 +844,7 @@ PHASE_RX = re.compile(r"(?:(.+)/)?\.dev/phase-[^/]+\.md")
 CHECK_RX = re.compile(r"(?:(.+)/)?docs/gates/check-[^/]+\.md")
 GATE_RX = re.compile(r"(?:(.+)/)?docs/gates/phase-[^/]+\.md")
 BOOK_RX = re.compile(r"(?:.+/)?(?:ROADMAP\.md|\.dev/phase-[^/]+\.md|\.dev/\.gitkeep|docs/gates/.+|docs/quality/.+)")
+STATE_PROGRESS_RX = re.compile(r"\d+/\d+|\[[ ~!xX—]\]")
 
 
 def merge_base(git, pr, sha, base_ref):
@@ -966,6 +967,33 @@ def point_ok(git, repo, tmp, script, point):
             git("worktree", "remove", "--force", wt)
 
 
+def state_bookkeeping(lines):
+    """True when a STATE.md diff (-U0) is bookkeeping: `Milestone End pending:` lines, which the /dev flow
+    writes, and table rows whose only change is progress counters (n/m) or phase marks ([x]), which a project
+    may mirror from ROADMAP.md and check in its own tests. Anything else in STATE.md stays code."""
+    removed, added = [], []
+    in_hunk = False
+    for line in lines:
+        if line.startswith(("@@", "diff ")):
+            if removed != added:
+                return False
+            removed, added = [], []
+            in_hunk = line.startswith("@@")
+        elif not in_hunk and line.startswith(("+++", "---", "index ", "new file", "deleted file")) \
+                or line.startswith("\\ No newline"):
+            continue
+        elif in_hunk and line.startswith(("-", "+")):
+            content = line[1:]
+            if content.startswith("Milestone End pending:"):
+                continue
+            if not content.strip().startswith("|"):
+                return False
+            (removed if line[0] == "-" else added).append(STATE_PROGRESS_RX.sub("\0", content))
+        else:
+            return False
+    return removed == added
+
+
 def unchecked_changes(git, since, sha, bref):
     """Code files changed after the evidence commit that do not come unchanged from the base branch."""
     names = diff_names(git, since, sha, "ACDMRT")
@@ -982,8 +1010,7 @@ def unchecked_changes(git, since, sha, bref):
             continue
         if os.path.basename(f) == "STATE.md":
             d = git("diff", "-U0", since, sha, "--", f).stdout.splitlines()
-            if all(l.startswith(("+++", "---", "@@", "diff ", "index ", "new file", "deleted file"))
-                   or l[1:].startswith("Milestone End pending:") for l in d):
+            if state_bookkeeping(d):
                 continue
         head = blob(sha, f)
         if not any(blob(s, f) == head for s in sources):
