@@ -2167,3 +2167,37 @@ def test_progress_in_localized_table_after_gate_merges(tmp_path):
     text = "| Milestone | Fortschritt | Status |\n|---|---|---|\n| A | 36/39 | **17a [x]** |\n"
     r, log, _ = state_after_gate(tmp_path, "", before=text, after=text.replace("36/39", "37/39"))
     assert r.returncode == 0 and merged(log), r.stdout + r.stderr
+
+
+@pytest.mark.parametrize("text,allowed", [
+    (STATE_HEAD + "| A | 1/5 | Python 3.13 [!] |\n", False),
+    (STATE_HEAD + "| A | 1/5 | `Phase 7a [!]` |\n", False),
+    (STATE_HEAD.replace("Notes", "Phase") + "| A | 1/5 | Phase 7a [!] |\n", False),
+    ("\n    Milestone End pending: [!]\n", False),
+    ("~~~\nMilestone End pending: [!]", False),
+    ("Milestone | Done | Notes\n---|---|---\nA | 1/5 | ok\n", True),
+    (STATE_HEAD + "| A | 1/5 ||\n", True),
+    ((STATE_HEAD + STATE_ROW).replace("\n", "\r\n"), True),
+])
+def test_state_review_cases(tmp_path, text, allowed):
+    after = text.replace("[!]", "[x]").replace("1/5", "2/5").replace("36/39", "37/39")
+    r, log, _ = state_after_gate(tmp_path, "", before=text, after=after)
+    assert r.returncode == (0 if allowed else 6) and bool(merged(log)) == allowed, r.stdout + r.stderr
+
+
+def test_state_mode_change_requires_evidence(tmp_path):
+    import runpy
+    check = runpy.run_path(str(SCRIPT))["state_bookkeeping"]
+
+    def git(*args, text=True):
+        return subprocess.run([*GIT, *args], cwd=tmp_path, check=True, capture_output=True, text=text)
+
+    git("init", "-q")
+    (tmp_path / "STATE.md").write_text(STATE_HEAD)
+    git("add", "--chmod=-x", "STATE.md")
+    git("commit", "-qm", "gate")
+    git("update-index", "--chmod=+x", "STATE.md")
+    git("commit", "-qm", "mode")
+    assert not check(git, "HEAD^", "HEAD", "STATE.md")
+    unchecked = runpy.run_path(str(SCRIPT))["unchecked_changes"]
+    assert unchecked(git, "HEAD^", "HEAD", "HEAD^") == ["STATE.md"]
