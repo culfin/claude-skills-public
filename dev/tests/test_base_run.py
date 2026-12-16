@@ -189,6 +189,66 @@ class BaseRunTests(unittest.TestCase):
         self.assertIn("ci-only: e2e/checkout.spec.ts", out)
         self.assertFalse((self.root / "node_modules").is_symlink())
 
+    def node_test_project(self):
+        """A package that names vitest, with guards on node's own test runner (`node --test`); vitest must never
+        get them: the stand-in fails when called."""
+        self.put("package.json", json.dumps({"devDependencies": {"vitest": "^4.0.0"}}))
+        self.put("node_modules/.bin/vitest", "#!/bin/sh\necho vitest was called >&2\nexit 1\n", mode=True)
+        self.put(".gitignore", "node_modules\n")
+        self.put("src/calc.mjs", "export const add = (a, b) => a + b\n")
+        self.put("scripts/old.test.mjs", "import { describe, it } from 'node:test'\nimport assert from 'node:assert/strict'\n"
+                                         "import { add } from '../src/calc.mjs'\n\n"
+                                         "describe('calc', () => {\n  it('adds', () => assert.equal(add(1, 2), 3))\n})\n")
+        base = self.commit()
+        self.put("src/calc.mjs", "export const add = (a, b) => Math.round((a + b) * 100) / 100\n"
+                                 "export const mul = (a, b) => a * b\n")
+        self.put("scripts/old.test.mjs", "import { describe, it } from 'node:test'\nimport assert from 'node:assert/strict'\n"
+                                         "import { add } from '../src/calc.mjs'\n\n"
+                                         "describe('calc', () => {\n  it('adds', () => assert.equal(add(1, 2), 3))\n"
+                                         "  it('rounds', () => assert.equal(add(0.1, 0.2), 0.3))\n"
+                                         "  it('still adds', () => assert.equal(add(2, 2), 4))\n"
+                                         "  it.skip('later', () => {})\n})\n")
+        self.put("scripts/mul.test.mjs", "import test from \"node:test\"\nimport { mul } from '../src/calc.mjs'\n\n"
+                                         "test('muls', () => { if (mul(2, 3) !== 6) throw new Error('bad') })\n")
+        self.put("scripts/guard.test.cjs", "const { test } = require('node:test')\n\ntest('guard holds', () => {})\n")
+        return base
+
+    def test_node_test_files_run_with_node_not_vitest(self):
+        # 2026-12-16: a `node:test` guard under a package that names vitest went to vitest, which cannot run it; every
+        # base run ended in `error: vitest did not run …` and the gate blocked the merge.
+        base = self.node_test_project()
+        code, out, err = self.run_script(base)
+        self.assertEqual(code, 1, (out, err))
+        self.assertEqual(out[0], "base-run: 4 new, 2 red (1 assertion, 1 missing, 0 error), 2 green-on-base "
+                                 "[scripts/guard.test.cjs::guard holds, scripts/old.test.mjs::calc > still adds]", out)
+        self.assertIn("red (assertion): scripts/old.test.mjs::calc > rounds — AssertionError: Expected values to be "
+                      "strictly equal:", out)
+        self.assertTrue(any(l.startswith("red (missing): scripts/mul.test.mjs::(file) — SyntaxError: The requested "
+                                         "module '../src/calc.mjs' does not provide an export named 'mul'") for l in out),
+                        out)
+        self.assertIn("note: skipped on base: scripts/old.test.mjs::calc > later", out)
+        self.assertIn("note: 1 existing tests in changed files not judged (same name on the base)", out)
+        self.assertFalse(any(l.startswith("error:") or "vitest" in l for l in out), out)
+
+    def test_node_test_file_that_throws_is_red_never_green(self):
+        self.put("src/a.mjs", "export const a = 1\n")
+        base = self.commit()
+        self.put("scripts/boom.test.mjs", "import { test } from 'node:test'\nthrow new Error('boom at load')\n"
+                                          "test('never runs', () => {})\n")
+        code, out, err = self.run_script(base)
+        self.assertEqual(code, 0, (out, err))
+        self.assertEqual(out[0], "base-run: 1 new, 1 red (0 assertion, 0 missing, 1 error), 0 green-on-base", out)
+        self.assertIn("red (error): scripts/boom.test.mjs::(file) — Error: boom at load", out)
+
+    def test_node_test_without_node_is_not_run_not_an_error(self):
+        self.put("src/a.mjs", "export const a = 1\n")
+        base = self.commit()
+        self.put("scripts/a.test.mjs", "import { test } from 'node:test'\ntest('a', () => {})\n")
+        code, out, err = self.run_script(base, env={"BASE_RUN_NODE": str(self.bin / "no-node")})
+        self.assertEqual(code, 0, (out, err))
+        self.assertEqual(out[0], "base-run: 0 new, 0 red (0 assertion, 0 missing, 0 error), 0 green-on-base", out)
+        self.assertIn("not run: node not found (node --test): scripts/a.test.mjs", out)
+
     def test_runner_timeout_is_an_error_not_red(self):
         base = self.vitest_project()
         code, out, _ = self.run_script(base, "--timeout", "2", env={"FAKE_SLEEP": "30"})

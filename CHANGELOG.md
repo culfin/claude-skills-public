@@ -2,6 +2,18 @@
 
 Why things changed, not just what. Rules in the skills stay free of history; it lives here.
 
+## v4.104.2 — 2026-12-16
+
+**`base-run.py` runs `node:test` files with node, not with vitest.** A JS/TS test file was given to the runner the
+nearest package.json names, so a guard written for node's own test runner (`scripts/*.test.mjs`, run by
+`node --test`) went to vitest, which cannot run it. Every base run of such a phase ended in `error: vitest did not
+run …`, which the gate rejects as `Base run` evidence, and the merge stayed blocked; a rerun or `--config` could not
+help. A file that imports `node:test` (`from 'node:test'`, `require('node:test')`) now gets its own adapter: one
+`node --test --test-reporter=tap <file>` per file in its package directory, read from TAP like the other adapters
+(`suite > test` names, skip and todo as skipped, a file that does not load as `(file)` with the error line from
+node's diagnostics, so a missing export counts as missing and a crash as error, never green). Without node the file
+is `not run: node not found`, not an error; `$BASE_RUN_NODE` names another node.
+
 ## v4.104.1 — 2026-12-16
 
 **A milestone-end task that went live no longer keeps Milestone End due.** `lead-register.py next` treated every
