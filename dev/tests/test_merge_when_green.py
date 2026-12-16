@@ -2262,3 +2262,54 @@ def test_edited_merge_reports_only_own_paths(tmp_path, completed):
     r, log, _ = run(tmp_path, ev_arg=checker)
     assert r.returncode == 6 and not merged(log), r.stdout + r.stderr
     assert "guide.md" in r.stdout and "STATE.md" not in r.stdout and "/dev check" in r.stdout, r.stdout
+
+
+def test_standalone_base_merge_does_not_cover_local_edits_or_other_branches(tmp_path):
+    _, checker = merged_gate_repo(tmp_path)
+    repo = tmp_path / "repo"
+    def g(*args):
+        return subprocess.run([*GIT, *args], cwd=repo, check=True, capture_output=True, text=True)
+    def check():
+        return subprocess.run([sys.executable, checker, "check", ".dev/phase-1.md"], cwd=repo,
+                              text=True, capture_output=True)
+    g("checkout", "-q", "prbranch")
+    g("update-ref", "refs/remotes/origin/main", "adv")
+    result = check()
+    assert result.returncode == 0, result.stdout + result.stderr
+    (repo / "extra.txt").write_text("own edit")
+    assert check().returncode != 0
+    (repo / "extra.txt").unlink()
+    g("update-ref", "refs/remotes/origin/main", "main")
+    assert check().returncode != 0
+
+
+def test_conflicting_base_change_needs_focused_check_even_when_resolved_to_base(tmp_path):
+    repo = history_repo(tmp_path, [GATE, DONE], main_after={"src/code": "base edit"})
+    def g(*args, check=True):
+        return subprocess.run([*GIT, *args], cwd=repo, check=check, capture_output=True, text=True)
+    g("checkout", "-q", "prbranch")
+    assert g("merge", "--no-edit", "adv", check=False).returncode == 1
+    (repo / "src/code").write_text("base edit")
+    g("commit", "-qam", "resolve")
+    g("push", "-q", "origin", "HEAD:refs/pull/7/head")
+    g("checkout", "-q", "main")
+    r, log, _ = run(tmp_path)
+    assert r.returncode == 6 and not merged(log), r.stdout + r.stderr
+    assert "src/code" in r.stdout and "/dev check" in r.stdout
+
+
+def test_bookkeeping_only_conflict_does_not_invalidate_gate(tmp_path):
+    # Both sides touch the register. Git needs a manual resolution there, but no code changed.
+    register = "docs/quality/register.jsonl"
+    gate = (GATE[0], {**GATE[1], register: "phase\n"})
+    repo = history_repo(tmp_path, [gate, DONE], main_after={register: "base\n", "guide.md": "base"})
+    def g(*args, check=True):
+        return subprocess.run([*GIT, *args], cwd=repo, check=check, capture_output=True, text=True)
+    g("checkout", "-q", "prbranch")
+    assert g("merge", "--no-edit", "adv", check=False).returncode == 1
+    (repo / register).write_text("phase\nbase\n")
+    g("commit", "-qam", "combine register")
+    g("push", "-q", "origin", "HEAD:refs/pull/7/head")
+    g("checkout", "-q", "main")
+    r, log, _ = run(tmp_path)
+    assert r.returncode == 0 and merged(log), r.stdout + r.stderr

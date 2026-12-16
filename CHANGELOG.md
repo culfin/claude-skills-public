@@ -2,6 +2,14 @@
 
 Why things changed, not just what. Rules in the skills stay free of history; it lives here.
 
+## v4.99.2 — 2026-12-16
+
+**Keep gate evidence across clean base merges.** The checker used to compare whole working trees and
+the merge helper compared individual files with the base. Both could reject a clean combination of
+independent edits in the same file. They now reconstruct the merge with the base actually incorporated,
+leaving CI on the updated head in place. Code conflicts and extra edits still require evidence. The
+diagnostic names the paths for a focused check.
+
 ## v4.99.1 — 2026-12-16
 
 **Phase completion after the gate.** A project test can require a progress table in `STATE.md` to match
