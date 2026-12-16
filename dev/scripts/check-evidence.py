@@ -14,8 +14,8 @@ that changes its content goes through the gate like any file; without the marker
 checklist lives there) all of STATE.md is bookkeeping. "Migrated" here means the marker in this working
 tree, the tree the id describes. So the migration itself changes the id once: ticked items of a
 phase in progress go stale and are rerun (state-old-format.md, `migrate:`).
-It does not change when that exact content is committed, so a gate commit that contains the checked
-content keeps every item valid — and any edit to the code after a check makes that item stale.
+It stays the same when that exact content is committed. A clean merge of the base can also preserve
+evidence if Git reproduces the current code from the tagged state and the merged base.
 
     check-evidence.py id                              # current state id
     check-evidence.py check [FILE]                    # before completing the phase
@@ -145,38 +145,161 @@ OPEN_BARE = re.compile(r"\bopen\b(?!\s*:\s*\w)", re.I)
 
 
 def state_id(root):
-    """Tree id of the working tree, computed on a throwaway index (the real index is untouched)."""
+    return state_tree(root)[:ID_LEN]
+
+
+def state_tree(root, revision=None):
+    """Normalize the working tree or a Git tree on a throwaway index."""
     root = Path(root)
     with tempfile.TemporaryDirectory() as tmp:
         env = dict(os.environ, GIT_INDEX_FILE=os.path.join(tmp, "index"))
-        run = lambda *a: subprocess.run(["git", "-C", str(root), *a], env=env, check=True,
-                                        capture_output=True, text=True).stdout.strip()
-        run("read-tree", "HEAD")
-        run("add", "-A")
+        run = lambda *a: run_raw(root, env, *a).strip()
+        run("read-tree", revision or "HEAD")
+        markers = None
+        if revision is None:
+            run("add", "-A")
+        else:
+            markers = set()
+            for entry in filter(None, run("ls-files", "-s", "-z", "--", ":(glob)**/.dev/.gitkeep").split("\0")):
+                mode_sha, path = entry.split("\t", 1)
+                if mode_sha.startswith(("100644 ", "100755 ")):
+                    markers.add(path)
+                elif mode_sha.startswith("120000 "):
+                    raise ValueError(f"cannot verify a historical symlink marker at {path}")
+        rm = ("rm", "--cached", "-q", *(["-f"] if revision else []))
         # Bookkeeping counts wherever it lives: monorepos keep STATE.md/ROADMAP.md, .dev/ and
         # docs/gates/ next to the app (e.g. apps/web/), not at the root.
         for line in filter(None, run("ls-files", "-s", "-z", "--", f":(glob)**/{STATE_FILE}").split("\0")):
             mode_sha, path = line.split("\t", 1)
             mode, sha = mode_sha.split()[:2]
-            marker = root / Path(path).parent / ".dev" / ".gitkeep"
-            kept = "" if not marker.is_file() else "".join(
+            marker = Path(path).parent / ".dev" / ".gitkeep"
+            migrated = (root / marker).is_file() if markers is None else marker.as_posix() in markers
+            kept = "" if not migrated else "".join(
                 l for l in run_raw(root, env, "cat-file", "blob", sha).splitlines(keepends=True)
                 if not STATUS_LINE.match(l))
             if kept.strip():
                 blob = run_raw(root, env, "hash-object", "-w", "--stdin", stdin=kept).strip()
                 run("update-index", "--cacheinfo", f"{mode},{blob},{path}")
             else:
-                run("rm", "--cached", "-q", "--", path)
-        run("rm", "--cached", "-q", "--ignore-unmatch", "--",
+                run(*rm, "--", f":(literal){path}")
+        run(*rm, "--ignore-unmatch", "--",
             *(f":(glob)**/{name}" for name in BOOKKEEPING),
             *(f":(glob)**/{g}" for g in BOOKKEEPING_GLOBS))
-        return run("write-tree")[:ID_LEN]
+        return run("write-tree")
 
 
 def run_raw(root, env, *args, stdin=None):
     """git output unstripped (blob contents keep their whitespace)."""
     return subprocess.run(["git", "-C", str(root), *args], env=env, check=True, input=stdin,
                           capture_output=True, text=True).stdout
+
+
+# Both scripts also run as single files. Keep this replay identical in check-evidence and merge-when-green.
+def merge_projection(git, before, incoming, prior=None):
+    base = [f"--merge-base={prior}"] if prior else []
+    merge = git("merge-tree", "--write-tree", "--name-only", "-z", *base, before, incoming)
+    if merge.returncode not in (0, 1) or not merge.stdout:
+        return None
+    tree, *fields = merge.stdout.split("\0")
+    if merge.returncode == 0:
+        return tree.strip(), set()
+    if "" not in fields or not fields[0]:
+        return None
+    return tree.strip(), set(fields[:fields.index("")])
+
+
+def replay_base(git, since, sha, merged_base):
+    """Replay only the incoming base changes, including integrations on merged topic branches."""
+    present = git("merge-base", "--is-ancestor", merged_base, since)
+    if present.returncode == 0:
+        return since, set()
+    if present.returncode != 1:
+        return None
+    merges = git("rev-list", "--reverse", "--topo-order", "--merges", "--parents",
+                 sha, f"^{since}", f"^{merged_base}")
+    if merges.returncode:
+        return None
+    expected, prior, conflicts = since, None, set()
+    for line in merges.stdout.splitlines():
+        _, before, *incoming = line.split()
+        for parent in incoming:
+            on_base = git("merge-base", "--is-ancestor", parent, merged_base)
+            if on_base.returncode == 1:
+                continue
+            if on_base.returncode:
+                return None
+            # A later base update can hide an earlier conflict in the final tree.
+            actual = merge_projection(git, before, parent)
+            if actual is None:
+                return None
+            conflicts.update(actual[1])
+            if prior:
+                older = git("merge-base", "--is-ancestor", parent, prior)
+                if older.returncode == 0:
+                    continue
+                if older.returncode != 1 or git("merge-base", "--is-ancestor", prior, parent).returncode:
+                    return None
+            step = actual if before == expected else merge_projection(git, expected, parent, prior)
+            if step is None:
+                return None
+            expected, extra = step
+            conflicts.update(extra)
+            prior = parent
+    return (expected, conflicts) if prior == merged_base else None
+
+
+def projected_tags(root, current, tags):
+    """Map tags on recent pre-merge states to paths changed beyond the clean base merge."""
+    git = lambda *a: subprocess.run(["git", "-C", str(root), *a], capture_output=True, text=True)
+    bref = os.environ.get("DEV_EVIDENCE_BASE_REF", "refs/remotes/origin/main")
+    base = git("merge-base", "--all", "HEAD", bref)
+    if base.returncode or len(base.stdout.split()) != 1:
+        return {}
+    merged_base = base.stdout.strip()
+    merges = git("rev-list", "--first-parent", "--merges", "--parents", f"{merged_base}..HEAD")
+    if merges.returncode:
+        return {}
+    results = {}
+    committed = None
+    for line in merges.stdout.splitlines():
+        parents = line.split()[1:]
+        if len(parents) != 2:
+            continue
+        before, incoming = parents
+        if (git("merge-base", "--is-ancestor", incoming, merged_base).returncode
+                or git("merge-base", "--is-ancestor", incoming, before).returncode != 1):
+            continue
+        try:
+            old = state_tree(root, before)
+            matches = {tag for tag in tags - results.keys() if old.startswith(tag)}
+            if not matches:
+                continue
+            projection = replay_base(git, before, "HEAD", merged_base)
+            if projection is None:
+                continue
+            tree, conflicts = projection
+            projected = state_tree(root, tree)
+            diff = git("diff", "--name-only", "--no-renames", "--ignore-submodules=none", "-z", projected, current)
+            if diff.returncode:
+                continue
+            paths = set(filter(None, diff.stdout.split("\0")))
+            # A conflict in a register or roadmap is outside the state id too.
+            book = re.compile(r"(?:.+/)?(?:ROADMAP\.md|\.dev/phase-[^/]+\.md|\.dev/\.gitkeep|docs/(?:gates|quality)/.+)")
+            paths.update(f for f in conflicts if not book.fullmatch(f))
+            if not paths:
+                # Local edits can also undo an edited merge. Require the committed tree to match.
+                committed = committed or state_tree(root, "HEAD")
+                if committed != current:
+                    local = git("diff", "--name-only", "--no-renames", "--ignore-submodules=none", "-z", committed, current)
+                    if local.returncode or not local.stdout:
+                        continue
+                    paths.update(filter(None, local.stdout.split("\0")))
+            results.update((tag, sorted(paths)) for tag in matches)
+            if tags == results.keys():
+                break
+        except (subprocess.CalledProcessError, ValueError):
+            continue
+    return results
 
 
 def default_file(base="."):
@@ -402,7 +525,14 @@ def check(root, state_file, before_commit=False, repair=False):
     if items is None:
         kind = "CI-repair checklist ('## Quality Gate … (CI repair)'" if repair else "gate checklist ('## Quality Gate …'"
         return [f"{state_file}: no {kind} section)"]
-    current = state_id(root)
+    tree = state_tree(root)
+    current = tree[:ID_LEN]
+    same_tag = lambda tag: current.startswith(tag[:ID_LEN])
+    stale_tags = {t.group(1) for done, body in items
+                  if done and (t := STATE_TAG.search(body)) and not same_tag(t.group(1))
+                  and not SKIP.match(_split(body)[1])}
+    projections = projected_tags(root, tree, stale_tags) if stale_tags else {}
+    valid_tag = lambda tag: same_tag(tag) or projections.get(tag) == []
     problems = []
     fix_current = False
     fix_listed = any(_split(b)[0].lower().startswith("fix review") for _, b in items)
@@ -412,7 +542,7 @@ def check(root, state_file, before_commit=False, repair=False):
         name, evidence = _split(body)
         t = STATE_TAG.search(body)
         if (done and name.lower().startswith("fix review") and evidence and t
-                and (current.startswith(t.group(1)[:ID_LEN]) or t.group(1).startswith(current))):
+                and valid_tag(t.group(1))):
             fix_current = True
     for done, body in items:
         name, evidence = _split(body)
@@ -448,14 +578,19 @@ def check(root, state_file, before_commit=False, repair=False):
             problems += ci_problems(root, name, evidence, text)
         if not tag:
             problems.append(f"no @state: {name} (append '@{current}' when checked on this state)")
-        elif not current.startswith(tag.group(1)[:ID_LEN]) and not tag.group(1).startswith(current):
+        elif not valid_tag(tag.group(1)):
             if name.lower().startswith(REVIEW_ITEMS):
                 if fix_current:
                     continue
                 if fix_listed:
                     covered.append(name)
                     continue
-            problems.append(f"stale: {name} was checked on @{tag.group(1)}, the code is now @{current} — rerun it")
+            paths = projections.get(tag.group(1))
+            advice = "rerun it"
+            if paths:
+                advice = (f"changes beyond the base merge: {', '.join(paths)}. Rerun only the affected gate items. "
+                          "For a finished phase, run /dev check on those changes (see dev-check.md).")
+            problems.append(f"stale: {name} was checked on @{tag.group(1)}, the code is now @{current} — {advice}")
     if covered:
         problems.append(f"covered: {', '.join(covered)} — stale, but a current Fix review keeps them valid: "
                         f"rerun only the Fix review on the fix diff to @{current}, not these analyses")

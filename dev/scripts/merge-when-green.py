@@ -867,7 +867,7 @@ def merge_base(git, pr, sha, base_ref):
 
 
 def diff_names(git, a, b, flt):
-    d = git("diff", "--name-only", "-z", "--no-renames", f"--diff-filter={flt}", a, b)
+    d = git("diff", "--name-only", "-z", "--no-renames", "--ignore-submodules=none", f"--diff-filter={flt}", a, b)
     return None if d.returncode else [f for f in d.stdout.split("\0") if f]
 
 
@@ -896,11 +896,12 @@ def run_own(cmd, sig, **kw):
     return subprocess.CompletedProcess(cmd, p.returncode, out, err)
 
 
-def run_checker(script, wt, prefix, *args):
+def run_checker(script, wt, prefix, bref, *args):
     cwd = os.path.join(wt, prefix) if prefix else wt
     tdir = os.path.join(os.path.dirname(wt), "tmp")  # inside the evidence folder: removed with it
     os.makedirs(tdir, exist_ok=True)
-    return run_own([sys.executable, script, *args], signal.SIGKILL, cwd=cwd, env={**os.environ, "TMPDIR": tdir})
+    env = {**os.environ, "TMPDIR": tdir, "DEV_EVIDENCE_BASE_REF": bref}
+    return run_own([sys.executable, script, *args], signal.SIGKILL, cwd=cwd, env=env)
 
 
 def add_worktree(repo, wt, rev):
@@ -936,7 +937,7 @@ def evidence_points(git, mb, sha, deleted, changed):
     return sorted(pts, key=lambda p: order.index(p[0]) if p[0] in order else len(order))
 
 
-def point_ok(git, repo, tmp, script, point):
+def point_ok(git, repo, tmp, script, bref, point):
     """Run the checker on the commit the evidence was written for."""
     c, kind, f = point
     m = (PHASE_RX if kind == "gate" else CHECK_RX if kind == "check" else GATE_RX).fullmatch(f)
@@ -950,7 +951,7 @@ def point_ok(git, repo, tmp, script, point):
         p = os.path.join(wt, f)
         collect_ci_jobs(p)
         if kind == "check":
-            r = run_checker(script, wt, prefix, "id")
+            r = run_checker(script, wt, prefix, bref, "id")
             ok = not r.returncode and r.stdout.strip() and f"@{r.stdout.strip()}" in open(p).read()
             if not ok:
                 say(f"evidence: {f} names no result for the state it was committed with ({r.stdout.strip()}{r.stderr.strip()})")
@@ -959,9 +960,9 @@ def point_ok(git, repo, tmp, script, point):
         args = ["check", p, *(["--repair"] if kind == "repair" else ["--before-commit"])]
         # rules released after the evidence was written do not apply to it (check-evidence.py --as-of)
         day = git("log", "-1", "--format=%cs", at).stdout.strip()
-        r = run_checker(script, wt, prefix, *args, *(["--as-of", day] if day else []))
+        r = run_checker(script, wt, prefix, bref, *args, *(["--as-of", day] if day else []))
         if r.returncode and "--as-of" in r.stderr and "unrecognized" in r.stderr:  # an older checker
-            r = run_checker(script, wt, prefix, *args)
+            r = run_checker(script, wt, prefix, bref, *args)
         if r.returncode:
             say(f"evidence check failed for {f} at {at[:12]}:\n{r.stdout}{r.stderr}")
         return not r.returncode
@@ -1054,42 +1055,76 @@ def state_bookkeeping(git, since, sha, f):
     return list(state_lines(old[1])) == list(state_lines(new[1]))
 
 
+# Both scripts also run as single files. Keep this replay identical in check-evidence and merge-when-green.
+def merge_projection(git, before, incoming, prior=None):
+    base = [f"--merge-base={prior}"] if prior else []
+    merge = git("merge-tree", "--write-tree", "--name-only", "-z", *base, before, incoming)
+    if merge.returncode not in (0, 1) or not merge.stdout:
+        return None
+    tree, *fields = merge.stdout.split("\0")
+    if merge.returncode == 0:
+        return tree.strip(), set()
+    if "" not in fields or not fields[0]:
+        return None
+    return tree.strip(), set(fields[:fields.index("")])
+
+
+def replay_base(git, since, sha, merged_base):
+    """Replay only the incoming base changes, including integrations on merged topic branches."""
+    present = git("merge-base", "--is-ancestor", merged_base, since)
+    if present.returncode == 0:
+        return since, set()
+    if present.returncode != 1:
+        return None
+    merges = git("rev-list", "--reverse", "--topo-order", "--merges", "--parents",
+                 sha, f"^{since}", f"^{merged_base}")
+    if merges.returncode:
+        return None
+    expected, prior, conflicts = since, None, set()
+    for line in merges.stdout.splitlines():
+        _, before, *incoming = line.split()
+        for parent in incoming:
+            on_base = git("merge-base", "--is-ancestor", parent, merged_base)
+            if on_base.returncode == 1:
+                continue
+            if on_base.returncode:
+                return None
+            # A later base update can hide an earlier conflict in the final tree.
+            actual = merge_projection(git, before, parent)
+            if actual is None:
+                return None
+            conflicts.update(actual[1])
+            if prior:
+                older = git("merge-base", "--is-ancestor", parent, prior)
+                if older.returncode == 0:
+                    continue
+                if older.returncode != 1 or git("merge-base", "--is-ancestor", prior, parent).returncode:
+                    return None
+            step = actual if before == expected else merge_projection(git, expected, parent, prior)
+            if step is None:
+                return None
+            expected, extra = step
+            conflicts.update(extra)
+            prior = parent
+    return (expected, conflicts) if prior == merged_base else None
+
+
 def unchecked_changes(git, since, sha, bref):
-    """Code files changed after the evidence commit that do not come unchanged from the base branch."""
-    names = diff_names(git, since, sha, "ACDMRT")
+    """Compare the head with the gate state plus the base changes actually present in the head."""
+    base = git("merge-base", "--all", sha, bref)
+    if base.returncode or len(base.stdout.split()) != 1 or git("merge-base", "--is-ancestor", since, sha).returncode:
+        return None
+    projection = replay_base(git, since, sha, base.stdout.strip())
+    if projection is None:
+        return None
+    expected, conflicts = projection
+    names = diff_names(git, expected, sha, "ACDMRT")
     if names is None:
         return None
-    # a merge's parent that is on the base branch (its first parent is the PR side after `git merge main`)
-    on_base = lambda c: not git("merge-base", "--is-ancestor", c, bref).returncode
-    sources = [bref] + [p for l in git("rev-list", "--parents", "--merges", f"{since}..{sha}").stdout.splitlines()
-                        for p in l.split()[1:] if on_base(p)]
-
-    def identity(c, f):
-        if os.path.basename(f) == "STATE.md":
-            # Include the mode. Two missing entries cannot establish a base deletion.
-            entry = git("--literal-pathspecs", "ls-tree", "-z", c, "--", f)
-            return entry.stdout if not entry.returncode else None
-        return git("rev-parse", "-q", "--verify", f"{c}:{f}").stdout.strip()
-
-    out = []
-    for f in names:
-        if BOOK_RX.fullmatch(f):
-            continue
-        if os.path.basename(f) == "STATE.md" and state_bookkeeping(git, since, sha, f):
-            continue
-        head = identity(sha, f)
-        if head == "" and os.path.basename(f) == "STATE.md":
-            # Only inherit a deletion from a merged base parent that removed the shared file.
-            for parent in sources[1:]:
-                common = git("merge-base", since, parent)
-                if (not common.returncode and identity(common.stdout.strip(), f)
-                        and identity(parent, f) == ""):
-                    break
-            else:
-                out.append(f)
-        elif head is None or not any(identity(s, f) == head for s in sources):
-            out.append(f)
-    return out
+    return sorted({f for f in conflicts if not BOOK_RX.fullmatch(f)} | {
+        f for f in names if not BOOK_RX.fullmatch(f)
+        and not (os.path.basename(f) == "STATE.md" and state_bookkeeping(git, expected, sha, f))
+    })
 
 
 def drop_worktrees(git, tmp):
@@ -1153,8 +1188,8 @@ def evidence(repo, pr, sha, phase_file, script, base_ref):
     """True ok/skip, False failed or unverifiable, "moved" when the PR head is no longer `sha`.
     Unfinished .dev/phase-<N>.md files the PR adds or changes are checked on the head. A finished
     phase (file deleted), a `/dev check` record or a CI-repair checklist is checked on the commit it
-    was written for, and every code change after the newest such commit must come unchanged from the
-    base branch (a merge of main), so a fix after the gate needs fresh evidence."""
+    was written for. The newest evidence covers its recorded state plus any cleanly inherited base changes,
+    so a fix after the gate needs fresh evidence."""
     ref = f"refs/mwg/pr-{pr}"
     git = lambda *a, text=True: subprocess.run(["git", "-C", repo, *a], capture_output=True, text=text)
     drop = None
@@ -1173,14 +1208,14 @@ def evidence(repo, pr, sha, phase_file, script, base_ref):
         if git("rev-parse", ref).stdout.strip() != sha:
             say("PR head moved while waiting")
             return "moved"
+        got = merge_base(git, pr, sha, base_ref)
+        if got is None:
+            return False
+        mb, bref = got
         points = []
         if phase_file:
             files = [phase_file]
         else:
-            got = merge_base(git, pr, sha, base_ref)
-            if got is None:
-                return False
-            mb, bref = got
             changed = diff_names(git, mb, sha, "d")
             log = git("log", "--format=", "--name-only", "-z", "--no-renames", "--diff-filter=D", f"{mb}..{sha}")
             deleted = None if log.returncode else sorted(
@@ -1193,7 +1228,7 @@ def evidence(repo, pr, sha, phase_file, script, base_ref):
         if not files and not points:
             say("evidence: the PR changes no .dev/phase-<N>.md and no gate record -> skipped")
             return True
-        failed = [p for p in points if not point_ok(git, repo, tmp, script, p)]  # every point, so all are reported
+        failed = [p for p in points if not point_ok(git, repo, tmp, script, bref, p)]
         if failed:
             say(f"evidence: {len(failed)} of {len(points)} evidence points failed -> no merge")
             return False
@@ -1203,11 +1238,13 @@ def evidence(repo, pr, sha, phase_file, script, base_ref):
             since = git("rev-parse", f"{c}^").stdout.strip() if kind == "gate" else c
             late = unchecked_changes(git, since, sha, bref)
             if late is None:
-                say("evidence: cannot diff the PR after its gate -> no merge")
+                say("evidence: cannot verify changes after the gate. Review the changes since the gate and "
+                    "run /dev check on the affected files (see dev-check.md) -> no merge")
                 return False
             if late:
                 say(f"evidence: code changed after the newest gate evidence ({points[0][0][:12]}) and no "
-                    f"/dev check covers it: {', '.join(late[:8])} -> no merge")
+                    f"/dev check covers it: {', '.join(late)}. Run /dev check on these changes "
+                    "(see dev-check.md for the scope after a base merge) -> no merge")
                 return False
         if files:
             if not add_worktree(repo, wt, sha):
@@ -1221,7 +1258,7 @@ def evidence(repo, pr, sha, phase_file, script, base_ref):
                     return False
                 m = PHASE_RX.fullmatch(f)
                 collect_ci_jobs(p)
-                r = run_checker(script, wt, (m.group(1) or "") if m else "", "check", p)
+                r = run_checker(script, wt, (m.group(1) or "") if m else "", bref, "check", p)
                 if r.returncode:
                     say(f"evidence check failed for {f}:\n{r.stdout}{r.stderr}")
                     return False
@@ -1454,7 +1491,6 @@ def run(a, slug):
             script = base_script(a.repo, a.pr, base, a.script_from_base, a.script_dir)
             if not script:
                 return 2
-        base = None if a.phase_file else base
         CI_JOBS.clear()
         ev = evidence(a.repo, a.pr, sha, a.phase_file, script, base)
         if ev == "moved":
@@ -1518,7 +1554,7 @@ def run(a, slug):
         # pin: the head, its base branch and CI must still be exactly what was checked
         now = pr_info(slug, a.pr)
         if (not now or now[0] != sha or now[3] != base_sha or ci_state(slug, sha, a.no_pr_ci, base_sha, now[1]) != "green"
-                or (not a.phase_file and now[1] != base)):
+                or now[1] != base):
             say("PR head, base branch or CI changed since the check -> starting over")
             if expired("head kept changing"):
                 return 5

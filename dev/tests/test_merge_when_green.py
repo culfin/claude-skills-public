@@ -2213,3 +2213,171 @@ def test_state_deletion_inherited_from_main(tmp_path):
     r, log, _ = run_hist(tmp_path, [GATE, DONE], initial={"STATE.md": "old"},
                          main_after={"STATE.md": None}, merge_main_at=1)
     assert r.returncode == 0 and merged(log), r.stdout + r.stderr
+
+
+def merged_gate_repo(tmp_path, *, completed=False, conflict=False):
+    """The phase and the base touch separate ends of one document."""
+    doc = "title\n" + "middle\n" * 10 + "footer\n"
+    gate = ("phase", {"guide.md": doc.replace("title", "phase"), ".dev/phase-1.md": "pending"})
+    repo = history_repo(tmp_path, [gate], initial={"guide.md": doc},
+                        main_after={"guide.md": doc.replace("footer", "base"), "STATE.md": "base notes"})
+    def g(*args):
+        return subprocess.run([*GIT, *args], cwd=repo, check=True, capture_output=True, text=True).stdout.strip()
+    g("checkout", "-q", "prbranch")
+    (repo / ".dev/.gitkeep").touch()
+    checker = SCRIPT.with_name("check-evidence.py")
+    tag = subprocess.check_output([sys.executable, str(checker), "id"], cwd=repo, text=True).strip()
+    phase = repo / ".dev/phase-1.md"
+    phase.write_text(f"## Quality Gate\n- [x] Tests — 3 passed @{tag}\n")
+    g("add", "-A")
+    g("commit", "-qm", "gate")
+    if completed:
+        phase.unlink()
+        g("commit", "-qam", "complete")
+    old = g("rev-parse", "HEAD")
+    g("merge", "-q", "--no-edit", "adv")
+    if conflict:
+        (repo / "guide.md").write_text("own resolution\n")
+        g("commit", "-qam", "merge with edits", "--amend")
+    g("push", "-q", "origin", "HEAD:refs/pull/7/head")
+    g("checkout", "-q", "main")
+    return old, str(checker)
+
+
+def test_update_branch_preserves_gate_on_new_ci_head(tmp_path):
+    old, checker = merged_gate_repo(tmp_path)
+    r, log, sha = run(tmp_path, ev_arg=checker, heads=[old, "PR"], extra_state={"mergeable_seq": ["behind", "clean"]})
+    assert r.returncode == 0 and f"UPDATED {old}" in log and f"MERGED {sha}" in log, r.stdout + r.stderr
+
+
+def test_manual_base_merge_combines_disjoint_lines_after_gate(tmp_path):
+    _, checker = merged_gate_repo(tmp_path, completed=True)
+    r, log, _ = run(tmp_path, ev_arg=checker)
+    assert r.returncode == 0 and merged(log), r.stdout + r.stderr
+
+
+@pytest.mark.parametrize("completed", [True, False])
+def test_edited_merge_reports_only_own_paths(tmp_path, completed):
+    _, checker = merged_gate_repo(tmp_path, completed=completed, conflict=True)
+    r, log, _ = run(tmp_path, ev_arg=checker)
+    assert r.returncode == 6 and not merged(log), r.stdout + r.stderr
+    assert "guide.md" in r.stdout and "STATE.md" not in r.stdout and "/dev check" in r.stdout, r.stdout
+
+
+def test_standalone_base_merge_does_not_cover_local_edits_or_other_branches(tmp_path):
+    _, checker = merged_gate_repo(tmp_path)
+    repo = tmp_path / "repo"
+    def g(*args):
+        return subprocess.run([*GIT, *args], cwd=repo, check=True, capture_output=True, text=True)
+    def check():
+        return subprocess.run([sys.executable, checker, "check", ".dev/phase-1.md"], cwd=repo,
+                              text=True, capture_output=True)
+    g("checkout", "-q", "prbranch")
+    g("update-ref", "refs/remotes/origin/main", "adv")
+    result = check()
+    assert result.returncode == 0, result.stdout + result.stderr
+    (repo / "extra.txt").write_text("own edit")
+    assert check().returncode != 0
+    (repo / "extra.txt").unlink()
+    g("update-ref", "refs/remotes/origin/main", "main")
+    assert check().returncode != 0
+
+
+def test_conflicting_base_change_needs_focused_check_even_when_resolved_to_base(tmp_path):
+    repo = history_repo(tmp_path, [GATE, DONE], main_after={"src/code": "base edit"})
+    def g(*args, check=True):
+        return subprocess.run([*GIT, *args], cwd=repo, check=check, capture_output=True, text=True)
+    g("checkout", "-q", "prbranch")
+    assert g("merge", "--no-edit", "adv", check=False).returncode == 1
+    (repo / "src/code").write_text("base edit")
+    g("commit", "-qam", "resolve")
+    g("push", "-q", "origin", "HEAD:refs/pull/7/head")
+    g("checkout", "-q", "main")
+    r, log, _ = run(tmp_path)
+    assert r.returncode == 6 and not merged(log), r.stdout + r.stderr
+    assert "src/code" in r.stdout and "/dev check" in r.stdout
+
+
+def test_bookkeeping_only_conflict_does_not_invalidate_gate(tmp_path):
+    # Both sides touch the register. Git needs a manual resolution there, but no code changed.
+    register = "docs/quality/register.jsonl"
+    gate = (GATE[0], {**GATE[1], register: "phase\n"})
+    repo = history_repo(tmp_path, [gate, DONE], main_after={register: "base\n", "guide.md": "base"})
+    def g(*args, check=True):
+        return subprocess.run([*GIT, *args], cwd=repo, check=check, capture_output=True, text=True)
+    g("checkout", "-q", "prbranch")
+    assert g("merge", "--no-edit", "adv", check=False).returncode == 1
+    (repo / register).write_text("phase\nbase\n")
+    g("commit", "-qam", "combine register")
+    g("push", "-q", "origin", "HEAD:refs/pull/7/head")
+    g("checkout", "-q", "main")
+    r, log, _ = run(tmp_path)
+    assert r.returncode == 0 and merged(log), r.stdout + r.stderr
+
+
+def test_explicit_phase_file_keeps_base_ref(tmp_path):
+    r, log, _ = run(tmp_path, "--phase-file", ".dev/phase-1.md", ev_script=True, pr_phase="good")
+    assert r.returncode == 0 and merged(log), r.stdout + r.stderr
+
+
+@pytest.mark.parametrize("completed", [True, False])
+@pytest.mark.parametrize("conflict", [True, False])
+def test_successive_base_updates(tmp_path, completed, conflict):
+    repo = history_repo(tmp_path, [GATE], main_after={"src/code": "different" if conflict else "v1",
+                                                      "guide.md": "from base"})
+    def g(*args, check=True):
+        return subprocess.run([*GIT, *args], cwd=repo, check=check, capture_output=True, text=True)
+    checker = SCRIPT.with_name("check-evidence.py")
+    g("checkout", "-q", "prbranch")
+    tag = subprocess.check_output([sys.executable, str(checker), "id"], cwd=repo, text=True).strip()
+    phase = repo / ".dev/phase-1.md"
+    phase.write_text(f"## Quality Gate\n- [x] Tests — 3 passed @{tag}\n")
+    g("commit", "-qam", "gate")
+    if completed:
+        phase.unlink()
+        g("commit", "-qam", "done")
+        g("checkout", "-qb", "topic")
+    for n in range(2):
+        if n:
+            g("checkout", "-q", "adv")
+            (repo / "src/code").write_text("v0" if conflict else "later")
+            g("commit", "-qam", "advance again")
+            g("push", "-q", "origin", "HEAD:refs/heads/main")
+            g("checkout", "-q", "topic" if completed else "prbranch")
+        assert g("merge", "--no-edit", "adv", check=False).returncode == int(conflict)
+        if conflict:
+            (repo / "src/code").write_text("v1")
+            g("commit", "-qam", "resolve")
+    if completed:
+        g("checkout", "-q", "prbranch")
+        g("merge", "--no-ff", "--no-edit", "topic")
+    g("push", "-q", "origin", "HEAD:refs/pull/7/head")
+    g("checkout", "-q", "main")
+    r, log, _ = run(tmp_path, ev_arg=str(checker))
+    assert r.returncode == (6 if conflict else 0) and bool(merged(log)) != conflict, r.stdout + r.stderr
+    if conflict:
+        assert "src/code" in r.stdout
+
+
+def test_gate_diff_includes_ignored_dependency_updates(tmp_path):
+    import runpy
+    repo = history_repo(tmp_path, [GATE])
+    def git(*args):
+        return subprocess.run([*GIT, *args], cwd=repo, check=True, capture_output=True, text=True)
+    (repo / ".gitmodules").write_text('[submodule "vendor"]\n path = vendor\n ignore = all\n')
+    git("add", ".gitmodules")
+    for rev in ("main", "prbranch"):
+        oid = git("rev-parse", rev).stdout.strip()
+        git("update-index", "--add", "--cacheinfo", f"160000,{oid},vendor")
+        git("commit", "-qm", "dependency")
+    diff = runpy.run_path(str(SCRIPT))["diff_names"]
+    assert diff(git, "HEAD^", "HEAD", "ACDMRT") == ["vendor"]
+
+
+def test_standalone_gate_and_merge_helper_replay_the_same_base_updates():
+    import ast
+    def replay(script):
+        return [ast.dump(node) for node in ast.parse(script.read_text()).body
+                if isinstance(node, ast.FunctionDef) and node.name in {"merge_projection", "replay_base"}]
+    helper = replay(SCRIPT)
+    assert len(helper) == 2 and helper == replay(SCRIPT.with_name("check-evidence.py"))
