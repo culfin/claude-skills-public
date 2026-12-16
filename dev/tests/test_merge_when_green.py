@@ -1068,7 +1068,7 @@ sys.exit(1 if 'bad' in text or '@' + code not in text else 0)
 """
 
 
-def history_repo(tmp_path, commits, prefix="", main_after=None, merge_main_at=None):
+def history_repo(tmp_path, commits, prefix="", main_after=None, merge_main_at=None, initial=None):
     """origin main = src/code 'v0'; the PR branch applies `commits` [(message, {path: content|None})]
     in order, paths relative to `prefix`. main_after: files main gets after the branch-off;
     merge_main_at: index after which the PR merges main in."""
@@ -1089,7 +1089,7 @@ def history_repo(tmp_path, commits, prefix="", main_after=None, merge_main_at=No
             p.write_text(content)
         g("add", "-A")
 
-    put({"src/code": "v0", "lib/other": "o0"})
+    put({"src/code": "v0", "lib/other": "o0", **(initial or {})})
     g("commit", "-q", "-m", "base")
     g("push", "-q", "origin", "HEAD:refs/heads/main")
     base = subprocess.run(["git", "rev-parse", "HEAD"], cwd=repo, capture_output=True, text=True).stdout.strip()
@@ -1165,6 +1165,81 @@ def test_milestone_end_line_in_state_md_is_bookkeeping(tmp_path):
     done = (DONE[0], {**DONE[1], "STATE.md": "Milestone End pending: M1\n"})
     r, log, _ = run_hist(tmp_path, [GATE, done])
     assert r.returncode == 0, r.stdout + r.stderr
+
+
+# A project may keep a progress table in STATE.md that a test of its own checks against ROADMAP.md: the
+# completion commit moves its counters and phase marks after the gate. Only those tokens in table rows.
+STATE_ROW = "| 7. Upkeep | 36/39 | Phase 7a [~] · notes |\n"
+
+
+STATE_HEAD = "# State\n| Milestone | Done | Notes |\n|---|---|---|\n"
+
+
+def state_after_gate(tmp_path, row, extra="", before=None, after=None):
+    gate = (GATE[0], {**GATE[1], "STATE.md": before if before is not None
+                      else STATE_HEAD + STATE_ROW + "Constraint: 5/10 slots\n"})
+    done = (DONE[0], {**DONE[1], "STATE.md": after if after is not None else STATE_HEAD + row + extra})
+    return run_hist(tmp_path, [gate, done])
+
+
+def test_neighbouring_progress_rows_after_gate_merge(tmp_path):
+    rows = lambda a, b: f"{STATE_HEAD}| A | {a}/5 | |\n| A | {b}/5 | |\n"
+    r, log, _ = state_after_gate(tmp_path, "", before=rows(1, 2), after=rows(2, 3))
+    assert r.returncode == 0, r.stdout + r.stderr
+
+
+def test_progress_row_in_a_code_fence_after_gate_exits_6(tmp_path):
+    fenced = lambda n: f"# State\n```\n| Sync | {n}/5 |\n```\n"
+    r, log, _ = state_after_gate(tmp_path, "", before=fenced(1), after=fenced(2))
+    assert r.returncode == 6 and not merged(log), r.stdout + r.stderr
+
+
+def test_link_path_in_a_progress_row_after_gate_exits_6(tmp_path):
+    link = lambda p: f"{STATE_HEAD}| A | 1/5 | [Read](docs/1/{p}.md) |\n"
+    r, log, _ = state_after_gate(tmp_path, "", before=link(2), after=link(3))
+    assert r.returncode == 6 and not merged(log), r.stdout + r.stderr
+
+
+def test_state_md_deleted_after_gate_exits_6(tmp_path):
+    gate = (GATE[0], {**GATE[1], "STATE.md": "Milestone End pending: M1\n"})
+    done = (DONE[0], {**DONE[1], "STATE.md": None})
+    r, log, _ = run_hist(tmp_path, [gate, done])
+    assert r.returncode == 6 and not merged(log), r.stdout + r.stderr
+
+
+def test_state_md_line_endings_changed_after_gate_exits_6(tmp_path):
+    text = STATE_HEAD + STATE_ROW
+    r, log, _ = state_after_gate(tmp_path, "", before=text, after=text.replace("\n", "\r\n"))
+    assert r.returncode == 6 and not merged(log), r.stdout + r.stderr
+
+
+def test_progress_counter_in_state_md_table_after_gate_merges(tmp_path):
+    r, log, _ = state_after_gate(tmp_path, "| 7. Upkeep | 37/39 | Phase 7a [x] · notes |\n",
+                                 "Constraint: 5/10 slots\nMilestone End pending: M1\n")
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert merged(log)
+
+
+def test_milestone_line_without_final_newline_after_gate_merges(tmp_path):
+    r, log, _ = state_after_gate(tmp_path, STATE_ROW, "Constraint: 5/10 slots\nMilestone End pending: M1")
+    assert r.returncode == 0, r.stdout + r.stderr
+
+
+def test_progress_row_with_other_text_changed_after_gate_exits_6(tmp_path):
+    r, log, _ = state_after_gate(tmp_path, "| 7. Upkeep | 37/39 | Phase 7a [x] · new claim |\n",
+                                 "Constraint: 5/10 slots\n")
+    assert r.returncode == 6 and not merged(log), r.stdout + r.stderr
+    assert "STATE.md" in r.stdout
+
+
+def test_new_state_md_table_row_after_gate_exits_6(tmp_path):
+    r, log, _ = state_after_gate(tmp_path, STATE_ROW + "| 8. New | 0/1 | |\n", "Constraint: 5/10 slots\n")
+    assert r.returncode == 6 and not merged(log), r.stdout + r.stderr
+
+
+def test_counter_outside_a_state_md_table_after_gate_exits_6(tmp_path):
+    r, log, _ = state_after_gate(tmp_path, STATE_ROW, "Constraint: 6/10 slots\n")
+    assert r.returncode == 6 and not merged(log), r.stdout + r.stderr
 
 
 def test_quality_register_after_gate_is_bookkeeping(tmp_path):
@@ -2074,3 +2149,67 @@ def test_the_worktree_checkout_does_not_inherit_blocked_stop_signals(tmp_path):
     r, log, _ = run(tmp_path, ev_script=True, pr_phase="good")
     assert r.returncode == 0, r.stdout + r.stderr
     assert seen.read_text() == "False", seen.read_text()
+
+
+def test_unrelated_fraction_in_progress_notes_exits_6(tmp_path):
+    text = STATE_HEAD + "| A | 1/5 | Limit 2/3 |\n"
+    r, log, _ = state_after_gate(tmp_path, "", before=text, after=text.replace("2/3", "1/3"))
+    assert r.returncode == 6 and not merged(log), r.stdout + r.stderr
+
+
+def test_unrelated_table_after_gate_exits_6(tmp_path):
+    text = "| Policy | Quota |\n|---|---|\n| A | 1/5 |\n"
+    r, log, _ = state_after_gate(tmp_path, "", before=text, after=text.replace("1/5", "2/5"))
+    assert r.returncode == 6 and not merged(log), r.stdout + r.stderr
+
+
+def test_progress_in_localized_table_after_gate_merges(tmp_path):
+    text = "| Milestone | Fortschritt | Status |\n|---|---|---|\n| A | 36/39 | **17a [x]** |\n"
+    r, log, _ = state_after_gate(tmp_path, "", before=text, after=text.replace("36/39", "37/39"))
+    assert r.returncode == 0 and merged(log), r.stdout + r.stderr
+
+
+@pytest.mark.parametrize("text,allowed", [
+    (STATE_HEAD + "| A | 1/5 | 3.13.1 [!] Python |\n", False),
+    (STATE_HEAD + "| A | 1/5 | Phase 7a [!] · see `build` |\n", True),
+    (STATE_HEAD + "A | 1/5 |\n", True),
+    ("~~~\n    ~~~\nMilestone End pending: [!]\n~~~\n", False),
+    ("- ~~~\n  Milestone End pending: [!]\n  ~~~\n", False),
+    ("~~~\nexample\n~~~\t\nMilestone End pending: [!]\n", True),
+    (STATE_HEAD + "| A | 1/5 | Python 3.13 [!] |\n", False),
+    (STATE_HEAD + "| A | 1/5 | `Phase 7a [!]` |\n", False),
+    (STATE_HEAD.replace("Notes", "Phase") + "| A | 1/5 | Phase 7a [!] |\n", False),
+    ("\n    Milestone End pending: [!]\n", False),
+    ("~~~\nMilestone End pending: [!]", False),
+    ("Milestone | Done | Notes\n---|---|---\nA | 1/5 | ok\n", True),
+    (STATE_HEAD + "| A | 1/5 ||\n", True),
+    ((STATE_HEAD + STATE_ROW).replace("\n", "\r\n"), True),
+])
+def test_state_review_cases(tmp_path, text, allowed):
+    after = text.replace("[!]", "[x]").replace("1/5", "2/5").replace("36/39", "37/39")
+    r, log, _ = state_after_gate(tmp_path, "", before=text, after=after)
+    assert r.returncode == (0 if allowed else 6) and bool(merged(log)) == allowed, r.stdout + r.stderr
+
+
+def test_state_mode_change_requires_evidence(tmp_path):
+    import runpy
+    check = runpy.run_path(str(SCRIPT))["state_bookkeeping"]
+
+    def git(*args, text=True):
+        return subprocess.run([*GIT, *args], cwd=tmp_path, check=True, capture_output=True, text=text)
+
+    git("init", "-q")
+    (tmp_path / "STATE.md").write_text(STATE_HEAD)
+    git("add", "--chmod=-x", "STATE.md")
+    git("commit", "-qm", "gate")
+    git("update-index", "--chmod=+x", "STATE.md")
+    git("commit", "-qm", "mode")
+    assert not check(git, "HEAD^", "HEAD", "STATE.md")
+    unchecked = runpy.run_path(str(SCRIPT))["unchecked_changes"]
+    assert unchecked(git, "HEAD^", "HEAD", "HEAD^") == ["STATE.md"]
+
+
+def test_state_deletion_inherited_from_main(tmp_path):
+    r, log, _ = run_hist(tmp_path, [GATE, DONE], initial={"STATE.md": "old"},
+                         main_after={"STATE.md": None}, merge_main_at=1)
+    assert r.returncode == 0 and merged(log), r.stdout + r.stderr

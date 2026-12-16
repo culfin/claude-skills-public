@@ -844,6 +844,10 @@ PHASE_RX = re.compile(r"(?:(.+)/)?\.dev/phase-[^/]+\.md")
 CHECK_RX = re.compile(r"(?:(.+)/)?docs/gates/check-[^/]+\.md")
 GATE_RX = re.compile(r"(?:(.+)/)?docs/gates/phase-[^/]+\.md")
 BOOK_RX = re.compile(r"(?:.+/)?(?:ROADMAP\.md|\.dev/phase-[^/]+\.md|\.dev/\.gitkeep|docs/gates/.+|docs/quality/.+)")
+STATE_STATUS_RX = re.compile(r"^ {0,3}Milestone End pending:")
+STATE_PROGRESS = {"done", "progress", "fortschritt", "erledigt"}
+STATE_COUNTER_RX = re.compile(r"(\s*)[0-9]+/[0-9]+(\s*)")
+STATE_MARK_RX = re.compile(r"(^ *(?:\*\*)?Phase +[0-9][a-zA-Z0-9.]* +)\[[ ~!xX—]\](?![\[(])")
 
 
 def merge_base(git, pr, sha, base_ref):
@@ -966,6 +970,90 @@ def point_ok(git, repo, tmp, script, point):
             git("worktree", "remove", "--force", wt)
 
 
+def state_bookkeeping(git, since, sha, f):
+    """Compare STATE.md blobs in line order so bookkeeping is independent of Git's diff hunks.
+
+    The /dev flow writes `Milestone End pending:` lines, and projects may mirror progress counters (n/m)
+    and phase marks ([x]) from ROADMAP.md in tables checked by their own tests.
+    """
+    # A leading colon otherwise introduces pathspec syntax.
+    pathspec = f"./{f}" if f.startswith(":") else f
+
+    def read_state(commit, *, allow_missing=False):
+        entry = git("ls-tree", "--full-tree", "-z", commit, "--", pathspec)
+        if entry.returncode:
+            return None
+        if not entry.stdout:
+            return ("100644", "") if allow_missing else None
+        header, _, path = entry.stdout.removesuffix("\0").partition("\t")
+        if path != f:
+            return None
+        mode, kind, oid = header.split()
+        if mode not in ("100644", "100755") or kind != "blob":
+            return None
+        blob = git("cat-file", "blob", oid, text=False)
+        return None if blob.returncode else (mode, blob.stdout.decode())
+
+    def columns(line):
+        # Keep outer delimiters in the original line, including empty cells at either edge.
+        cells = line.split("|")
+        start = int(not cells[0].strip())
+        end = len(cells) - int(not cells[-1].strip())
+        return start, [c.strip().lower() for c in cells[start:end]]
+
+    def state_lines(text):
+        lines = text.split("\n")
+        fence = None
+        headers = None
+        for i, line in enumerate(lines):
+            if fence:
+                marker, indent = fence
+                close = rf" {{0,{indent + 3}}}{marker[0]}{{{len(marker)},}}[ \t]*\r?"
+                if re.fullmatch(close, line):
+                    fence = None
+                yield line
+                continue
+            if match := re.match(r"( {0,3}(?:[-+*]|[0-9]+[.)]) +)? {0,3}(`{3,}|~{3,})", line):
+                fence = match[2], len(match[1] or "")
+            if STATE_STATUS_RX.match(line):
+                if i == len(lines) - 1:
+                    yield ""  # Preserve the preceding newline for an unterminated status.
+                headers = None
+                continue
+            if fence or "|" not in line or "\\|" in line or line.startswith(("    ", "\t")):
+                headers = None
+                yield line
+                continue
+            start, labels = columns(line)
+            if headers is None and i + 1 < len(lines):
+                _, sep = columns(lines[i + 1])
+                if (len(labels) >= 2 and len(sep) == len(labels) and set(labels) & STATE_PROGRESS
+                        and all(re.fullmatch(r":?-+:?", c) for c in sep)):
+                    headers = labels
+                yield line
+                continue
+            cells = line.split("|")
+            if headers and len(labels) <= len(headers):
+                for col, label in enumerate(headers[:len(labels)], start):
+                    cell = cells[col]
+                    if label in STATE_PROGRESS and STATE_COUNTER_RX.fullmatch(cell):
+                        cells[col] = STATE_COUNTER_RX.sub(r"\g<1>" + "\x00C" + r"\g<2>", cell)
+                    elif label in {"notes", "status", "notizen"} and "`" not in "|".join(cells[:col]):
+                        cells[col] = STATE_MARK_RX.sub(r"\g<1>" + "\x00M", cell)
+            yield "|".join(cells)
+
+    try:
+        new = read_state(sha)
+        if new is None:
+            return False
+        old = read_state(since, allow_missing=True)
+    except UnicodeError:
+        return False
+    if old is None or old[0] != new[0] or "\x00" in old[1] or "\x00" in new[1]:
+        return False
+    return list(state_lines(old[1])) == list(state_lines(new[1]))
+
+
 def unchecked_changes(git, since, sha, bref):
     """Code files changed after the evidence commit that do not come unchanged from the base branch."""
     names = diff_names(git, since, sha, "ACDMRT")
@@ -975,18 +1063,31 @@ def unchecked_changes(git, since, sha, bref):
     on_base = lambda c: not git("merge-base", "--is-ancestor", c, bref).returncode
     sources = [bref] + [p for l in git("rev-list", "--parents", "--merges", f"{since}..{sha}").stdout.splitlines()
                         for p in l.split()[1:] if on_base(p)]
-    blob = lambda c, f: git("rev-parse", "-q", "--verify", f"{c}:{f}").stdout.strip()
+
+    def identity(c, f):
+        if os.path.basename(f) == "STATE.md":
+            # Include the mode. Two missing entries cannot establish a base deletion.
+            entry = git("--literal-pathspecs", "ls-tree", "-z", c, "--", f)
+            return entry.stdout if not entry.returncode else None
+        return git("rev-parse", "-q", "--verify", f"{c}:{f}").stdout.strip()
+
     out = []
     for f in names:
         if BOOK_RX.fullmatch(f):
             continue
-        if os.path.basename(f) == "STATE.md":
-            d = git("diff", "-U0", since, sha, "--", f).stdout.splitlines()
-            if all(l.startswith(("+++", "---", "@@", "diff ", "index ", "new file", "deleted file"))
-                   or l[1:].startswith("Milestone End pending:") for l in d):
-                continue
-        head = blob(sha, f)
-        if not any(blob(s, f) == head for s in sources):
+        if os.path.basename(f) == "STATE.md" and state_bookkeeping(git, since, sha, f):
+            continue
+        head = identity(sha, f)
+        if head == "" and os.path.basename(f) == "STATE.md":
+            # Only inherit a deletion from a merged base parent that removed the shared file.
+            for parent in sources[1:]:
+                common = git("merge-base", since, parent)
+                if (not common.returncode and identity(common.stdout.strip(), f)
+                        and identity(parent, f) == ""):
+                    break
+            else:
+                out.append(f)
+        elif head is None or not any(identity(s, f) == head for s in sources):
             out.append(f)
     return out
 
@@ -1055,7 +1156,7 @@ def evidence(repo, pr, sha, phase_file, script, base_ref):
     was written for, and every code change after the newest such commit must come unchanged from the
     base branch (a merge of main), so a fix after the gate needs fresh evidence."""
     ref = f"refs/mwg/pr-{pr}"
-    git = lambda *a: subprocess.run(["git", "-C", repo, *a], capture_output=True, text=True)
+    git = lambda *a, text=True: subprocess.run(["git", "-C", repo, *a], capture_output=True, text=text)
     drop = None
     try:
         with held():  # created and cleaned up whole: a stop signal waits for either
