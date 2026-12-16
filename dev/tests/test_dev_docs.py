@@ -470,7 +470,9 @@ class DevDocsTests(unittest.TestCase):
                       "`openbot.ask_user`), recommended first with \"(Recommended)\" — never as plain chat text or a "
                       "table, also when repeating or summing up open questions.", r)
         lead = " ".join(text("openbot-lead.md").split())
-        self.assertIn("**Ask the owner** the rest with options as `runtime.md` says (open questions repeated on \"what now?\" too", lead)
+        self.assertIn("**Ask the owner** the rest with options as `runtime.md` says (each card", lead)
+        # v4.100.0: "what now?" repeats them via the overview's "Open questions" (its first bullet).
+        self.assertIn('"what now?", "what is open?"** — read only', lead)
 
     def test_full_design_check_and_triage(self):
         # Package D, owner 2026-12-06 verbatim: "in zukunft diese vorschläge selber einarbeiten wenn sie sinnvoll
@@ -795,7 +797,7 @@ class DevDocsTests(unittest.TestCase):
         self.assertIn("a `milestone-end` task", text("scripts/lead-register.py"))
         self.assertIn("on a Claude host cheap = haiku", " ".join(text("models.md").split()))
         # v4.16.7: a Milestone End task is itself a child and must run it; a non-merging child names the due milestone in its DONE.
-        self.assertIn("skips step 7.6 (Milestone End) — the lead checks after each merge — unless its brief starts Milestone End, then it runs it", workers)
+        self.assertIn("skips step 7.6 (Milestone End) unless its brief starts Milestone End, then it runs it", workers)
         self.assertIn("inherits the session model", " ".join(text("models.md").split()))
         self.assertNotIn("costliest", text("models.md"))
 
@@ -1417,7 +1419,7 @@ class DevDocsTests(unittest.TestCase):
         self.assertIn("have a Shell runner (`runner.md`) run the merged task's tests after each merge",
                       " ".join(text("execution-waves.md").split()))
         lead = " ".join(text("openbot-lead.md").split())
-        self.assertIn("At its end a Shell runner, given the log and the exit code you got, verifies it (`runner.md`, \"Merge\"); act on its verdict, not on the raw log", lead)
+        self.assertIn("At its end a Shell runner verifies it (`runner.md`, \"Merge\"); act on its verdict, not on the raw log", lead)
         self.assertIn("act on its verdict, not on the raw log: `<reg> merge-end <repo> <N> --exit <code> --on-main <yes|no>`", lead)
         self.assertIn("`runner.md`", " ".join(text("SKILL.md").split()))
         self.assertIn("(`models.md`, the Shell runner too)", " ".join(text("runtime.md").split()))
@@ -1752,6 +1754,16 @@ class DevDocsTests(unittest.TestCase):
         self.assertIn("without them the lead does not merge", ci)
         self.assertIn("take it, go on\" (a live deploy: all `ci.md` \"Live deploy\" steps)", lead)
         self.assertIn("one about merge, CI, a dev or a `ci.md` live deploy", lead)
+
+    def test_merge_refusal_and_owner_reports(self):
+        # v4.100.0, owner 2026-12-16: "das soll nicht wieder passieren" - a lead reported a merge refusal (exit 6, no
+        # gate checklist) at length to the owner instead of sending it back. Eval old/new: back-to-task 7/9 -> 9/9, short 0/9 -> 7/9.
+        lead = " ".join(text("openbot-lead.md").split())
+        self.assertIn("Exit 3, 4, 6: `merge-end` messages the task, not the owner; its next `DONE` restarts the helper.", lead)
+        self.assertIn("**To the owner:** result first, then what needs them; at most 3 points, no SHAs or exit codes.", lead)
+        reg = text("scripts/lead-register.py")
+        self.assertIn("has no `## Quality Gate` ", reg)
+        self.assertIn("not the owner: its next DONE starts the merge again", reg)
 
     def test_word_budget(self):
         # Keep /dev lean: hot path read on every phase (models.md included since v4), whole skill not above v2.

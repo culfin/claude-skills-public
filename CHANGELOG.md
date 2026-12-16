@@ -2,6 +2,24 @@
 
 Why things changed, not just what. Rules in the skills stay free of history; it lives here.
 
+## v4.100.0 — 2026-12-16
+
+**A phase without its gate goes back to the task, not to the owner.** A phase task reported `DONE` with a
+green PR but no `## Quality Gate` section in `.dev/phase-<N>.md`. The merge helper refused with exit 6, and
+the lead wrote the owner a long report instead of sending the task back.
+
+- **`lead-register.py report`** reads `.dev/phase-<N>.md` from `origin/<branch>` before it prints the merge
+  command. Without a `## Quality Gate` section it prints a send-back line (finish steps 4d-7, `check-evidence.py
+  check` exits 0, push, then `DONE`) and leaves the status unchanged. A missing file (completed phase) or an
+  unreadable branch leaves the check to the merge helper.
+- **`merge-end` exit 6** messages the task with the helper's evidence lines verbatim and says the owner is not
+  asked; the task's next `DONE` starts the merge again. `openbot-lead.md` says the same for exits 3, 4 and 6.
+- **Reports to the owner:** result first, then what needs them, at most 3 points, no SHAs or exit codes.
+- **Eval** (Sonnet, judge Opus, 3 rounds of 3 runs, old/new): merge refusal handled by the task 7/9 → 9/9,
+  short owner report 0/9 → 7/9, phase task finishing the gate before `DONE` 17/18 → 17/18 (no change; the
+  baseline already passed, so no new wording for it). Cost about 17 USD. Word budget unchanged (offset by cuts
+  in `openbot-lead.md` and `runtime.md`).
+
 ## v4.99.2 — 2026-12-16
 
 **Keep gate evidence across clean base merges.** The checker used to compare whole working trees and

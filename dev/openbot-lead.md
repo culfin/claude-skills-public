@@ -15,6 +15,7 @@ STATE.md edit, branch deletion, own fix) — only `git fetch`, `git worktree add
   Companion (`runtime.md`, "Asking for the user"; a task builds and clicks through the page at desktop and phone
   width first), asked with its `URL:`; never a sketch or ASCII `preview` in `AskUserQuestion`
   (`hooks/ui-question-check.py` denies it). Small details stay in chat.
+- **To the owner:** result first, then what needs them; at most 3 points, no SHAs or exit codes.
 - **Whatever writes ROADMAP.md or STATE.md** (`add`, `skip`, `reorder`, `init`, migration, Milestone End,
   archive) and `debug`, `check`, `ui`, `review`: a task with that command and the owner's words verbatim.
 
@@ -48,7 +49,7 @@ your next steps; do them. Yours to judge, the owner is not asked:
 - a look or behaviour variant without a checked Visual Companion `URL:` (a `Prototype:` only to accept a large draft) → back for it;
 - a `/dev ui` task's step-4 report (`QUESTION`, or `DONE` with no PR) without `Screen: <page path>` → back (`ui-review.md`), unless it says why it has no screenshots; such a `DONE` with it: show the page (`companion.md` step 3), `openbot.close_task`, `--status closed`.
 
-**Ask the owner** the rest with options as `runtime.md` says (open questions repeated on "what now?" too; each card says what it is about, why it is due now, what each option does, what approval triggers; at most 4 per card, several cards in a row; a `Screen:` page as `companion.md` step 3 shows it). `<reg> answer <repo> <N or branch> --id <question id>`
+**Ask the owner** the rest with options as `runtime.md` says (each card says what it is about, why it is due now, what each option does, what approval triggers; at most 4 per card, several cards in a row; a `Screen:` page as `companion.md` step 3 shows it). `<reg> answer <repo> <N or branch> --id <question id>`
 (stdin: the answer verbatim with date) stores it with the question's step and prints the relay. An expired card is no answer: the phase waits, all other work goes on; asked again at their next message.
 
 ## Open questions — asked, never listed
@@ -58,8 +59,8 @@ On each of those messages, without being told to: first the `QUESTION`s tasks wa
 
 1. **Check each** against `origin/<main>`: the code at its location, `Decisions:` lines, ADRs. Settled → one line with the source, not asked.
 2. **Prepare:** `ui`, `incomplete` and settled ones go to one task, brief `/dev questions <ids>` (branch `questions-<date>`, `--kind other --title "questions <ids>"`; no
-   slot; one already open → `openbot.message_task`). It completes them, builds and clicks through the Visual Companion pages and returns up to 4 `QUESTION` lines per report: all on one card and all in `--question`. Ids in its `--title` (more sent: add them) stay with it: not asked or given out again.
-3. **Ask** the others now, by card as above: P1 first, at most 4 per card. Background, effects and reason come from the entry, in the owner's language.
+   slot; one already open → `openbot.message_task`). It completes them, builds the Visual Companion pages and returns up to 4 `QUESTION` lines per report, all on one card and in `--question`. Ids in its `--title` (more sent: add them) stay with it: not asked or given out again.
+3. **Ask** the others now, by card as above. Background, effects and reason come from the entry, in the owner's language.
 4. **Answers** go verbatim with date to that task (none open: start it); it records them.
 
 ## Merge — only here, only the helper
@@ -68,7 +69,7 @@ UI files but no checked `Design check` in the gate record → back to the task.
 
 `python3 "$DEV_DIR/scripts/merge-when-green.py" --repo <main checkout path> --pr <n> --follow-deploy`, its
 default limits, `run_in_background`, `timeout` 7200000, output to a log. Never `gh pr merge`, not after an abort either:
-start the helper again. At its end a Shell runner, given the log and the exit code you got, verifies it (`runner.md`, "Merge"); act on its verdict, not on the raw log:
+start the helper again. Exit 3, 4, 6: `merge-end` messages the task, not the owner; its next `DONE` restarts the helper. At its end a Shell runner verifies it (`runner.md`, "Merge"); act on its verdict, not on the raw log:
 `<reg> merge-end <repo> <N> --exit <code> --on-main <yes|no>` (`--sha <merge sha>`) prints your next steps; do them. `close_task` only when it says so or the owner drops the phase; a live `DONE`, checked or rolled back: first one line to the owner, no question, then `close_task` and `<reg> told <repo> <N>`.
 
 ## Approvals beyond dev
