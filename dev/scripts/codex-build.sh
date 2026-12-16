@@ -600,7 +600,8 @@ $doing
 - Never print, copy or edit \`.env\` files. Stay inside this directory; scratch files go to \$TMPDIR.
 - No network: do not install packages; if one is missing, say so under open:.$deps_note
 - Run the tests your change reaches (new and changed tests, tests of changed modules), not the full
-  suite. A command over a minute (build, full suite) runs as
+  suite; Vitest with \`--maxWorkers=4\` unless the config sets fewer. A command over a minute (build,
+  full suite) runs as
   \`python3 '$tools/machine.py' heavy run '$top' --holder codex-build --wait-min 10 -- <command>\`.
   E2E and browser tests are not yours: name them under open:.
 - Start no background processes that outlive your commands.

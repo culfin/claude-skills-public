@@ -19,8 +19,8 @@ _port_offset = 0
 
 
 def m(tmp_path, *args, **env):
-    # DEV_LOAD fixes the measured load: the real one of a busy test machine must not decide a test.
-    e = {**os.environ, "DEV_MACHINE_HOME": str(tmp_path), "DEV_LOAD": "0", **env}
+    # DEV_CPU and DEV_LOAD fix the measurements: a busy test machine must not decide a test.
+    e = {**os.environ, "DEV_MACHINE_HOME": str(tmp_path), "DEV_CPU": "0", "DEV_LOAD": "0", **env}
     return subprocess.run([sys.executable, str(SCRIPT), *args], capture_output=True, text=True, env=e, timeout=30)
 
 
@@ -210,10 +210,109 @@ def test_heavy_lock_waits_while_the_load_is_high(tmp_path):
     assert m(tmp_path, "heavy", "lock", "p1", "--holder", "a", DEV_LOAD="24", DEV_HEAVY_LOAD="25").returncode == 0
 
 
-def test_default_load_limit_is_two_and_a_half_times_the_cores(tmp_path):
-    limit = 2.5 * os.cpu_count()
-    assert m(tmp_path, "heavy", "lock", "p1", "--holder", "a", DEV_LOAD=str(limit + 1)).returncode == 5
-    assert m(tmp_path, "heavy", "lock", "p1", "--holder", "a", DEV_LOAD=str(limit - 1)).returncode == 0
+def test_heavy_lock_waits_while_the_cpu_is_busy(tmp_path):
+    # Owner 2026-12-16: the brake is the CPU use of all cores over a minute, 80 % by default; the load average
+    # overstated it (busy cores 38 % on average, a third of the load stops under 60 %).
+    r = m(tmp_path, "heavy", "lock", "p1", "--holder", "a", DEV_CPU="85")
+    assert r.returncode == 5 and "CPU 85% > 80%" in r.stderr and "too busy" in r.stderr, r.stderr
+    assert "no heavy run" in m(tmp_path, "heavy", "status").stdout
+    assert m(tmp_path, "heavy", "lock", "p1", "--holder", "a", DEV_CPU="80").returncode == 0
+
+
+def test_the_load_average_brakes_only_when_set(tmp_path):
+    # Without heavy_load the load average decides nothing; a set one (env or config) still brakes as well.
+    assert m(tmp_path, "heavy", "lock", "p1", "--holder", "a", DEV_LOAD="99", DEV_CPU="10").returncode == 0
+    (tmp_path / "config.json").write_text(json.dumps({"heavy_load": 25}))
+    r = m(tmp_path, "heavy", "lock", "p2", "--holder", "b", DEV_LOAD="30", DEV_CPU="10")
+    assert r.returncode == 5 and "load 30 > 25" in r.stderr, r.stderr
+    r = m(tmp_path, "heavy", "lock", "p2", "--holder", "b", DEV_LOAD="1", DEV_CPU="90")
+    assert r.returncode == 5 and "CPU 90% > 80%" in r.stderr, r.stderr
+
+
+def test_cpu_limit_from_config_file_env_wins(tmp_path):
+    (tmp_path / "config.json").write_text(json.dumps({"heavy_cpu": 50}))
+    assert m(tmp_path, "heavy", "lock", "p1", "--holder", "a", DEV_CPU="60").returncode == 5
+    assert m(tmp_path, "heavy", "lock", "p1", "--holder", "a", DEV_CPU="60", DEV_HEAVY_CPU="70").returncode == 0
+
+
+def test_invalid_cpu_limit_is_an_error(tmp_path):
+    for bad in ("0", "101", "abc"):
+        r = m(tmp_path, "heavy", "lock", "p1", "--holder", "a", DEV_HEAVY_CPU=bad)
+        assert r.returncode == 6 and "heavy_cpu" in r.stderr, (bad, r.stderr)
+    (tmp_path / "config.json").write_text(json.dumps({"heavy_cpu": True}))
+    assert m(tmp_path, "heavy", "lock", "p1", "--holder", "a").returncode == 6
+
+
+def test_heavy_lock_wait_names_the_cpu_once(tmp_path):
+    r = m(tmp_path, "heavy", "lock", "p1", "--holder", "a", "--wait-min", "0.05", DEV_CPU="90", DEV_HEAVY_POLL="1")
+    assert r.returncode == 5 and r.stderr.count("waiting: CPU 90% > 80%") == 1, r.stderr
+
+
+def _module():
+    import importlib.util
+    spec = importlib.util.spec_from_file_location("machine_cpu", SCRIPT)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+def test_cpu_measurement_is_a_quick_share_of_all_cores(monkeypatch, tmp_path):
+    # The real measurement of this machine (ps on macOS, /proc/stat on Linux): a share, and quick.
+    monkeypatch.setenv("DEV_MACHINE_HOME", str(tmp_path))
+    monkeypatch.delenv("DEV_CPU", raising=False)
+    mod = _module()
+    t = time.monotonic()
+    pct = mod.cpu_percent()
+    assert 0 <= pct <= 100 and time.monotonic() - t < 3, pct
+
+
+def test_ps_sum_counts_all_cores_and_ignores_the_locale(monkeypatch):
+    mod = _module()
+    seen = {}
+
+    def fake_run(cmd, **kw):
+        seen.update(cmd=cmd, env=kw.get("env"))
+        return subprocess.CompletedProcess(cmd, 0, " 150.0\n  50.5\n 0.0\n", "")
+    monkeypatch.setattr(mod.subprocess, "run", fake_run)
+    assert abs(mod.ps_percent(4) - 50.125) < 1e-9
+    assert seen["cmd"][:3] == ["ps", "-A", "-o"] and seen["env"]["LC_ALL"] == "C"   # "1,5" would not parse
+
+
+def test_proc_stat_compares_with_a_sample_of_about_a_minute_ago(monkeypatch, tmp_path):
+    monkeypatch.setenv("DEV_MACHINE_HOME", str(tmp_path))
+    mod = _module()
+    stat_file = tmp_path / "stat"
+    clock = [1000.0]
+    monkeypatch.setattr(mod.time, "time", lambda: clock[0])
+    slept = []
+    monkeypatch.setattr(mod.time, "sleep", lambda s: (slept.append(s), clock.__setitem__(0, clock[0] + s)))
+
+    def counters(busy, idle):  # user nice system idle iowait irq softirq steal
+        stat_file.write_text(f"cpu  {busy} 0 0 {idle} 0 0 0 0 0 0\ncpu0 1 2 3 4\n")
+    counters(100, 900)            # first call: no sample yet, so it compares one second
+    first = mod.proc_stat_percent(str(stat_file), before_second=lambda: counters(150, 950))
+    assert slept == [1.0] and abs(first - 50) < 1e-9
+    clock[0] += 30
+    counters(300, 1000)          # 30 s later: compared with the oldest sample (1001 s)
+    assert abs(mod.proc_stat_percent(str(stat_file)) - 75) < 1e-9 and slept == [1.0]
+    clock[0] += 40
+    counters(400, 1300)          # 70 s after the first: the youngest sample at least a minute old wins
+    assert abs(mod.proc_stat_percent(str(stat_file)) - 250 / 600 * 100) < 1e-9
+
+
+def test_without_a_measurement_the_load_per_core_stands_in(monkeypatch, tmp_path):
+    monkeypatch.setenv("DEV_MACHINE_HOME", str(tmp_path))
+    monkeypatch.delenv("DEV_CPU", raising=False)
+    mod = _module()
+
+    def broken(*_a, **_k):
+        raise OSError("no ps")
+    monkeypatch.setattr(mod, "ps_percent", broken)
+    monkeypatch.setattr(mod, "proc_stat_percent", broken)
+    monkeypatch.setattr(mod.os, "getloadavg", lambda: (mod.os.cpu_count() * 0.9, 0, 0))
+    assert abs(mod.cpu_percent() - 90) < 1e-6
+    monkeypatch.setattr(mod.os, "getloadavg", lambda: (mod.os.cpu_count() * 3.0, 0, 0))
+    assert mod.cpu_percent() == 100
 
 
 def test_limits_from_config_file_env_wins(tmp_path):
@@ -233,8 +332,9 @@ def test_broken_config_is_an_error(tmp_path):
 
 def test_the_holder_never_locks_itself_out_by_its_own_load(tmp_path):
     assert m(tmp_path, "heavy", "lock", "p1", "--holder", "a", DEV_LOAD="1").returncode == 0
-    assert m(tmp_path, "heavy", "lock", "p1", "--holder", "a", DEV_LOAD="99").returncode == 0  # renew under its own load
-    r = m(tmp_path, "heavy", "run", "p1", "--holder", "a", "--", sys.executable, "-c", "pass", DEV_LOAD="99")
+    assert m(tmp_path, "heavy", "lock", "p1", "--holder", "a", DEV_LOAD="99", DEV_CPU="99").returncode == 0  # renew under its own load
+    r = m(tmp_path, "heavy", "run", "p1", "--holder", "a", "--", sys.executable, "-c", "pass", DEV_LOAD="99",
+          DEV_CPU="99")
     assert r.returncode == 0, r.stderr
 
 
@@ -266,7 +366,7 @@ def test_heavy_run_does_not_start_while_loaded(tmp_path):
 
 def test_heavy_run_waits_for_a_slot_then_starts(tmp_path):
     assert m(tmp_path, "heavy", "lock", "other", "--holder", "x", DEV_LOAD="1").returncode == 0
-    e = {**os.environ, "DEV_MACHINE_HOME": str(tmp_path), "DEV_LOAD": "1", "DEV_HEAVY_MAX": "1", "DEV_HEAVY_POLL": "1"}
+    e = {**os.environ, "DEV_MACHINE_HOME": str(tmp_path), "DEV_CPU": "0", "DEV_LOAD": "1", "DEV_HEAVY_MAX": "1", "DEV_HEAVY_POLL": "1"}
     p = subprocess.Popen([sys.executable, str(SCRIPT), "heavy", "run", "p1", "--holder", "a", "--wait-min", "1", "--",
                           sys.executable, "-c", "pass"], env=e, stderr=subprocess.PIPE, text=True)
     time.sleep(1.5)
@@ -289,7 +389,7 @@ def test_heavy_run_missing_command_exits_127_and_frees_the_slot(tmp_path):
 def test_parallel_runs_of_one_holder_share_the_slot(tmp_path):
     # Step D runs suite and build at once: the second joins (also under its own load) and the slot stays
     # until both have ended.
-    e = {**os.environ, "DEV_MACHINE_HOME": str(tmp_path), "DEV_LOAD": "1"}
+    e = {**os.environ, "DEV_MACHINE_HOME": str(tmp_path), "DEV_CPU": "0", "DEV_LOAD": "1"}
     flag = tmp_path / "go"
     long = subprocess.Popen([sys.executable, str(SCRIPT), "heavy", "run", "p1", "--holder", "a", "--", sys.executable,
                              "-c", f"import os,time\nwhile not os.path.exists({str(flag)!r}): time.sleep(0.1)"], env=e)
@@ -297,7 +397,7 @@ def test_parallel_runs_of_one_holder_share_the_slot(tmp_path):
     while "heavy p1" not in m(tmp_path, "heavy", "status").stdout and time.monotonic() < deadline:
         time.sleep(0.1)
     assert m(tmp_path, "heavy", "run", "p1", "--holder", "a", "--", sys.executable, "-c", "pass",
-             DEV_LOAD="99").returncode == 0
+             DEV_LOAD="99", DEV_CPU="99").returncode == 0
     assert "heavy p1: a" in m(tmp_path, "heavy", "status").stdout
     flag.write_text("x")
     assert long.wait(timeout=20) == 0
@@ -325,7 +425,7 @@ def test_a_live_run_outlasts_the_lock_ttl(tmp_path):
 
 def test_heavy_run_frees_its_slot_when_terminated(tmp_path):
     import signal
-    e = {**os.environ, "DEV_MACHINE_HOME": str(tmp_path), "DEV_LOAD": "1"}
+    e = {**os.environ, "DEV_MACHINE_HOME": str(tmp_path), "DEV_CPU": "0", "DEV_LOAD": "1"}
     p = subprocess.Popen([sys.executable, str(SCRIPT), "heavy", "run", "p1", "--holder", "a", "--", sys.executable,
                           "-c", "import time; time.sleep(30)"], env=e)
     deadline = time.monotonic() + 10
@@ -365,6 +465,7 @@ def test_a_signal_while_the_command_starts_reaches_the_command(tmp_path, monkeyp
     spec.loader.exec_module(mod)
     monkeypatch.setenv("DEV_MACHINE_HOME", str(tmp_path))
     monkeypatch.setenv("DEV_LOAD", "0")
+    monkeypatch.setenv("DEV_CPU", "0")
 
     class Child:
         signals = []
@@ -681,7 +782,7 @@ def test_stale_state_temp_files_are_removed_on_the_next_lock(tmp_path):
 
 
 def _broker(host, reply, want, parent, holder="codex-build:t", project="repo", **extra):
-    e = {**os.environ, "DEV_MACHINE_HOME": str(host), "DEV_LOAD": "0", "DEV_BROKER_POLL": "0.05", **extra}
+    e = {**os.environ, "DEV_MACHINE_HOME": str(host), "DEV_CPU": "0", "DEV_LOAD": "0", "DEV_BROKER_POLL": "0.05", **extra}
     return subprocess.Popen([sys.executable, str(SCRIPT), "heavy", "broker", project, "--holder", holder,
                              "--want", str(want), "--reply", str(reply), "--parent", str(parent)],
                             env=e, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)

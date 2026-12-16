@@ -822,16 +822,20 @@ class DevDocsTests(unittest.TestCase):
                        "never the whole suite, lint or build.", "Evidence `<n> passed; full: CI <job>`",
                        "`no related tests; full: CI <job>`",
                        "No such job (the PR's CI skips that suite, e.g. E2E only after the merge) → its full run locally, "
-                       "its count the evidence, never `full: CI`, only as `python3 \"$DEV_DIR/scripts/machine.py\" heavy "
+                       "never `full: CI`, only as `python3 \"$DEV_DIR/scripts/machine.py\" heavy "
                        "run <repo> --holder <branch> --wait-min 60 -- <command>` in the background",
                        "**Typecheck + lint + tests and Production Build** per \"Local or CI\""):
             self.assertIn(needle, gate)
         # Review 2026-12-08: E2E needs a build the rule forbade locally; the count rule did not name its exception;
         # the merge waited only for required checks (now also for the job the evidence names).
         for needle in ("**E2E Tests** — the changed flows' specs (a build they need: in `heavy run`), the full suite "
-                       "per \"Local or CI\"", "or `no tests configured` (none reached: `no related tests; full: CI <job>`)",
+                       "per \"Local or CI\"", "or `no tests configured`.",
                        "the merge waits for it green, required check or not."):
             self.assertIn(needle, gate)
+        # Owner 2026-12-16 (card on the shared machine): local Playwright took 11 % and Vitest 10 % of all CPU
+        # samples; their defaults scale with the cores (half of them, cores - 1). Never raise a lower project value.
+        self.assertIn("Each local Vitest/Playwright run: check its config's `maxWorkers`/`workers`; unset or >4 → `--maxWorkers=4`/`--workers=4`.", gate)
+        self.assertNotIn("(none reached:", gate)
         for gone in ("Full runs that rules send to CI", "waits for that SHA `green`"):
             self.assertNotIn(gone, gate)
         self.assertNotIn("An item awaiting it", text("ci.md"))
@@ -854,12 +858,14 @@ class DevDocsTests(unittest.TestCase):
     def test_heavy_runs_go_through_the_brake(self):
         # Same card: at most 2 heavy runs per machine, none while the load is high; exit 5 is never a licence to
         # run unbraked (baseline: "the load average doesn't gate anything", started at load 31).
+        # Owner 2026-12-16: the brake measures CPU, not load (the load overstated a busy machine).
         rt = " ".join(text("runtime.md").split())
         for needle in ("A heavy run (a full suite, lint or E2E run, a release or container build, a base run) only as "
                        "`heavy run <repo> --holder <branch> --wait-min 60 -- <command>` in the background",
-                       "it waits while the machine runs 2 (one per project) or its 1-minute load is above 2.5 × cores",
+                       "it waits while the machine runs 2 (one per project) or its 1-minute CPU is above 80 %,",
                        "Exit 5 = not started: never run it unbraked"):
             self.assertIn(needle, rt)
+        self.assertNotIn("2.5 × cores", rt)
 
     def test_codex_host_gets_a_claude_second_opinion(self):
         gate = text("gate.md")
