@@ -522,7 +522,7 @@ def test_merge_end_names_the_next_steps_and_sets_the_status(tmp_path):
     for code, extra, status, parts in (
             (3, (), "repair", ("openbot.message_task to t-9", "conflict with main", "ci.md, step 1")),
             (4, (), "repair", ("openbot.message_task to t-9", "repair per ci.md")),
-            (6, (), "repair", ("openbot.message_task to t-9", "its lines")),
+            (6, (), "repair", ("openbot.message_task to t-9", "evidence lines verbatim")),
             (8, (), "deploy-red", ("openbot.close_task t-9", "/dev debug <run url>")),
             (9, (), "merging", ("ci-watch.sh", "DEV_CI_BRANCH=main", "as exit 8")),
             (1, (), "merging", ("to the owner",)), (10, (), "merging", ("to the owner",)),
@@ -1595,3 +1595,53 @@ def test_a_broken_machine_config_after_a_saved_report_keeps_exit_0(tmp_path):
     r = report(tmp_path, "DONE from phase-22: built; PR https://github.com/o/shop/pull/91; CI abc pending; "
                          "live no; rollback none; open none; own calls none")
     assert r.returncode == 0 and "--pr 91" in r.stdout and "start lines unavailable" in r.stdout, (r.stdout, r.stderr)
+
+
+# v4.102.0: a phase PR whose phase file has no gate checklist goes back before the merge helper refuses it (exit 6).
+def phase_branch(tmp_path, body):
+    """Main checkout `shop` (stored root) and branch phase-22-x on origin with `.dev/phase-22.md` = body (None: no file)."""
+    main = project(tmp_path)
+    nxt(tmp_path)  # stores the root
+    git(main, "switch", "-q", "-c", "phase-22-x")
+    if body is not None:
+        (main / ".dev").mkdir()
+        (main / ".dev" / "phase-22.md").write_text(body)
+        git(main, "add", ".dev")
+    git(main, "commit", "-q", "--allow-empty", "-m", "phase 22"); git(main, "push", "-q", "origin", "phase-22-x")
+    git(main, "switch", "-q", "main"); git(main, "branch", "-q", "-D", "phase-22-x")
+    started(tmp_path)
+
+
+PR_DONE = ("DONE from phase-22: built; PR https://github.com/o/shop/pull/91; CI abc pending; "
+           "live no; rollback none; open none; own calls none")
+
+
+def test_report_sends_a_phase_pr_back_whose_phase_file_has_no_gate_checklist(tmp_path):
+    phase_branch(tmp_path, "# Phase 22\n\n## Tasks\n- [x] build\n")
+    r = report(tmp_path, PR_DONE)
+    assert r.returncode == 0, r.stderr
+    assert "merge-when-green" not in r.stdout
+    assert "send back, no merge yet: openbot.message_task to t-9" in r.stdout
+    assert ".dev/phase-22.md" in r.stdout and "## Quality Gate" in r.stdout and "check-evidence.py check" in r.stdout
+    assert data(tmp_path)["tasks"][0]["status"] == "running"
+
+
+def test_report_merges_a_phase_pr_with_a_gate_checklist_or_a_completed_phase(tmp_path):
+    for body in ("# Phase 22\n\n## Quality Gate — Phase 22: X\n- [x] Tests — 3 passed\n", None):
+        phase_branch(tmp_path, body)
+        r = report(tmp_path, PR_DONE)
+        assert "--pr 91" in r.stdout and "send back" not in r.stdout, (body, r.stdout)
+        for p in (tmp_path / "shop", tmp_path / "origin.git", tmp_path / "shop.json"):
+            subprocess.run(["rm", "-rf", str(p)], check=True)
+
+
+def test_report_without_a_readable_branch_leaves_the_check_to_the_merge_helper(tmp_path):
+    started(tmp_path)  # no stored root: nothing to read
+    assert "--pr 91" in report(tmp_path, PR_DONE).stdout
+
+
+def test_merge_end_exit_6_sends_the_task_back_and_asks_nobody(tmp_path):
+    started(tmp_path)
+    r = merged(tmp_path, 6)
+    assert "openbot.message_task to t-9" in r.stdout and "check-evidence.py check" in r.stdout
+    assert "not the owner" in r.stdout and "next DONE starts the merge again" in r.stdout

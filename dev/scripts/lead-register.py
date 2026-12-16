@@ -58,6 +58,8 @@ valid step supplies action and scope. The remaining questions stay open. After t
 
 A task finishes with `DONE from phase-<N>: <result>; PR <url|none>; CI <sha|none> pending;
 live <no | after merge | by merge>; rollback <trigger, steps, time to restore | none>; open <…>; own calls <…>`.
+For a phase's DONE with a PR, a `.dev/phase-<N>.md` on origin/<branch> (read from the stored root) without a
+`## Quality Gate` section is sent back before merging, with status unchanged (merge-when-green.py would exit 6).
 For a DONE with a PR, a missing or invalid live field or a live deployment without a named rollback is sent back
 before merging, with status unchanged. Otherwise `report` records the rollback and sets `liveDeploy` for
 `after merge` or `by merge`, clearing it for `no`. A DONE without a PR, a context-full DONE and a live-closing DONE
@@ -273,6 +275,20 @@ def project_files(root, ref):
         return None, None, prefix
     rev = f"{sha.strip()}:{prefix}"
     return git_text(root, "cat-file", "blob", rev + "ROADMAP.md"), git_text(root, "cat-file", "blob", rev + "STATE.md"), prefix
+
+
+def gate_gap(root, branch, phase):
+    """The phase file on origin/<branch> when it has no '## Quality Gate' section (the merge helper would refuse it with
+    exit 6), else None; also None when the branch or file cannot be read (a completed phase deletes it)."""
+    if not root or not branch:
+        return None
+    git_text(root, "fetch", "-q", "origin", branch)
+    prefix = git_text(root, "rev-parse", "--show-prefix")
+    name = f"{(prefix or '').strip()}.dev/phase-{phase}.md"
+    text = git_text(root, "cat-file", "blob", f"refs/remotes/origin/{branch}:{name}")
+    if text is None or any(line.startswith("## Quality Gate") for line in text.splitlines()):
+        return None
+    return name
 
 
 def dependencies(lines, state_check, statuses):
@@ -603,7 +619,7 @@ def question_gaps(line):
     return gaps
 
 
-def judge(t, text, repo="<repo>", tasks=()):
+def judge(t, text, repo="<repo>", tasks=(), root=None):
     """Write a task's report into its register entry; return the lines that say what the lead does next."""
     lines, out = [], []
     for raw in filter(None, map(str.strip, text.splitlines())):
@@ -692,6 +708,9 @@ def judge(t, text, repo="<repo>", tasks=()):
     if "context full" in first:
         out.append(f"new task, same worktree {t.get('worktree')}: /dev next {t['phase']} on {t.get('branch')}")
     elif pr:
+        if t.get("kind", "phase") == "phase" and (gap := gate_gap(root, t.get("branch"), t["phase"])):
+            return out + [f'send back, no merge yet: {send} "{gap} on {t.get("branch")} has no `## Quality Gate` '
+                          'section: finish SKILL.md steps 4d-7 (`check-evidence.py check` exits 0), push, then DONE"']
         live = re.search(r";\s*live\s+(no|after merge|by merge)\s*(?=;|$)", first, re.I)
         if not live:
             return out + [f'send back, no merge yet: {send} "add to DONE: live <no | after merge | by merge>; '
@@ -760,7 +779,8 @@ def merge_end(t, code, on_main, main, repo, live="derive", sha=None):
         return ["not ready in time: start the same helper again"]
     if code == 6:
         t["status"] = "repair"
-        return [f"{send}: the helper's output with its lines on the evidence"]
+        return [f'{send} "merge refused (exit 6): <the helper\'s evidence lines verbatim>; complete the gate '
+                '(`check-evidence.py check` exits 0), push, then DONE"; not the owner: its next DONE starts the merge again']
     if code == 8 and live == "yes":
         t.update(status="live", live=True, merged=sha)
         return [f"{send} \"deploy red on {main}: if it reached live, roll back per your rollback plan and check "
@@ -904,7 +924,7 @@ def main():
                 replay = False
                 if a.cmd == "report":
                     before = t.copy() if t.get("status") == "closed" and t.get("notice") else None
-                    out = judge(t, text, a.repo, d["tasks"])
+                    out = judge(t, text, a.repo, d["tasks"], d.get("root"))
                     replay = t == before  # replaying an open notice does not touch the entry
                 elif a.cmd == "answer":
                     if not text.strip():

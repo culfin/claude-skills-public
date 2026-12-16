@@ -111,8 +111,7 @@ summaries are information only.
 ### Child tasks
 
 **Phase done** (`[x]` and pushed): finish with `DONE from <you>: phase <N> done` and the brief's `Finish:` fields
-as the task's final answer; the lead merges. A child task skips step 7.6 (Milestone End) — the lead
-checks after each merge — unless its brief starts Milestone End, then it runs it.
+as the task's final answer; the lead merges. A child task skips step 7.6 (Milestone End) unless its brief starts Milestone End, then it runs it.
 
 **At the context hint** (`SKILL.md`, never mid-gate): no "`/clear`,
 then `/dev next`". Write `## Handoff` and commit the phase file as
