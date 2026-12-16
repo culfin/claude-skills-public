@@ -1070,7 +1070,8 @@ def unchecked_changes(git, since, sha, bref):
         if os.path.basename(f) == "STATE.md" and state_bookkeeping(git, since, sha, f):
             continue
         head = blob(sha, f)
-        if not any(blob(s, f) == head for s in sources):
+        # Two missing objects do not prove that a STATE.md deletion came from the base.
+        if (not head and os.path.basename(f) == "STATE.md") or not any(blob(s, f) == head for s in sources):
             out.append(f)
     return out
 
