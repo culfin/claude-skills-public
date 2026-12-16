@@ -1068,7 +1068,7 @@ sys.exit(1 if 'bad' in text or '@' + code not in text else 0)
 """
 
 
-def history_repo(tmp_path, commits, prefix="", main_after=None, merge_main_at=None):
+def history_repo(tmp_path, commits, prefix="", main_after=None, merge_main_at=None, initial=None):
     """origin main = src/code 'v0'; the PR branch applies `commits` [(message, {path: content|None})]
     in order, paths relative to `prefix`. main_after: files main gets after the branch-off;
     merge_main_at: index after which the PR merges main in."""
@@ -1089,7 +1089,7 @@ def history_repo(tmp_path, commits, prefix="", main_after=None, merge_main_at=No
             p.write_text(content)
         g("add", "-A")
 
-    put({"src/code": "v0", "lib/other": "o0"})
+    put({"src/code": "v0", "lib/other": "o0", **(initial or {})})
     g("commit", "-q", "-m", "base")
     g("push", "-q", "origin", "HEAD:refs/heads/main")
     base = subprocess.run(["git", "rev-parse", "HEAD"], cwd=repo, capture_output=True, text=True).stdout.strip()
@@ -2170,6 +2170,12 @@ def test_progress_in_localized_table_after_gate_merges(tmp_path):
 
 
 @pytest.mark.parametrize("text,allowed", [
+    (STATE_HEAD + "| A | 1/5 | 3.13.1 [!] Python |\n", False),
+    (STATE_HEAD + "| A | 1/5 | Phase 7a [!] · see `build` |\n", True),
+    (STATE_HEAD + "A | 1/5 |\n", True),
+    ("~~~\n    ~~~\nMilestone End pending: [!]\n~~~\n", False),
+    ("- ~~~\n  Milestone End pending: [!]\n  ~~~\n", False),
+    ("~~~\nexample\n~~~\t\nMilestone End pending: [!]\n", True),
     (STATE_HEAD + "| A | 1/5 | Python 3.13 [!] |\n", False),
     (STATE_HEAD + "| A | 1/5 | `Phase 7a [!]` |\n", False),
     (STATE_HEAD.replace("Notes", "Phase") + "| A | 1/5 | Phase 7a [!] |\n", False),
@@ -2201,3 +2207,9 @@ def test_state_mode_change_requires_evidence(tmp_path):
     assert not check(git, "HEAD^", "HEAD", "STATE.md")
     unchecked = runpy.run_path(str(SCRIPT))["unchecked_changes"]
     assert unchecked(git, "HEAD^", "HEAD", "HEAD^") == ["STATE.md"]
+
+
+def test_state_deletion_inherited_from_main(tmp_path):
+    r, log, _ = run_hist(tmp_path, [GATE, DONE], initial={"STATE.md": "old"},
+                         main_after={"STATE.md": None}, merge_main_at=1)
+    assert r.returncode == 0 and merged(log), r.stdout + r.stderr

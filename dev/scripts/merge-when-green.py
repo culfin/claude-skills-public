@@ -847,7 +847,7 @@ BOOK_RX = re.compile(r"(?:.+/)?(?:ROADMAP\.md|\.dev/phase-[^/]+\.md|\.dev/\.gitk
 STATE_STATUS_RX = re.compile(r"^ {0,3}Milestone End pending:")
 STATE_PROGRESS = {"done", "progress", "fortschritt", "erledigt"}
 STATE_COUNTER_RX = re.compile(r"(\s*)[0-9]+/[0-9]+(\s*)")
-STATE_MARK_RX = re.compile(r"(^ *(?:\*\*)?(?:Phase +)?[0-9][a-zA-Z0-9.]* +)\[[ ~!xX—]\](?![\[(])")
+STATE_MARK_RX = re.compile(r"(^ *(?:\*\*)?Phase +[0-9][a-zA-Z0-9.]* +)\[[ ~!xX—]\](?![\[(])")
 
 
 def merge_base(git, pr, sha, base_ref):
@@ -1006,14 +1006,15 @@ def state_bookkeeping(git, since, sha, f):
         fence = None
         headers = None
         for i, line in enumerate(lines):
-            stripped = line.lstrip(" ").removesuffix("\r")
             if fence:
-                if re.fullmatch(re.escape(fence[0]) + "{%d,} *" % len(fence), stripped):
+                marker, indent = fence
+                close = rf" {{0,{indent + 3}}}{marker[0]}{{{len(marker)},}}[ \t]*\r?"
+                if re.fullmatch(close, line):
                     fence = None
                 yield line
                 continue
-            if match := re.match(r"`{3,}|~{3,}", stripped):
-                fence = match.group()
+            if match := re.match(r"( {0,3}(?:[-+*]|[0-9]+[.)]) +)? {0,3}(`{3,}|~{3,})", line):
+                fence = match[2], len(match[1] or "")
             if STATE_STATUS_RX.match(line):
                 if i == len(lines) - 1:
                     yield ""  # Preserve the preceding newline for an unterminated status.
@@ -1032,12 +1033,12 @@ def state_bookkeeping(git, since, sha, f):
                 yield line
                 continue
             cells = line.split("|")
-            if headers and len(labels) == len(headers):
-                for col, label in enumerate(headers, start):
+            if headers and len(labels) <= len(headers):
+                for col, label in enumerate(headers[:len(labels)], start):
                     cell = cells[col]
                     if label in STATE_PROGRESS and STATE_COUNTER_RX.fullmatch(cell):
                         cells[col] = STATE_COUNTER_RX.sub(r"\g<1>" + "\x00C" + r"\g<2>", cell)
-                    elif label in {"notes", "status", "notizen"} and "`" not in line:
+                    elif label in {"notes", "status", "notizen"} and "`" not in "|".join(cells[:col]):
                         cells[col] = STATE_MARK_RX.sub(r"\g<1>" + "\x00M", cell)
             yield "|".join(cells)
 
@@ -1067,7 +1068,7 @@ def unchecked_changes(git, since, sha, bref):
         if os.path.basename(f) == "STATE.md":
             # Include the mode. Two missing entries cannot establish a base deletion.
             entry = git("--literal-pathspecs", "ls-tree", "-z", c, "--", f)
-            return entry.stdout if not entry.returncode and entry.stdout else None
+            return entry.stdout if not entry.returncode else None
         return git("rev-parse", "-q", "--verify", f"{c}:{f}").stdout.strip()
 
     out = []
@@ -1077,7 +1078,16 @@ def unchecked_changes(git, since, sha, bref):
         if os.path.basename(f) == "STATE.md" and state_bookkeeping(git, since, sha, f):
             continue
         head = identity(sha, f)
-        if head is None or not any(identity(s, f) == head for s in sources):
+        if head == "" and os.path.basename(f) == "STATE.md":
+            # Only inherit a deletion from a merged base parent that removed the shared file.
+            for parent in sources[1:]:
+                common = git("merge-base", since, parent)
+                if (not common.returncode and identity(common.stdout.strip(), f)
+                        and identity(parent, f) == ""):
+                    break
+            else:
+                out.append(f)
+        elif head is None or not any(identity(s, f) == head for s in sources):
             out.append(f)
     return out
 
