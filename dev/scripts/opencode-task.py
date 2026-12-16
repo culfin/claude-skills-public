@@ -129,7 +129,8 @@ PREAMBLE = """You are implementing one task in the current git worktree. Rules f
   where the brief was silent or ambiguous (`Assumptions: none` if there were none).
 - Run only the tests your change reaches (new and changed test files, tests of changed modules), not the full suite.
   A command that needs more than a minute (build, E2E, full suite) runs as
-  `python3 {machine} heavy run <repo> --holder {holder} --wait-min 60 -- <command>` (a machine-wide load brake).
+  `python3 {machine} heavy run <repo> --holder {holder} --wait-min 60 -- <command>` (a machine-wide CPU brake).
+  Locally, Playwright `--workers=4`, Vitest `--maxWorkers=4`, unless the config sets fewer.
 - Do not commit, push, create or switch branches, or change git configuration. Do not touch files outside this
   directory.
 

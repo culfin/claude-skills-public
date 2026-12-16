@@ -538,7 +538,8 @@ class CodexBuildTests(unittest.TestCase):
         rc, out, err = self.run_build("edit")
         self.assertEqual(rc, 0, out + err)
         argv = self.calls()[0]["argv"]
-        for needle in ("tests:", "red-proof:", "red first", "/tools/machine.py' heavy run", "--wait-min 10", "E2E"):
+        for needle in ("tests:", "red-proof:", "red first", "/tools/machine.py' heavy run", "--wait-min 10", "E2E",
+                       "Vitest with `--maxWorkers=4` unless the config sets fewer"):
             self.assertIn(needle, argv[-1])
         env = next(a for a in argv if a.startswith("shell_environment_policy.set="))
         for needle in ("PATH=", "TMPPREFIX=", 'npm_config_manage_package_manager_versions="false"'):
@@ -661,7 +662,7 @@ class CodexBuildTests(unittest.TestCase):
 
     def test_codex_heavy_run_holds_a_slot_in_the_shared_state_and_frees_it(self):
         # Before, a Codex heavy run counted only in its private copy: heavy_max did not hold across sessions.
-        mh = self.shared_brake({"heavy_max": 2, "heavy_load": 1000})
+        mh = self.shared_brake({"heavy_max": 2, "heavy_cpu": 100})
         snap = self.base / "during.json"
         rc, out, err = self.run_build("heavy", DEV_MACHINE_HOME=str(mh), STUB_SHARED=str(mh / "state.json"),
                                       STUB_HEAVY=str(snap))
@@ -679,7 +680,7 @@ class CodexBuildTests(unittest.TestCase):
         self.assertFalse(os.path.exists(brk))
 
     def test_codex_heavy_run_waits_for_the_machine_limit_of_all_sessions(self):
-        mh = self.shared_brake({"heavy_max": 1, "heavy_load": 1000})
+        mh = self.shared_brake({"heavy_max": 1, "heavy_cpu": 100})
         snap = self.base / "during.json"
         rc, out, err = self.run_build("heavy", DEV_MACHINE_HOME=str(mh), STUB_SHARED=str(mh / "state.json"),
                                       STUB_HEAVY=str(snap), STUB_HEAVY_WAIT="0", STUB_OTHER=str(os.getpid()))

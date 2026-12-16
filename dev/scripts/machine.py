@@ -14,9 +14,11 @@
   python3 machine.py heavy broker <project> --holder <name> --want <file> --reply <dir> --parent <pid>   codex-build.sh only
 
 A heavy run is a full test suite, a release build, a container build, a base run. The brake: at most one per
-project and heavy_max per machine (default 2), and none starts while the 1-minute load average is above
-heavy_load (default 2.5 x cores). Both come from $DEV_HEAVY_MAX / $DEV_HEAVY_LOAD, else from
-$DEV_MACHINE_HOME/config.json ({"heavy_max": 2, "heavy_load": 25}), else the defaults. The same file holds
+project and heavy_max per machine (default 2), and none starts while the CPU use of all cores, averaged over
+about a minute, is above heavy_cpu percent (default 80; see cpu_percent). A heavy_load set (older configs: the
+1-minute load average) brakes as well; unset, the load average decides nothing. All come from $DEV_HEAVY_MAX /
+$DEV_HEAVY_CPU / $DEV_HEAVY_LOAD, else from $DEV_MACHINE_HOME/config.json ({"heavy_max": 2, "heavy_cpu": 80}),
+else the defaults. The same file holds
 `phase_max` ($DEV_PHASE_MAX, default 6): phase, debug and ui tasks working at once across all projects, and
 `phase_reserve` ($DEV_PHASE_RESERVE, `{"<repo>": 1}` or `repo=1,other=2`): machine slots kept free for that repo,
 which lead-register.py `slots` checks (it keeps no entry here: the register already knows each task's state).
@@ -41,7 +43,7 @@ is not permitted (network off).
 Exit codes: 0 ok, 2 usage (an unknown command lists the valid ones), 3 no free port, 4 not the holder (`--stop` of a
 port nobody took kills nothing), 7 `port check` found a server still up or `--stop` could not end it or the listener
 is a container runtime/system service (never stopped), 5 heavy
-limit reached or load too high (not started), 6 state.json or config.json unreadable (kept as it is);
+limit reached or machine too busy (not started), 6 state.json or config.json unreadable (kept as it is);
 `heavy run` otherwise exits with the command's code.
 """
 import argparse
@@ -200,14 +202,22 @@ def config() -> dict:
 
 
 def limits():
-    """(heavy_max, heavy_load): environment, else config.json, else 2 and 2.5 x cores."""
+    """(heavy_max, heavy_cpu, heavy_load or None): environment, else config.json, else 2, 80 % and no load limit."""
     c = config()
     try:
         hmax = int(os.environ.get("DEV_HEAVY_MAX") or c.get("heavy_max", 2))
-        hload = float(os.environ.get("DEV_HEAVY_LOAD") or c.get("heavy_load", 2.5 * (os.cpu_count() or 1)))
+        raw = os.environ.get("DEV_HEAVY_LOAD") or c.get("heavy_load")
+        hload = None if raw is None else float(raw)
     except (TypeError, ValueError) as exc:
         raise Broken(f"heavy_max/heavy_load invalid ({exc}); fix DEV_HEAVY_MAX, DEV_HEAVY_LOAD or config.json")
-    return hmax, hload
+    try:
+        raw = os.environ.get("DEV_HEAVY_CPU") or c.get("heavy_cpu", 80)
+        if isinstance(raw, bool) or not 0 < float(raw) <= 100:
+            raise ValueError(f"{raw!r}, wanted a percentage above 0, at most 100")
+        hcpu = float(raw)
+    except (TypeError, ValueError) as exc:
+        raise Broken(f"heavy_cpu invalid ({exc}); fix DEV_HEAVY_CPU or config.json")
+    return hmax, hcpu, hload
 
 
 def phase_max() -> int:
@@ -242,6 +252,79 @@ def phase_reserve() -> dict:
 def load1() -> float:
     """1-minute load average; DEV_LOAD replaces the measurement (tests)."""
     return float(os.environ.get("DEV_LOAD") or os.getloadavg()[0])
+
+
+def cpu_percent() -> float:
+    """CPU use of all cores in percent (0-100), averaged over about a minute, measured in well under a second;
+    DEV_CPU replaces the measurement (tests). Linux: /proc/stat counters against a sample of about a minute ago
+    (proc_stat_percent); elsewhere (macOS, BSD) the sum of ps's %cpu, which the kernel keeps as a decaying average
+    over up to a minute. Linux's ps %cpu is a lifetime average, so it is not used there. Without either (no ps,
+    no /proc) the 1-minute load average per core stands in: it overstates, so it never brakes too little."""
+    if os.environ.get("DEV_CPU"):
+        return float(os.environ["DEV_CPU"])
+    cores = os.cpu_count() or 1
+    try:
+        pct = proc_stat_percent() if sys.platform.startswith("linux") else ps_percent(cores)
+    except (OSError, ValueError, IndexError, subprocess.SubprocessError):
+        pct = os.getloadavg()[0] / cores * 100
+    return max(0.0, min(100.0, pct))
+
+
+def ps_percent(cores: int) -> float:
+    """The sum of every process's %cpu over the cores (LC_ALL=C: a German locale would print "1,5")."""
+    out = subprocess.run(["ps", "-A", "-o", "%cpu="], capture_output=True, text=True, timeout=15, check=True,
+                         env={**os.environ, "LC_ALL": "C"}).stdout
+    vals = [float(x) for x in out.split()]
+    if not vals:
+        raise ValueError("ps listed no process")
+    return sum(vals) / cores
+
+
+CPU_SAMPLES, CPU_WINDOW, CPU_KEEP = "cpu-samples.json", 60, 300
+
+
+def proc_stat_percent(path="/proc/stat", before_second=None) -> float:
+    """Busy share of all cores since the youngest kept sample at least CPU_WINDOW s old, else the oldest one (at
+    least 1 s); with none (first call, or none in CPU_KEEP s) it compares one second. Samples [time, busy, total]
+    stay in $DEV_MACHINE_HOME/cpu-samples.json, one per 10 s, CPU_KEEP s long; losing one to a parallel writer
+    only shortens a window. `before_second`: a test hook before the second reading."""
+    def sample():
+        f = Path(path).read_text().splitlines()[0].split()
+        if f[0] != "cpu":
+            raise ValueError(f"{path}: no cpu line")
+        v = [int(x) for x in f[1:9]]             # user nice system idle iowait irq softirq steal (guest is in user)
+        total = sum(v)
+        return [time.time(), total - v[3] - (v[4] if len(v) > 4 else 0), total]
+    store = home() / CPU_SAMPLES
+    now = sample()
+    try:
+        old = json.loads(read_plain(store) or "[]")
+        old = [s for s in old if isinstance(s, list) and len(s) == 3
+               and all(isinstance(x, (int, float)) and not isinstance(x, bool) for x in s)]
+    except (OSError, ValueError):
+        old = []
+    old = sorted(s for s in old if 1 <= now[0] - s[0] <= CPU_KEEP and s[1] <= now[1] and s[2] <= now[2])  # not before a reboot
+    aged = [s for s in old if now[0] - s[0] >= CPU_WINDOW]
+    ref = aged[-1] if aged else (old[0] if old else None)
+    if ref is None:
+        time.sleep(1.0)
+        if before_second:
+            before_second()
+        ref, now = now, sample()
+    keep = old + ([now] if not old or now[0] - old[-1][0] >= 10 else [])
+    with contextlib.suppress(OSError):
+        home().mkdir(parents=True, exist_ok=True)
+        fd, tmp = tempfile.mkstemp(dir=home(), prefix=".cpu-", suffix=".tmp")
+        try:
+            with os.fdopen(fd, "w") as fh:
+                fh.write(json.dumps(keep))
+            os.replace(tmp, store)
+        except OSError:
+            os.unlink(tmp)
+            raise
+    if now[2] <= ref[2]:
+        raise ValueError(f"{path}: counters did not move")
+    return (now[1] - ref[1]) / (now[2] - ref[2]) * 100
 
 
 def listening(port: int) -> bool:
@@ -501,11 +584,14 @@ def acquire(project, holder, wait_min, pid=None):
     In the Codex sandbox with a broker the host decides (its slot counts in the shared state); the private copy
     only tracks this sandbox's own runs."""
     brk = broker_dir()
-    limit, max_load = limits() if brk is None else (0, 0.0)
+    limit, max_cpu, max_load = limits() if brk is None else (0, 100.0, None)
     deadline = time.monotonic() + (wait_min * 60 if brk is None else max(wait_min * 60, 5))  # the host polls each second
     poll = float(os.environ.get("DEV_HEAVY_POLL") or (30 if brk is None else 0.5))  # the broker's answer is a file
     told, waiter = None, pid or os.getpid()
     while True:
+        # measured outside the state lock: on Linux the first reading takes a second
+        cpu = cpu_percent() if brk is None else 0.0
+        load = load1() if brk is None and max_load is not None else 0.0
         with state() as st:
             mine = st["heavy"].get(project)
             if brk is not None and mine and not mine.get("sbx"):
@@ -535,12 +621,14 @@ def acquire(project, holder, wait_min, pid=None):
                 if time.monotonic() >= deadline:
                     drop_want(st, waiter)
             else:
-                load = load1()
                 if mine:
                     why = f"{project} already runs one ({mine['holder']})"
                 elif len(st["heavy"]) >= limit:
                     why = f"the machine runs {len(st['heavy'])} of {limit}"
-                elif load > max_load:
+                elif cpu > max_cpu:
+                    why = (f"CPU {round(cpu, 1):g}% > {max_cpu:g}% of all cores (about a 1-minute average; DEV_HEAVY_CPU "
+                           "or config.json heavy_cpu)")
+                elif max_load is not None and load > max_load:
                     why = f"load {load:g} > {max_load:g} (1-minute load average; DEV_HEAVY_LOAD or config.json heavy_load)"
                 else:
                     st["heavy"][project] = ({"holder": holder, "at": time.time(), "lock": True} if pid is None
@@ -548,17 +636,22 @@ def acquire(project, holder, wait_min, pid=None):
                     return 0, None
         if time.monotonic() >= deadline:
             return 5, (why or "the host's load brake did not answer") + (f", gave up after {wait_min:g} min" if wait_min else "")
-        reason = "load" if why.startswith("load ") else why  # a changing load value is the same reason
+        reason = busy(why) or why  # a changing CPU or load value is the same reason
         if reason and reason != told:
             told = reason
             print(f"waiting: {why}", file=sys.stderr, flush=True)
         time.sleep(min(poll, max(0.1 if brk is None else 0.02, deadline - time.monotonic())))
 
 
+def busy(why) -> str:
+    """"cpu" or "load" when `why` is the CPU or load brake, else ''."""
+    return "cpu" if why.startswith("CPU ") else "load" if why.startswith("load ") else ""
+
+
 def heavy_lock(a) -> int:
     rc, why = acquire(a.project, a.holder, a.wait_min)
     if rc:
-        print(f"{'load too high' if why.startswith('load ') else 'heavy limit reached'}: {why}", file=sys.stderr)
+        print(f"{'machine too busy' if busy(why) else 'heavy limit reached'}: {why}", file=sys.stderr)
     return rc
 
 

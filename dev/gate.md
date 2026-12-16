@@ -4,10 +4,11 @@ The gate cannot be skipped or configured away.
 
 ## Project Commands per Stack
 
-Step D runs typecheck, lint, test and build — **only what the project configures**: a missing linter or type checker is "not configured", not a failure; all that runs must be green.
+Step D runs typecheck, lint, test and build — **only what the project configures**: a missing linter or type checker is "not configured"; all that runs must be green.
 Order: the CI workflow, `Makefile`/`justfile` targets, package scripts
 (`package.json`, `pyproject.toml`, `composer.json`), then the standard command of each tool the
 project configures or its stack always has (TypeScript without a typecheck script: `$PM tsc --noEmit`). `$PM` from the lock file: `pnpm-lock.yaml`, `bun.lock(b)`, `yarn.lock`; else `npm`.
+Each local Vitest/Playwright run: check its config's `maxWorkers`/`workers`; unset or >4 → `--maxWorkers=4`/`--workers=4`.
 Swift and .NET typecheck with the build. No build file (`scripts.build`, `Makefile`, `Cargo.toml`,
 `go.mod`, `Package.swift`, `.csproj`) → evidence "no build step".
 
@@ -18,7 +19,7 @@ reaches: new and changed test files and the tests of changed modules (`vitest re
 typecheck where cheap — never the whole suite, lint or build. Evidence `<n> passed; full: CI <job>` (no
 test reached: `no related tests; full: CI <job>`), the build `full: CI <job>`; the merge waits for it
 green, required check or not. No such job (the PR's CI skips that suite, e.g. E2E only after the merge) → its
-full run locally, its count the evidence, never `full: CI`, only as `python3 "$DEV_DIR/scripts/machine.py" heavy run <repo>
+full run locally, never `full: CI`, only as `python3 "$DEV_DIR/scripts/machine.py" heavy run <repo>
 --holder <branch> --wait-min 60 -- <command>` in the background (`runtime.md`).
 
 ---
@@ -94,7 +95,7 @@ The rollback check and smoke test also apply whenever `gate-tier.py` names `DB c
   `- [x] Typecheck + lint + tests — 0 errors, 412 passed @3f9c2a1b7d04`. Tick it right after the
   check with `python3 "$DEV_DIR/scripts/check-evidence.py" mark "<item>" "<evidence>"`. No evidence, no
   checkmark. **Test items name how
-  many tests ran,** per suite (`unit 412 passed, e2e 18 passed`), or `no tests configured` (none reached: `no related tests; full: CI <job>`).
+  many tests ran,** per suite (`unit 412 passed, e2e 18 passed`), or `no tests configured`.
 - A trigger that does not fire → the item is not listed.
 - **Skipped is closed, never passed.** Only Taste pre-flight, UX review, Polish review
   and Tech-Stack Review items may be closed as `skipped: <reason>` (no `@…`), when the optional source
