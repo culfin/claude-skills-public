@@ -2,7 +2,7 @@
 
 Why things changed, not just what. Rules in the skills stay free of history; it lives here.
 
-## v4.101.0 — 2026-12-16
+## v4.102.0 — 2026-12-16
 
 **A phase without its gate goes back to the task, not to the owner.** A phase task reported `DONE` with a
 green PR but no `## Quality Gate` section in `.dev/phase-<N>.md`. The merge helper refused with exit 6, and
@@ -19,6 +19,27 @@ the lead wrote the owner a long report instead of sending the task back.
   short owner report 0/9 → 7/9, phase task finishing the gate before `DONE` 17/18 → 17/18 (no change; the
   baseline already passed, so no new wording for it). Cost about 17 USD. Word budget unchanged (offset by cuts
   in `openbot-lead.md` and `runtime.md`).
+
+## v4.101.0 — 2026-12-16
+
+**The heavy-run brake measures CPU, not load.** A week of samples on a shared ten-core machine (2,067
+readings) showed the load average far above what the cores actually did: it counts waiting and sleeping
+processes, so the brake held runs back on an idle CPU or let them through by chance. `heavy lock` and
+`heavy run` now wait while the CPU, averaged over about a minute, is above `heavy_cpu` (default 80 % of all
+cores; `DEV_HEAVY_CPU`). macOS reads the sum of `ps` CPU shares, which the kernel already decays over a
+minute (about 15 ms); Linux compares `/proc/stat` with a stored sample about a minute old, because its `ps`
+shows lifetime averages. Without either, the load per core stands in. `heavy_load` still brakes, but only
+when set. Exit codes stay; the waiting line now says `machine too busy: CPU …`.
+
+**Local Vitest and Playwright runs use at most four workers.** The same samples put local Playwright at
+11 % and Vitest at 10 % of all CPU: their defaults scale with the cores (half of them, or all but one).
+Neither runner has an environment cap that leaves a lower project value alone (`VITEST_MAX_WORKERS` even
+overrides `fileParallelism: false`), so the gate says it: check the config's `maxWorkers`/`workers`; unset
+or above 4 → `--maxWorkers=4`/`--workers=4`. The Codex and OpenCode builder prompts say the same. CI is
+untouched. Eval (Sonnet, judge Opus, 9 runs per case and arm): uncapped defaults 0/9 → 8/9, a config at 2
+kept 9/9 → 8/9 (the one miss ended on an unrelated notification, no raised value); Opus 0/3 → 3/3 and
+3/3 → 3/3. The hot path pays for the sentence with a duplicate evidence example and two redundant
+phrases.
 
 ## v4.100.0 — 2026-12-16
 

@@ -73,8 +73,8 @@ its first 30 characters).
 - **Dev servers and heavy runs** (shared machine): `--host 0.0.0.0` on a port from `python3
   "$DEV_DIR/scripts/machine.py" port take <repo> --holder <branch>`. A heavy run (a full suite, lint or E2E
   run, a release or container build, a base run) only as `heavy run <repo> --holder <branch> --wait-min 60 --
-  <command>` in the background: it waits while the machine runs 2 (one per project) or its 1-minute load is
-  above 2.5 × cores, frees the slot at the command's end and exits with its code. Exit 5 = not started: never
+  <command>` in the background: it waits while the machine runs 2 (one per project) or its 1-minute CPU is
+  above 80 %, frees the slot at the command's end and exits with its code. Exit 5 = not started: never
   run it unbraked; retry later (`WAIT`). `heavy lock`/`heavy unlock` hold a slot across commands.
   `machine.py` commands: `port take`, `port free`, `port check`, `heavy run`, `heavy lock`, `heavy unlock`, `heavy status`, `status` — no others.
   Stop what a check started right after it, not at task end: its dev, test or preview server with `port free <port> --holder <branch> --stop`, its throwaway database or container with the project's documented stop (`docker compose down`, `docker rm -f <name>`); never one you did not start. Start servers on a `port take` port; `port check --holder <branch>` lists those still listening (exit 7). Exception: the server behind a `Prototype:`/`URL:` link (`port take <repo> --holder <branch> --link`, left alone by `port check`) stays up until the lead releases it.

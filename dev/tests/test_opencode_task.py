@@ -827,6 +827,8 @@ class OpencodeTaskTests(unittest.TestCase):
         prompt = self.calls()[0]["argv"][-1]
         self.assertIn("heavy run repo --holder kimi-", prompt)
         self.assertNotIn("<repo>", prompt)
+        # Owner 2026-12-16: local test runners at most 4 workers, a lower project value stays.
+        self.assertIn("Playwright `--workers=4`, Vitest `--maxWorkers=4`, unless the config sets fewer", prompt)
 
     def test_custom_model_id_with_a_slash_still_gets_a_marker(self):
         self.run_task(env={"FAKE_opencode-go_x": "limit", "DEV_OPENCODE_PASS_ENV": "FAKE_LOG,FAKE_EXPECT_KEY,FAKE_opencode-go_x"},
