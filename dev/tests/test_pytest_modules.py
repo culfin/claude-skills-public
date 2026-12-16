@@ -6,6 +6,7 @@ a failure carries pytest's own output. Under pytest this file collects nothing: 
 `load_tests`, which only unittest calls, so no module is run twice.
 """
 import ast
+import atexit
 import os
 import subprocess
 import sys
@@ -15,6 +16,7 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 from pytest_support import pytest_python  # noqa: E402
+import git_isolation  # noqa: E402
 
 
 def _is_testcase(cls):
@@ -51,6 +53,9 @@ def make_test(path):
 
 
 def load_tests(loader, standard_tests, pattern):
+    # unittest runs every test after discovery, so this also keeps the machine's git config from the
+    # TestCase modules of this run (under pytest, conftest.py does it).
+    atexit.register(git_isolation.isolate())
     members = {}
     for p in pytest_style_modules():
         name = "test_" + p.relative_to(HERE).with_suffix("").as_posix().replace("/", "__") + "_under_pytest"
