@@ -21,9 +21,10 @@ There only a task the project lead started changes code. A deps run that changes
 set <repo> deps-<command> --kind other --task <id> --branch <branch> --worktree <path>`; `other` takes no phase slot)
 and starts it with the brief `/deps <command>`; the lead itself runs none of it.
 
-- **Worktree:** its own, from a fresh `origin/$DEV_BRANCH` (`git worktree add <path> -b deps-<command>-<date>
-  origin/$DEV_BRANCH`), never the main checkout. There `git checkout $DEV_BRANCH && git pull` means
-  `git pull --ff-only origin $DEV_BRANCH`, and a push to the dev branch is `git push origin HEAD:$DEV_BRANCH`.
+- **Worktree:** its own, from a fresh `origin/$DEV_BRANCH` (`git worktree add <path> -b deps-<command>-<date> --no-track
+  origin/$DEV_BRANCH`; a branch that tracks the dev branch pushes to it), never the main checkout. There
+  `git checkout $DEV_BRANCH && git pull` means `git pull --ff-only origin $DEV_BRANCH`, and a push to the dev branch
+  (`direct` only) is `git -c dev.allowPushTo=$DEV_BRANCH push origin HEAD:$DEV_BRANCH` (the push guard, SETUP.md).
 - **Heavy runs** (installs, type checks, test suites) take the machine's heavy slot:
   `python3 "$DEV_SCRIPTS/machine.py" heavy run <project> --holder <branch> -- <command>`.
 - **End:** `DONE` or `QUESTION` as `/dev` tasks do. deps merges its own PRs, so the `DONE` line carries no PR link

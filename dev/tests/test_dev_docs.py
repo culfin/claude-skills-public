@@ -729,6 +729,18 @@ class DevDocsTests(unittest.TestCase):
                 self.assertNotIn("prototyp-vorschau", f.read_text(), f.name)
                 self.assertNotIn(".ts.net", f.read_text(), f.name)
 
+    def test_no_branch_tracks_the_main_branch(self):
+        # 2026-12-16: branches made from origin/main tracked it; with `push.default=upstream` their push landed
+        # on main without a PR. Every branch made from a remote ref is `--no-track`; pushes name the refspec.
+        for f in DEV.rglob("*.md"):
+            if "tests" in f.relative_to(DEV).parts:
+                continue
+            flat = " ".join(f.read_text().split())
+            for m in re.finditer(r"(worktree add|switch -c|checkout -b)[^`#]{0,80}?origin/[^`#\s]*", flat):
+                self.assertIn("--no-track", m.group(0), f.name)
+        self.assertIn("push it only as `git push -u origin HEAD:refs/heads/<branch>`", " ".join(text("SKILL.md").split()))
+        self.assertTrue((DEV / "hooks" / "push-guard.py").is_file())
+
     def test_openbot_lead(self):
         # Package B 2026-12-06: a lead merged by hand after aborting the helper (`--max-min 9`, then
         # `gh pr merge`), closed tasks after DONE and wrote ROADMAP.md itself; approvals need an exact card.
