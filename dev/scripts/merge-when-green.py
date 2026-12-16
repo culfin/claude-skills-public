@@ -867,7 +867,7 @@ def merge_base(git, pr, sha, base_ref):
 
 
 def diff_names(git, a, b, flt):
-    d = git("diff", "--name-only", "-z", "--no-renames", f"--diff-filter={flt}", a, b)
+    d = git("diff", "--name-only", "-z", "--no-renames", "--ignore-submodules=none", f"--diff-filter={flt}", a, b)
     return None if d.returncode else [f for f in d.stdout.split("\0") if f]
 
 
@@ -1055,8 +1055,10 @@ def state_bookkeeping(git, since, sha, f):
     return list(state_lines(old[1])) == list(state_lines(new[1]))
 
 
-def merge_projection(git, before, incoming):
-    merge = git("merge-tree", "--write-tree", "--name-only", "-z", before, incoming)
+# Both scripts also run as single files. Keep this replay identical in check-evidence and merge-when-green.
+def merge_projection(git, before, incoming, prior=None):
+    base = [f"--merge-base={prior}"] if prior else []
+    merge = git("merge-tree", "--write-tree", "--name-only", "-z", *base, before, incoming)
     if merge.returncode not in (0, 1) or not merge.stdout:
         return None
     tree, *fields = merge.stdout.split("\0")
@@ -1067,36 +1069,55 @@ def merge_projection(git, before, incoming):
     return tree.strip(), set(fields[:fields.index("")])
 
 
+def replay_base(git, since, sha, merged_base):
+    """Replay only the incoming base changes, including integrations on merged topic branches."""
+    present = git("merge-base", "--is-ancestor", merged_base, since)
+    if present.returncode == 0:
+        return since, set()
+    if present.returncode != 1:
+        return None
+    merges = git("rev-list", "--reverse", "--topo-order", "--merges", "--parents",
+                 sha, f"^{since}", f"^{merged_base}")
+    if merges.returncode:
+        return None
+    expected, prior, conflicts = since, None, set()
+    for line in merges.stdout.splitlines():
+        _, before, *incoming = line.split()
+        for parent in incoming:
+            on_base = git("merge-base", "--is-ancestor", parent, merged_base)
+            if on_base.returncode == 1:
+                continue
+            if on_base.returncode:
+                return None
+            # A later base update can hide an earlier conflict in the final tree.
+            actual = merge_projection(git, before, parent)
+            if actual is None:
+                return None
+            conflicts.update(actual[1])
+            if prior:
+                older = git("merge-base", "--is-ancestor", parent, prior)
+                if older.returncode == 0:
+                    continue
+                if older.returncode != 1 or git("merge-base", "--is-ancestor", prior, parent).returncode:
+                    return None
+            step = actual if before == expected else merge_projection(git, expected, parent, prior)
+            if step is None:
+                return None
+            expected, extra = step
+            conflicts.update(extra)
+            prior = parent
+    return (expected, conflicts) if prior == merged_base else None
+
+
 def unchecked_changes(git, since, sha, bref):
     """Compare the head with the gate state plus the base changes actually present in the head."""
     base = git("merge-base", "--all", sha, bref)
     if base.returncode or len(base.stdout.split()) != 1 or git("merge-base", "--is-ancestor", since, sha).returncode:
         return None
-    merged_base = base.stdout.strip()
-    already_present = git("merge-base", "--is-ancestor", merged_base, since)
-    if already_present.returncode not in (0, 1):
+    projection = replay_base(git, since, sha, base.stdout.strip())
+    if projection is None:
         return None
-    expected, conflicts = since, set()
-    if already_present.returncode == 1:
-        projection = merge_projection(git, since, merged_base)
-        if projection is None:
-            return None
-        expected, conflicts = projection
-        merges = git("rev-list", "--first-parent", "--merges", "--parents", f"{since}..{sha}")
-        if merges.returncode:
-            return None
-        # Late edits can conflict with the base even when the gate state merges cleanly.
-        for line in merges.stdout.splitlines():
-            _, before, *incoming = line.split()
-            for parent in incoming:
-                on_base = git("merge-base", "--is-ancestor", parent, merged_base)
-                if on_base.returncode not in (0, 1):
-                    return None
-                if on_base.returncode == 0 and (before, parent) != (since, merged_base):
-                    actual = merge_projection(git, before, parent)
-                    if actual is None:
-                        return None
-                    conflicts.update(actual[1])
+    expected, conflicts = projection
     names = diff_names(git, expected, sha, "ACDMRT")
     if names is None:
         return None
@@ -1470,7 +1491,6 @@ def run(a, slug):
             script = base_script(a.repo, a.pr, base, a.script_from_base, a.script_dir)
             if not script:
                 return 2
-        base = None if a.phase_file else base
         CI_JOBS.clear()
         ev = evidence(a.repo, a.pr, sha, a.phase_file, script, base)
         if ev == "moved":
@@ -1534,7 +1554,7 @@ def run(a, slug):
         # pin: the head, its base branch and CI must still be exactly what was checked
         now = pr_info(slug, a.pr)
         if (not now or now[0] != sha or now[3] != base_sha or ci_state(slug, sha, a.no_pr_ci, base_sha, now[1]) != "green"
-                or (not a.phase_file and now[1] != base)):
+                or now[1] != base):
             say("PR head, base branch or CI changed since the check -> starting over")
             if expired("head kept changing"):
                 return 5
