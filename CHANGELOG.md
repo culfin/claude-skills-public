@@ -2,6 +2,15 @@
 
 Why things changed, not just what. Rules in the skills stay free of history; it lives here.
 
+## v4.104.3 — 2026-12-16
+
+**The test suite no longer depends on the machine's git config.** With the push guard of v4.104.0 registered
+globally, 18 tests failed whose fixtures push a work branch to `main` of a throwaway remote. The guard was right;
+the tests read a config that is not theirs. Every pytest run (`conftest.py`, rootdir fixed by `pytest.ini`) and the
+unittest entry point now give git its own global config and skip the system config. That file holds what the
+fixtures rely on: a test identity and `init.defaultBranch = main`, which Apple's git had supplied from its system
+config and other gits do not. The push guard is unchanged. `test_git_isolation.py` holds the isolation.
+
 ## v4.104.2 — 2026-12-16
 
 **`base-run.py` runs `node:test` files with node, not with vitest.** A JS/TS test file was given to the runner the
