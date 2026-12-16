@@ -22,6 +22,10 @@ Adapters, chosen per test file:
                     working tree's code. vitest: files the default config does not run are run again with
                     each further config in the package directory (`vitest<x>.config.*`, `vitest.config.<x>.*`;
                     with --config only those); a file no config or more than one runs is an error
+    node --test     a JS/TS test file that imports `node:test` (`from 'node:test'`, `require('node:test')`): node's
+                    own runner, never vitest or jest, even where package.json names one. One `node --test
+                    --test-reporter=tap <file>` per file in its package directory ($BASE_RUN_NODE overrides node);
+                    nested tests are `suite > test`, a file that does not load is `(file)`. Without node: not run
     pytest          <root>/.venv's python if present, else this python ($BASE_RUN_PYTHON overrides);
                     PYTHONPATH puts the base's src/ and root first. An editable install of the working tree
                     elsewhere (a .pth naming it) is reported as a note: the base may not be what runs
@@ -97,6 +101,9 @@ RUST_CFG = re.compile(r"#!?\[\s*cfg(?:_attr)?\s*\((?!\s*test\s*\))")
 RUST_FN = re.compile(r"(?=" + RUST_ATTR + r")(?:#\[(?:[^\[\]]|\[[^\[\]]*\])*\]\s*)+"
                      r"(?:pub(?:\([^)]*\))?\s+)?(?:(?:async|const|unsafe)\s+)*fn\s+(\w+)")
 SKIPPED = {"skipped", "pending", "todo", "disabled"}
+NODE_TEST = re.compile(r"""(?:\bfrom\s*|\brequire\s*\(\s*|\bimport\s*\(\s*|\bimport\s+)['"]node:test['"]""")
+TAP_RESULT = re.compile(r"^( *)(ok|not ok) \d+ - (.*?)(?: # (SKIP|TODO)\b.*)?$")
+ERROR_LINE = re.compile(r"^(?:[A-Z]\w*)?(?:Error|Exception)\b")
 NODE_CACHES = (".vite", ".vitest", ".cache")
 
 
@@ -178,9 +185,11 @@ def changed_tests(root, base):
 
 
 def kind_of(root, path):
-    """vitest | jest | pytest | cargo | ci-only | not run: <why>."""
+    """vitest | jest | node | pytest | cargo | ci-only | not run: <why>."""
     text = read(root, path)
     if JS.search(path):
+        if NODE_TEST.search(text):  # node's own runner: vitest and jest cannot run these files
+            return "node" if node_binary() else "not run: node not found (node --test)"
         if E2E.search(text) or "/e2e/" in f"/{path}":
             return "ci-only"
         return js_runner(root, path) or "not run: no vitest or jest in package.json"
@@ -191,6 +200,12 @@ def kind_of(root, path):
             return "cargo"
         return "not run: inline Rust tests are not separable from the code"
     return "not run: no adapter for this stack"
+
+
+def node_binary():
+    """node for `node --test`: $BASE_RUN_NODE, else node on PATH; None if it cannot run."""
+    node = os.environ.get("BASE_RUN_NODE") or shutil.which("node")
+    return node if node and os.path.isfile(node) and os.access(node, os.X_OK) else None
 
 
 def package_dir(root, path):
@@ -367,6 +382,84 @@ def js_results(tree, pkg, files, runner, env, timeout, hand=None, track=None):
     if missed:
         raise Fail(f"{runner} did not run {', '.join(missed)} (configs tried: {', '.join(tried)}; config include or "
                    "project filter? a config by another name: --config <file>) — not red, not green")
+    return rows
+
+
+def tap_fields(lines, i, indent):
+    """({key: value}, next index) of the YAML block a TAP result at INDENT may have at line I (block scalars joined)."""
+    pad = " " * (indent + 2)
+    if i >= len(lines) or lines[i] != pad + "---":
+        return {}, i
+    fields, key, block, i = {}, None, False, i + 1
+    while i < len(lines) and lines[i] != pad + "...":
+        line, i = lines[i], i + 1
+        body = line[len(pad):] if line.startswith(pad) else line.strip()
+        m = re.match(r"^(\w+): ?(.*)$", body)
+        if m:
+            key, value = m.groups()
+            block = value in ("|", "|-", ">", ">-")
+            fields[key] = "" if block else value.strip("'\"")
+        elif key and block:
+            fields[key] += ("\n" if fields[key] else "") + body.strip()
+    return fields, i + 1
+
+
+def tap_rows(f, out):
+    """[(file, name, status, verdict)] for the leaf tests of node's TAP output; a suite's name prefixes its tests
+    (`suite > test`). A top-level failure with an exit code is the file itself not loading: `(file)`, with the error
+    line from the diagnostics before it."""
+    lines, pending, diag, i = out.splitlines(), {}, [], 0
+    while i < len(lines):
+        m = TAP_RESULT.match(lines[i])
+        if not m:
+            text = lines[i].strip()
+            if text.startswith("# ") and not text.startswith("# Subtest:"):
+                diag.append(text[2:])
+            i += 1
+            continue
+        indent = len(m.group(1))
+        fields, i = tap_fields(lines, i + 1, indent)
+        name = m.group(3).replace("\\#", "#").replace("\\\\", "\\")
+        node = {"name": name, "ok": m.group(2) == "ok", "skip": bool(m.group(4)), "fields": fields, "diag": diag,
+                "children": pending.pop(indent // 4 + 1, [])}
+        diag = []
+        pending.setdefault(indent // 4, []).append(node)
+    rows = []
+
+    def walk(node, path):
+        if node["children"]:
+            for child in node["children"]:
+                walk(child, [*path, node["name"]])
+            return
+        fields = node["fields"]
+        if node["skip"]:
+            rows.append((f, " > ".join([*path, node["name"]]), "skipped", ""))
+        elif node["ok"]:
+            rows.append((f, " > ".join([*path, node["name"]]), "passed", ""))
+        elif not path and "exitCode" in fields:
+            line = next((l for l in node["diag"] if ERROR_LINE.match(l)), fields.get("error", ""))
+            rows.append((f, "(file)", "failed", verdict(line)))
+        else:
+            error = fields.get("error", "")
+            rows.append((f, " > ".join([*path, node["name"]]), "failed",
+                         verdict(f"{fields['name']}: {error}" if fields.get("name") else error)))
+
+    for node in pending.get(0, []):
+        walk(node, [])
+    return rows
+
+
+def node_results(tree, pkg, files, env, timeout):
+    """[(file, name, status, verdict)] from `node --test` (TAP), one run per file in the package directory."""
+    node, rows = node_binary(), []
+    for f in files:
+        code, out = run([node, "--test", "--test-reporter=tap", str((tree / f).relative_to(pkg))], pkg, env, timeout)
+        if code is None:
+            raise Fail(f"node --test timed out after {timeout}s on {f}")
+        got = tap_rows(f, out)
+        if not got:
+            raise Fail(f"node --test ran no test in {f} (not red, not green): {tail(out, code)}")
+        rows += got
     return rows
 
 
@@ -586,7 +679,7 @@ def main(argv=None):
         print(f"base-run: {e}", file=sys.stderr)
         return 2
     kinds = {f: kind_of(root, f) for f in tests}
-    runnable = {f: k for f, k in kinds.items() if k in ("vitest", "jest", "pytest", "cargo")}
+    runnable = {f: k for f, k in kinds.items() if k in ("vitest", "jest", "node", "pytest", "cargo")}
     errors, rows, before, track = [], [], set(), {"used": set(), "pkgs": set()}
     js = [f for f, k in runnable.items() if k in ("vitest", "jest")]
     if js and not a.prepare:
@@ -605,7 +698,7 @@ def main(argv=None):
             git(top, "worktree", "add", "--detach", "-q", str(wt), a.base)
             tree = wt / prefix
             env = dict(os.environ, CI="1")
-            if any(k in ("vitest", "jest") for k in runnable.values()):
+            if any(k in ("vitest", "jest", "node") for k in runnable.values()):
                 if a.install:
                     install(tree, a.timeout)
                 else:
@@ -620,12 +713,15 @@ def main(argv=None):
                 out, groups = [], {}
                 for f in files:
                     k = runnable[(names or {}).get(f, f)]
-                    groups.setdefault((k, package_dir(tree, f) if k in ("vitest", "jest") else None), []).append(f)
+                    groups.setdefault((k, package_dir(tree, f) if k in ("vitest", "jest", "node") else None),
+                                      []).append(f)
                 for (k, pkg), group in sorted(groups.items(), key=lambda x: (x[0][0], str(x[0][1]))):
                     try:
                         if k in ("vitest", "jest"):
                             out += js_results(tree, pkg or tree, group, k, env, a.timeout,
                                               [tree / c for c in hand], track)
+                        elif k == "node":
+                            out += node_results(tree, pkg or tree, group, env, a.timeout)
                         elif k == "pytest":
                             out += pytest_results(tree, root, group, env, a.timeout)
                         else:
