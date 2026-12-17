@@ -742,7 +742,7 @@ def judge(t, text, repo="<repo>", tasks=(), root=None):
     return out
 
 
-def merge_end(t, code, on_main, main, repo, live="derive", sha=None):
+def merge_end(t, code, on_main, main, repo, live="derive", sha=None, tasks=()):
     """Write the merge helper's exit code into the entry; return the lines that say what the lead does next."""
     task = t.get("taskId") or "<task id>"
     send = f"openbot.message_task to {task}"
@@ -758,7 +758,12 @@ def merge_end(t, code, on_main, main, repo, live="derive", sha=None):
     if code == 0 and on_main == "yes" and live == "yes":
         t.update(status="live", live=True, merged=sha, liveOk=sha)
         checks = 'live deploy of that commit and its checks per ci.md, "Live deploy"'
-        if deploy == "by merge":
+        # a merge window: several tasks share one merge commit; the first deploys it, the others only check
+        mate = next((u for u in tasks if u is not t and sha and u.get("liveOk") == sha
+                     and u.get("liveDeploy") == "after merge"), None)
+        if mate:
+            checks = f'phase {mate["phase"]}\'s task deploys it: check live (ci.md, "Live deploy" steps 3-4)'
+        elif deploy == "by merge":
             checks = 'the merge already deploys: check live (ci.md, "Live deploy" steps 3-4)'
         rollback = t.get("rollback")
         if rollback and rollback.casefold() != "none":
@@ -937,7 +942,7 @@ def main():
                         print(f"answer: no open question with id {a.id} for {a.phase} in {a.repo}", file=sys.stderr)
                         return 2
                 else:
-                    out = merge_end(t, a.code, a.on_main, d.get("main", "main"), a.repo, a.live, a.sha)
+                    out = merge_end(t, a.code, a.on_main, d.get("main", "main"), a.repo, a.live, a.sha, d["tasks"])
                     replay = out[0] == CLOSED_ALREADY
                 if not replay:
                     if t.get("status") != "paused":  # a late report: the resume still needs its slot

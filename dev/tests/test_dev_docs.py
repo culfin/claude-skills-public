@@ -578,9 +578,15 @@ class DevDocsTests(unittest.TestCase):
     def test_no_commit_example_skips_ci(self):
         # [skip ci] on a PR's head commit also skips its pull_request checks; ci-watch follows
         # a cancelled gate run to its descendant instead (2026-11-11).
+        # The merge helper's window is the one exception: [skip ci] goes only into a merge commit's message on the
+        # base branch (REST commit_message), never into a commit a PR runs its checks on.
         for p in list(DEV.rglob("*.md")) + list((DEV / "scripts").rglob("*")):
-            if p.is_file() and "tests" not in p.relative_to(DEV).parts:
+            if (p.is_file() and not {"tests", "__pycache__"} & set(p.relative_to(DEV).parts)
+                    and p.name != "merge-when-green.py"):
                 self.assertNotIn("skip ci", p.read_text(errors="ignore"), str(p.relative_to(DEV)))
+        helper = (DEV / "scripts" / "merge-when-green.py").read_text()
+        uses = [line for line in helper.splitlines() if "[skip ci]" in line and "commit-tree" in line]
+        self.assertEqual(uses, [])
         self.assertIn("via <sha>", text("ci.md"))
 
     def test_phase_type_is_a_planning_hint(self):
@@ -1800,6 +1806,14 @@ class DevDocsTests(unittest.TestCase):
         reg = text("scripts/lead-register.py")
         self.assertIn("has no `## Quality Gate` ", reg)
         self.assertIn("not the owner: its next DONE starts the merge again", reg)
+
+    def test_lead_merges_ready_tasks_in_one_window(self):
+        # Owner 2026-12-17: merge what is ready in one go, then CI and the deploy once for the final state.
+        lead = " ".join(text("openbot-lead.md").split())
+        self.assertIn("--pr <n> --follow-deploy`, one more `--pr` per other task whose `DONE` awaits the merge", lead)
+        self.assertIn("one helper per repo at a time", lead)
+        self.assertIn("per `summary: #<pr> exit <code> [sha <sha>]` line (a `bisect:` line instead: start it likewise, use its lines)", lead)
+        self.assertIn("adds per PR `MERGE: PR <n>", " ".join(text("runner.md").split()))
 
     def test_word_budget(self):
         # Keep /dev lean: hot path read on every phase (models.md included since v4), whole skill not above v2.

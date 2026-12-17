@@ -1335,6 +1335,23 @@ def test_follow_deploy_red_exits_8(tmp_path):
     assert r.returncode == 8 and merged(log) and "e2e-dev" in r.stdout
 
 
+def test_follow_deploy_a_run_cancelled_for_a_newer_one_is_superseded_not_red(tmp_path):
+    # main's concurrency group keeps one pending run: a newer push replaces it (cancelled), its run covers this merge
+    cancelled = [{"event": "push", "status": "completed", "conclusion": "cancelled", "name": "ci", "workflow_id": 1,
+                  "head_branch": "main", "run_number": 5}]
+    newer = [{"event": "push", "head_branch": "main", "run_number": 6, "head_sha": "c" * 40, "status": "in_progress"}]
+    green = [{"event": "push", "status": "completed", "conclusion": "success", "name": "ci", "workflow_id": 1,
+              "head_branch": "main", "run_number": 6}]
+    r, log, _ = run(tmp_path, "--follow-deploy", "--deploy-settle", "0.05",
+                    extra_state={"runs_seq": [cancelled, green], "wf_runs": newer})
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert "superseded" in r.stdout and "actions/workflows/1/runs" in log
+    assert f"head_sha={'c' * 40}" in log  # it follows the newer run, which holds this merge too
+    r, log, _ = run(tmp_path, "--follow-deploy", "--deploy-settle", "0.05",
+                    extra_state={"runs_seq": [cancelled], "wf_runs": []})
+    assert r.returncode == 8, r.stdout + r.stderr
+
+
 def test_follow_deploy_ignores_manual_runs_and_reports_no_deploy(tmp_path):
     manual = [{"name": "dry-run", "event": "workflow_dispatch", "status": "completed", "conclusion": "failure"}]
     r, log, _ = run(tmp_path, "--follow-deploy", "--deploy-settle", "0.05", extra_state={"runs_seq": [manual]})

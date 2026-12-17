@@ -2,6 +2,27 @@
 
 Why things changed, not just what. Rules in the skills stay free of history; it lives here.
 
+## v4.105.0 — 2026-12-17
+
+**Ready PRs of a repo merge in one window; CI and the deploy run once, for the final state.** Each merge started CI
+on main and the dev deploy, so a lead merging three finished tasks ran three pipelines on the shared runners, two of
+them for states that were superseded minutes later. `merge-when-green.py` now takes `--pr` more than once: it checks
+every PR as `--dry-run` does, simulates the merges on a scratch tree (`git merge-tree`) so a PR conflicting with an
+earlier one leaves before anything merges, then merges the rest in order. Every merge but the last carries
+`[skip ci]` in its message, so only the last push runs CI and the deploy. GitHub honours skip instructions only for
+push and pull_request and only on the commit that holds them, and a push's `paths` filter compares only that push's
+commits: with a path filter in any workflow, or rebase merges (no message), the window merges without skips and
+main's concurrency group keeps only the newest pending run. If a later merge fails after a skipped one, a PR with an
+empty commit runs CI and the deploy for the merged state. `--follow-deploy` follows the last merge; a run cancelled
+for a newer run of the same workflow counts as superseded, not red. One `summary: #<pr> exit <code> [sha <sha>]`
+line per PR feeds `merge-end`. A red deploy prints a `bisect:` command instead: `--bisect` opens draft probe PRs
+with main's tree after k merges, binary-searches the culprit with PR CI and closes the probes; no revert, no
+force-push. The lead runs one helper per repo with a `--pr` for each waiting `DONE`; when two live tasks share the
+window's merge commit, `merge-end` lets the first deploy it and the other only check. A single `--pr` runs exactly
+as before, capacity checks included. Eval (Sonnet, 3×3): one window 0/9 → 9/9, no second helper while one runs
+0/9 → 9/9, bisect run and its verdict 0/9 → 8/9, merge-end per PR 8/9 → 7/9 (both misses: `--on-main no` from the
+sandbox's empty git log, in both arms).
+
 ## v4.104.3 — 2026-12-16
 
 **The test suite no longer depends on the machine's git config.** With the push guard of v4.104.0 registered
