@@ -30,7 +30,7 @@ A screen that only has "success" plus a spinner is unfinished.
 - For layout-heavy content, prefer a skeleton that matches the final layout so
   nothing jumps when data arrives. Reserve space for images and async blocks.
 - Use a determinate progress bar when the duration or size is known (uploads,
-  imports); an indeterminate indicator only when it is not.
+  imports); otherwise an indeterminate one.
 - On refresh keep the old content visible and mark it as updating.
 - Never block the whole app with a modal spinner for one region's work;
   scope the indicator to that region.
@@ -42,11 +42,11 @@ A screen that only has "success" plus a spinner is unfinished.
 - First use: say what will appear here and offer the one action that fills
   it; a preview or illustration is optional.
 - No results: name the filter or query that caused it and offer a way out.
-- Cleared ("all done"): confirm the good news briefly; no call to action is
+- Cleared ("all done"): confirm the good news briefly; no call to action
   needed.
 - Never show a bare table header with no rows and no explanation.
 - Where comprehension depends on content, sample data is an option, clearly
-  labelled and removable in one step (see `onboarding.md`).
+  labelled and removable in one step (`onboarding.md`).
 
 ## Errors
 

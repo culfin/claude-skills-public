@@ -20,7 +20,6 @@ phases of at most ~500 lines:
   "models", then "API", then "UI".
 - **Tests pass and `<main>` works after each phase.** Depend only on earlier phases.
 - Name each `Phase N.<k> — <capability>` under the original number, with its own `@type:`.
-- Only `[ ]` phases are cut.
 
 One `AskUserQuestion`: cut (Recommended, with phase list and sizes) or keep one phase.
 Honor and record the choice on the phase's `  - Decisions:` line.
@@ -44,7 +43,7 @@ The others get `  - Decisions: see Phase N.1`. Example:
 
 In 4a, copy criteria to the phase file as `Acceptance criteria:` checkboxes ending with
 `Criteria complete.`. Treat the phase as small unless 4a classifies it architectural. The gate's
-Spec checker reads them as usual (`gate.md`). The builder first writes one test named after each criterion.
+Spec checker reads them (`gate.md`). The builder first writes one test named after each criterion.
 
 ## One phase, one worker
 

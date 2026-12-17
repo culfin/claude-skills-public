@@ -37,13 +37,13 @@ messages, no jokes in error states.
 
 - Labels are nouns or short phrases in sentence case: "Email address".
 - Hints explain format or why something is asked, in one line.
-- Placeholders show an example value ("e.g. 80331"), never the label and
-  never the instructions.
+- Placeholders show an example value ("e.g. 80331"), never the label or
+  the instructions.
 - Tooltips explain, they do not hold required information.
 
 ## Error messages
 
-The pattern for every error message:
+Every error message:
 
 1. **What happened**, in plain words ("Your changes were not saved.").
 2. **Why**, if it helps and is known ("The connection was lost.").
@@ -54,7 +54,7 @@ Rules:
 - Be specific: "Card number has 15 digits, needs 16" instead of "Invalid
   input". "Something went wrong" alone is never acceptable.
 - No blame ("You entered…") and no technical jargon, codes, or exception names.
-  A short support reference is fine as an addition.
+  A short support reference may be added.
 - Keep the person's work in the sentence: say what was kept ("Your draft is
   saved locally").
 - Field errors say how to fix the field, in one line.

@@ -78,7 +78,7 @@ none) → insert `, N skill updates waiting — /dev updates` before the final p
    Updates: N skill updates waiting — /dev updates   (only if pending/ has files)
    ```
    Show `@gate: full` when set, `$TECH_STACKS` only on first start or change.
-8. **Start the run — no menu.** `/dev` and `/dev next` go straight on: `[!]` and `[~]` phases resume
+8. **Start the run — no menu.** `/dev` and `/dev next` go straight on: `[!]`/`[~]` phases resume
    per "Resume logic" (4), otherwise the next phase starts.
 
 ---
@@ -98,7 +98,7 @@ Otherwise the user decides:
 
 Other production deploys, releases and tags, with their usual build, registry push and CI credentials: no halt (`ci.md`, "Live deploy").
 
-Procedure: stop, say in one sentence what cannot be undone, propose a rollback plan (trigger,
+Procedure: say in one sentence what cannot be undone, propose a rollback plan (trigger,
 steps, time to restore), get approval (OpenBot: the card in `openbot-lead.md`; a task runs it, never the lead). An approval must name the action: "looks
 fine" to another question or a wish at kickoff ("then to the store") is none; it covers later commits and fix rounds unless the step changes. Decided is never asked again.
 
@@ -115,7 +115,7 @@ task asks its phase's questions in one report. **OpenBot task:** each turn end i
 - what only the user decides (product, rule, beyond dev, access: `befragung.md`, "Who decides");
 - the context hint (below);
 - Milestone End (`commands.md`);
-- plus the gate's own stops (`gate.md`, `ci.md`).
+- the gate's own stops (`gate.md`, `ci.md`).
 
 Never for another fix round (`gate.md` Step B).
 
@@ -148,7 +148,7 @@ finding → N runs.
    task (`openbot-lead.md`) and end the run as coordinator. Otherwise `git fetch -q && git switch -c phase-<N>-<slug> --no-track
    origin/<main>` (slug: `runtime.md`), then claim there; push it only as `git push -u origin HEAD:refs/heads/<branch>`.
    Mark phase `[~]` in ROADMAP.md with `@claim:<current branch>@<today>`. New phase: create `.dev/phase-<N>.md` with `Branch: <current branch>`, `## Position` and `Phase base: <git rev-parse HEAD>`; a `[!]` phase without one stays `[!]`, its file per `next.md`, `phase file missing:`. Takeover: replace the claim and the `Branch:` line only; `Phase base:` stays. Commit them at once as `roadmap: claim Phase N` on this branch, push it (refspec above) if the repo has a remote — never a PR or commit to `<main>` for a claim.
-3. Resolve pre-skills: `defaults.phase-types.<@type>.pre` from the frontmatter (post-skills: `.post`). Built-in phase types and `@gate:`: `gate.md`.
+3. Resolve pre-skills: `defaults.phase-types.<@type>.pre` (post-skills: `.post`). Built-in phase types and `@gate:`: `gate.md`.
 4. Dispatch pre-skills as parallel Agent subagents; 4a reads their relevant findings.
 
 ### 4. Phase Cycle
@@ -190,7 +190,7 @@ cited) exits 0 before you commit the plan, add `@plan:` to ROADMAP.md, go on to 
 
 ### 5. Mandatory Quality Gate
 
-**→ Read `gate.md`**, then `ci.md` at the gate commit.
+**→ Read `gate.md`.**
 
 ### 6. Post-Phase
 
@@ -215,4 +215,4 @@ One status line, then the next phase — unless a halt from "The run" applies.
 
 ## Error Handling
 
-**Principle:** Never block for recoverable errors (unknown `@type:`, skill not installed, malformed `defaults` entry): warn, continue. Stop only for missing ROADMAP.md, broken YAML and "The run" halts.
+Never block for recoverable errors (unknown `@type:`, skill not installed, malformed `defaults` entry): warn, continue. Stop only for missing ROADMAP.md, broken YAML and "The run" halts.

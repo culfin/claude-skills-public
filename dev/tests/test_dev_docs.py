@@ -77,7 +77,8 @@ class DevDocsTests(unittest.TestCase):
         self.assertIn("critical = fable/`high` (no fable: opus), only for a **sensitive subject** (health, payroll, "
                       "personnel data, sign-in/auth, permissions, payments, secrets, crypto), never UI, layout, test "
                       "guards or a finding's severity", m)
-        self.assertIn("| Security review | **capable**; sensitive: **critical** |", m)
+        # v4.107.0: fix-round reruns capable, fable at Step A and the final review (test_fable_security_only_…).
+        self.assertIn("| Security review | **capable**; sensitive: **critical** at Step A", m)
         # v4.55.0: the tier follows the attempts on the same finding, not the round number (78 % of the fable
         # tokens of a week went to fix agents in round 4 and later; a new simple finding in round 5 got fable).
         self.assertIn("| Fix agent (gate) | by attempt at the same finding (`gate.md`): 1 **standard**, 2 "
@@ -1814,6 +1815,21 @@ class DevDocsTests(unittest.TestCase):
         self.assertIn("one helper per repo at a time", lead)
         self.assertIn("per `summary: #<pr> exit <code> [sha <sha>]` line (a `bisect:` line instead: start it likewise, use its lines)", lead)
         self.assertIn("adds per PR `MERGE: PR <n>", " ".join(text("runner.md").split()))
+
+    def test_fable_security_only_at_step_a_and_final_sonnet_after_the_gate(self):
+        # v4.107.0 (owner 2026-12-17): ~20 fable Security reviews in two days of one health-data project, one per fix
+        # round; fable now runs at Step A and once on the final phase diff, fix-round reruns on opus. After the gate a
+        # standard helper pushes and waits for CI; a code change comes back to the session.
+        flat = lambda f: " ".join(text(f).split())
+        g, m, r = flat("gate.md"), flat("models.md"), flat("runtime.md")
+        self.assertIn("| Security review | **capable**; sensitive: **critical** at Step A and `Security review — final`, "
+                      "**capable** in fix rounds |", m)
+        self.assertIn("- [ ] Security review — final", text("gate.md"))
+        self.assertIn("Security reruns are capable, sensitive too (`Security review (round <k>, capable: <subject>)`), "
+                      "new findings critical.", g)
+        self.assertIn("`Security review — final` (critical) once, after the last round, on the whole phase diff; never repeated", g)
+        self.assertIn("`Post-gate handoff` subagent on **standard**", r)
+        self.assertIn("It edits nothing: red CI, a conflict or a code change → it stops with its verdict; you repair", r)
 
     def test_word_budget(self):
         # Keep /dev lean: hot path read on every phase (models.md included since v4), whole skill not above v2.

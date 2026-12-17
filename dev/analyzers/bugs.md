@@ -18,7 +18,7 @@ can really occur?
 4. **Data lifecycle.** Created → changed → deleted: is anything read after it was removed, written
    twice, left behind on failure, or cached past its change? Partial writes when step 2 of 3 fails.
 5. **Error paths.** What happens when a call fails, times out or returns something unexpected? Is
-   the error swallowed (sweep) so that the caller carries on with a wrong value? Does a failure in cleanup mask the original error?
+   the error swallowed (sweep), so the caller carries on with a wrong value? Does a failure in cleanup mask the original error?
 6. **Time and concurrency.** Two requests at once, a job that overlaps its next run, a check-then-act
    gap, clocks and timezones, "now" read twice in one operation, timeouts shorter than the work.
 7. **Encoding and escaping at boundaries.** Wherever data crosses into another language or

@@ -1,7 +1,7 @@
 # Density critique
 
 Critiques one screen (draft, mockup, or screenshot): how much it shows and how
-well that fits the person's task. It judges information, not visual style; run it per screen.
+well that fits the person's task. It judges information, not visual style.
 
 ## Before you start
 

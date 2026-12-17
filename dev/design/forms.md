@@ -25,7 +25,7 @@ wording of error messages lives in `ux-writing.md#error-messages`.
 
 - Every field has a visible label that stays visible while typing. A
   placeholder is never the label; at most it shows an example value.
-- Labels are short, sentence case, no trailing colon clutter, no all caps.
+- Labels are short, sentence case, no trailing colon, no all caps.
 - Format and constraint hints sit between label and field.
 - When most fields are required, mark the optional ones ("optional") instead of
   starring the required ones. Whatever the marker, it is also exposed
