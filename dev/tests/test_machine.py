@@ -523,6 +523,15 @@ def pid_alive(pid):
         return True
 
 
+def _real_interpreter():
+    """The binary that runs this interpreter. A macOS framework build (Homebrew, python.org) starts from a stub in
+    bin/ that re-executes Python.app and drops an argv[0] set by `exec -a`; the binary itself keeps it."""
+    with suppress(OSError):
+        return os.readlink("/proc/self/exe")  # Linux
+    comm = subprocess.run(["ps", "-o", "comm=", "-p", str(os.getpid())], capture_output=True, text=True).stdout.strip()
+    return comm if os.path.isabs(comm) and os.access(comm, os.X_OK) else sys.executable
+
+
 class Server:
     """A server process with a worker child, listening on `port`."""
 
@@ -532,7 +541,7 @@ class Server:
         script.write_text(SERVER)
         argv = [sys.executable, str(script), str(port), str(self.pidfile), *extra]
         if name:  # the server shows up in `ps` under this name
-            argv = ["bash", "-c", 'exec -a "$0" "$@"', name, *argv]
+            argv = ["bash", "-c", 'exec -a "$0" "$@"', name, _real_interpreter(), *argv[1:]]
         self.proc = subprocess.Popen(argv, start_new_session=True)
         try:
             for _ in range(100):
@@ -544,6 +553,10 @@ class Server:
             else:
                 raise AssertionError(f"Test server did not start listening on port {port}")
             self.worker = int(self.pidfile.read_text())
+            if name:
+                shown = subprocess.run(["ps", "-o", "command=", "-p", str(self.proc.pid)], capture_output=True,
+                                       text=True).stdout.split()
+                assert shown and shown[0] == name, f"Test server shows up in ps as {shown[:1]}, not as {name!r}"
         except BaseException:
             try:
                 with suppress(ProcessLookupError):
