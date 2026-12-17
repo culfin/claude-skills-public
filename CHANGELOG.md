@@ -18,6 +18,14 @@ sonnet, opus judge, 9 runs per arm):
 
 Cost per fix-agent run fell from $0.18 to $0.13.
 
+## v4.107.1 — 2026-12-17
+
+**The container-runtime test of `machine.py` no longer depends on the Python build.** It names its fake listener
+`com.docker.backend` with `exec -a`, but a macOS framework Python (Homebrew, python.org) starts from a stub in `bin/`
+that re-executes `Python.app` and drops that name, so `port free --stop` saw a plain Python process, stopped it and the
+test failed every time under such an interpreter (it passed under uv's Python). `machine.py` was right; the test now
+starts the interpreter binary itself and checks that the name shows up in `ps` before it tests anything.
+
 ## v4.107.0 — 2026-12-17
 
 **The fable Security review runs twice per phase at most; after the gate the session hands the wait to sonnet.** In one
