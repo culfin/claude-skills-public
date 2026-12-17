@@ -20,6 +20,15 @@ Cost per run fell 7–19 %. A confirmation run of the final wording (budget-neut
 review with all bugs found 9/9 and findings in the table 6/9. A reply contract for the fix agent was measured too
 (330 → 311 tokens, not significant) and not taken; it would not fit the hot-path budget.
 
+## v4.105.2 — 2026-12-17
+
+**The lead's messages to the owner end with a `Jetzt:` line, open questions after it as cards.** The owner wants to
+see at the end of every message what runs or what is awaited, without asking. The last line is now
+`Jetzt: <what runs or is awaited>`, followed by the open questions as option cards (multi-select only when the
+options combine). Measured alt/neu, 3 rounds of 3 runs: the `Jetzt:` line 0/18 → 18/18, cards unchanged (9/9 both).
+The budget stays: two sentences that repeated the Tasks section (fill free slots, update the register) and a
+doubled "own chat" in the intro made room.
+
 ## v4.105.1 — 2026-12-17
 
 **The merge window merges only the heads it simulated, and any `paths` mention keeps CI on every merge.** A push to a

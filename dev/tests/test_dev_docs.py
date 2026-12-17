@@ -1809,7 +1809,7 @@ class DevDocsTests(unittest.TestCase):
         # gate checklist) at length to the owner instead of sending it back. Eval old/new: back-to-task 7/9 -> 9/9, short 0/9 -> 7/9.
         lead = " ".join(text("openbot-lead.md").split())
         self.assertIn("Exit 3, 4, 6: `merge-end` messages the task, not the owner; its next `DONE` restarts the helper.", lead)
-        self.assertIn("result first, then what needs them; at most 3 points, no SHAs or exit codes.", lead)
+        self.assertIn("result first, then what needs them; at most 3 points, no SHAs or exit codes;", lead)
         reg = text("scripts/lead-register.py")
         self.assertIn("has no `## Quality Gate` ", reg)
         self.assertIn("not the owner: its next DONE starts the merge again", reg)
@@ -1821,6 +1821,12 @@ class DevDocsTests(unittest.TestCase):
         self.assertIn("one helper per repo at a time", lead)
         self.assertIn("per `summary: #<pr> exit <code> [sha <sha>]` line (a `bisect:` line instead: start it likewise, use its lines)", lead)
         self.assertIn("adds per PR `MERGE: PR <n>", " ".join(text("runner.md").split()))
+
+    def test_lead_ends_owner_messages_with_now_line_and_cards(self):
+        # Owner 2026-12-17: every message ends with what runs or what is awaited; open questions as option cards.
+        lead = " ".join(text("openbot-lead.md").split())
+        self.assertIn("last line `Jetzt: <what runs or is awaited>`", lead)
+        self.assertIn("then open questions as cards (multi-select only when options combine)", lead)
 
     def test_word_budget(self):
         # Keep /dev lean: hot path read on every phase (models.md included since v4), whole skill not above v2.
