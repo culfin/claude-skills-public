@@ -206,7 +206,7 @@ substitute counts (same analyzer in another subagent, or an equivalent tool), ne
   Each open finding goes into one prompt to confirm closed; the Spec checker judges only their criteria and those the diff
   touches; its other verdicts stand. Add `- [ ] Fix review` (and
   `- [ ] Similar-bugs scan` if a defect was fixed) now; tick Fix review with the merged result.
-  Security reruns are capable, sensitive too (`Security review (round <k>, capable: <subject>)`), new findings critical.
+  Its Security rerun: capable, sensitive too (`Security review (round <k>, capable: <subject>)`), new findings critical.
   Sensitive: `Security review — final` (critical) once, after the last round, on the whole phase diff; never repeated.
 - A Fix review with a new critical finding (by its triage too) starts the next round k (fix dispatches run + 1). In a
   fixed finding's area it is that finding's next attempt (`models.md` tier). A red run always blocks.

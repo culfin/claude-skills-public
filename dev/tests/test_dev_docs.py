@@ -1832,7 +1832,7 @@ class DevDocsTests(unittest.TestCase):
         self.assertIn("| Security review | **capable**; sensitive: **critical** at Step A and `Security review — final`, "
                       "**capable** in fix rounds |", m)
         self.assertIn("- [ ] Security review — final", text("gate.md"))
-        self.assertIn("Security reruns are capable, sensitive too (`Security review (round <k>, capable: <subject>)`), "
+        self.assertIn("Its Security rerun: capable, sensitive too (`Security review (round <k>, capable: <subject>)`), "
                       "new findings critical.", g)
         self.assertIn("`Security review — final` (critical) once, after the last round, on the whole phase diff; never repeated", g)
         self.assertIn("`Post-gate handoff` subagent on **standard**", r)
