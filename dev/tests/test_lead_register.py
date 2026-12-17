@@ -1109,6 +1109,21 @@ def test_merge_end_derives_live_after_merge_and_relays_rollback(tmp_path):
     assert register_entry(tmp_path)["status"] == "live" and "openbot.close_task" not in out
 
 
+def test_merge_end_window_deploys_one_commit_once(tmp_path):
+    # One merge window, two live tasks, one merge commit: the first task deploys it, the second only checks.
+    for phase, task in (("22", "t-9"), ("23", "t-10")):
+        reg(tmp_path, "set", "shop", phase, "--task", task, "--branch", f"phase-{phase}-x", "--worktree", "/w/x",
+            "--status", "running")
+        report(tmp_path, pr_done("live after merge", f"rollback {ROLLBACK}").replace("phase-22", f"phase-{phase}"),
+               phase=phase)
+    first = reg(tmp_path, "merge-end", "shop", "22", "--exit", "0", "--on-main", "yes", "--sha", "c0ffee1").stdout
+    assert "live deploy of that commit" in first
+    second = reg(tmp_path, "merge-end", "shop", "23", "--exit", "0", "--on-main", "yes", "--sha", "c0ffee1").stdout
+    assert "live deploy of that commit" not in second, second
+    assert 'phase 22\'s task deploys it: check live (ci.md, "Live deploy" steps 3-4)' in second
+    assert register_entry(tmp_path, "23")["status"] == "live"
+
+
 def test_merge_end_derives_live_by_merge_and_only_requests_checks(tmp_path):
     started(tmp_path)
     assert "merge:" in report(tmp_path, pr_done("live by merge", f"rollback {ROLLBACK}")).stdout

@@ -6,6 +6,8 @@ this script only waits, so nobody polls by hand).
       [--no-pr-ci] [--phase-file REL_PATH] [--evidence-script PATH] [--method squash|merge|rebase] [--head SHA] [--dry-run]
       [--rl-backoff 60]
       [--follow-deploy [--deploy-max-min 40] [--deploy-settle 300]]
+  python3 merge-when-green.py --repo DIR --pr A --pr B ... [same options]     (a merge window)
+  python3 merge-when-green.py --repo DIR --bisect BASE_SHA --pr A --pr B ...  (after a window's red deploy)
 
 --repo is a local checkout path (a directory), not `owner/name`; owner/name comes from its `origin` URL.
 The default limits (70 + 40 min, polls included) fit one background run of a host whose runs end after 2 h; a wait
@@ -91,6 +93,33 @@ private temporary directory (removed at the end), prints `evidence script: from 
 so does a base that cannot be fetched or has no readable script there. This helper imports ci_capacity.py from its
 own folder. The trust is the base branch's: for a PR stacked on another feature branch that is the stacked
 branch's copy, as for the rest of the base-branch evidence rules.
+Merge window (--pr more than once; not with --head or --phase-file): every PR is checked as with --dry-run
+(capacity left out), in the given order; one that fails leaves the window with its own exit code. The ready ones
+are merged on a scratch tree first (git merge-tree, base branch then each PR head): a PR that conflicts with an
+earlier one leaves with exit 3 and names it. Then they are merged one after another; every merge but the last
+carries `[skip ci]` in its message (REST commit_message: a first line `[skip ci]`, then the body GitHub writes by
+default, co-author trailers last), so only the last push runs CI and the deploy, for the window's final state, and
+only that merge waits for capacity. GitHub honours skip instructions only for push and pull_request, and only for
+the commit that holds them; a push workflow's `paths`/`paths-ignore` filter compares just that push's own commits,
+so it would miss the skipped merges' changes: with any such filter in a workflow at the base or a PR head (or one
+unreadable), or with rebase merges (no merge message), no merge skips and main's concurrency group keeps only the
+newest pending run. When a later merge fails after a skipped one, a PR with an empty commit on the base branch's
+tip (branch mwg-window-<ms>, removed afterwards) runs CI and the deploy for the merged state. --follow-deploy
+follows the last merge commit only. Output: one line `summary: #<n> exit <code>` per PR (the code as if that PR
+had been merged alone: 0, or why it was left out; the merged ones carry the deploy's code and ` sha <last merge>`,
+the state CI and the deploy ran for), in --pr order; the
+exit code is the first non-zero of them, else 0. A red deploy (8) prints no summary for the merged PRs but one
+line `bisect: <command>` instead, to be run like the window.
+--bisect BASE_SHA (the window's base, from that line; needs PR CI, so not with --no-pr-ci): for k merges of the
+--pr list (in merge order, each merged) a probe PR (draft, branch mwg-probe-<ms>, closed and removed after its CI)
+holds main's tree after those k merges as one commit on main's tip; its PR CI tells green or red. First the full
+state (red = reproduced), then a binary search, then the base when the first PR is in question. Prints
+`culprit: #<n>` and one `summary:` line per PR: the culprit exit 8, the others 0. Not reproducible by PR CI (the
+deploy or its environment), or red already at the base: the last PR carries exit 8 (one debugging task). Exit 8
+with a verdict, 5 when the probes' CI does not end within --max-min, 7 unreadable. Capacity is checked before each
+probe.
+--follow-deploy treats a cancelled run as replaced when a newer run of the same workflow on the same branch exists
+for a newer commit (a concurrency group keeps one pending run: a newer push cancels it): it follows that one.
 The merge is pinned: the head SHA seen green is the one evidence-checked and the one passed
 as `sha=` to the REST merge (like --match-head-commit); if the head moves, or the merge answers 409
 "Head branch was modified", everything starts over.
@@ -102,6 +131,7 @@ import json
 import os
 import random
 import re
+import shlex
 import shutil
 import signal
 import subprocess
@@ -261,7 +291,16 @@ def follow_deploy(slug, sha, a):
             say(f"no deploy run for {sha} -> nothing deploys this merge")
             return 0
         if runs and all(r.get("status") == "completed" for r in runs):
-            red = [r.get("name", "?") for r in runs if r.get("conclusion") not in OK_CONCLUSIONS]
+            bad = [r for r in runs if r.get("conclusion") not in OK_CONCLUSIONS]
+            newer = [superseded(slug, sha, r) for r in bad] if bad else []
+            if bad and all(newer):  # main's concurrency group replaced them: the newer run holds this merge too
+                nxt = max(newer, key=lambda r: r.get("run_number", 0))
+                say(f"deploy run(s) of {sha[:7]} cancelled, superseded by run {nxt.get('run_number')} of "
+                    f"{nxt['head_sha'][:7]} on {nxt.get('head_branch')} -> following that")
+                sha, quiet_since, seen = nxt["head_sha"], None, 0
+                time.sleep(a.poll)
+                continue
+            red = [r.get("name", "?") for r in bad]
             if red:
                 say(f"deploy red for {sha}: {', '.join(red)}")
                 return 8
@@ -279,6 +318,22 @@ def follow_deploy(slug, sha, a):
             say(f"deploy runs of {sha} not finished within --deploy-max-min")
             return 9
         time.sleep(a.poll)
+
+
+def superseded(slug, sha, wr):
+    """The newer run of the same workflow on the same branch that replaced a cancelled run `wr` (a concurrency group
+    keeps one pending run: a newer push cancels it), or None."""
+    wid, branch, num = wr.get("workflow_id"), wr.get("head_branch"), wr.get("run_number")
+    if wr.get("conclusion") != "cancelled" or wid is None or not branch or not isinstance(num, int):
+        return None
+    r = api(f"repos/{slug}/actions/workflows/{wid}/runs?branch={branch}&event={wr.get('event', 'push')}&per_page=30")
+    try:
+        later = [x for x in json.loads(r.body)["workflow_runs"] if not r.rc
+                 and isinstance(x.get("run_number"), int) and x["run_number"] > num
+                 and x.get("head_sha") and x["head_sha"] != sha and x.get("head_branch") == branch]
+    except (ValueError, KeyError, TypeError, AttributeError):
+        return None
+    return max(later, key=lambda x: x["run_number"]) if later else None
 
 
 EMPTY_SUITE_GRACE_MIN = 10  # set from --empty-suite-grace-min
@@ -1283,7 +1338,10 @@ def waiting(reason):
 def build_parser():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--repo", required=True)
-    ap.add_argument("--pr", type=int, required=True)
+    ap.add_argument("--pr", type=int, required=True, action="append", dest="prs",
+                    help="repeat for a merge window: merged one after another, CI and deploy once for the last state")
+    ap.add_argument("--bisect", metavar="BASE_SHA",
+                    help="after a window's red deploy: find the PR (the --pr list, in merge order) that turned main red")
     ap.add_argument("--poll", type=float, default=60)
     ap.add_argument("--max-min", type=float, default=70)
     ap.add_argument("--gap", type=float, default=30, help="seconds between the two capacity checks")
@@ -1380,6 +1438,16 @@ def main():
 
 def helper():
     a = build_parser().parse_args()
+    a.pr, a.skip_msg, a.no_capacity, a.merged_sha = a.prs[0], None, None, None
+    if len(set(a.prs)) != len(a.prs):
+        say("--pr: each PR once")
+        return 2
+    if (len(a.prs) > 1 or a.bisect) and (a.head or a.phase_file):
+        say("--head and --phase-file name one PR: not with several --pr or --bisect")
+        return 2
+    if a.bisect and (a.no_pr_ci or not re.fullmatch(r"[0-9a-f]{40}", a.bisect)):
+        say("--bisect needs the window's base commit (40 hex) and PR CI: probe PRs show where main turned red")
+        return 2
     global EMPTY_SUITE_GRACE_MIN
     EMPTY_SUITE_GRACE_MIN = a.empty_suite_grace_min
     if not os.path.isdir(a.repo):
@@ -1421,7 +1489,9 @@ def helper():
             with held():  # private; the base's checker lives here, removed below
                 a.script_dir = tempfile.mkdtemp(prefix="mwg-script-")
                 drop = on_stop(lambda: shutil.rmtree(a.script_dir, ignore_errors=True))
-        return run(a, slug)
+        if a.bisect:
+            return bisect(a, slug)
+        return window(a, slug) if len(a.prs) > 1 else run(a, slug)
     except RateLimited:
         say("rate limited (GitHub API) until --max-min ran out -> no merge")
         return 5
@@ -1519,9 +1589,11 @@ def run(a, slug):
 
         mark = RL_COUNT
         # the tree after the merge: the PR head may add or change a workflow, so both refs must be clean
-        merge_triggers_ci_needed = (merge_triggers_ci(slug, base_sha or base, base)
-                                    or merge_triggers_ci(slug, sha, base))
-        if merge_triggers_ci_needed and not CFG:
+        merge_triggers_ci_needed = not a.no_capacity and (merge_triggers_ci(slug, base_sha or base, base)
+                                                          or merge_triggers_ci(slug, sha, base))
+        if a.no_capacity:
+            say(f"{a.no_capacity} -> no capacity check")
+        elif merge_triggers_ci_needed and not CFG:
             say("no capacity config -> no capacity check")
             merge_triggers_ci_needed = False
         elif not merge_triggers_ci_needed:
@@ -1566,7 +1638,8 @@ def run(a, slug):
             say("dry run: would merge")
             return 0
         MERGE = "sent"
-        r = api("-X", "PUT", f"repos/{slug}/pulls/{a.pr}/merge", "-f", f"merge_method={methods[0]}", "-f", f"sha={sha}", once=True)
+        r = api("-X", "PUT", f"repos/{slug}/pulls/{a.pr}/merge", "-f", f"merge_method={methods[0]}", "-f", f"sha={sha}",
+                *(("-f", f"commit_message={a.skip_msg}") if a.skip_msg else ()), once=True)
         if r.rc and 400 <= r.status < 500:  # refused: nothing merged. A success, a 5xx or no answer may have merged
             MERGE = None
         if r.limited:  # waited: capacity, head, base and CI are re-checked before the next attempt
@@ -1626,12 +1699,14 @@ def run(a, slug):
                 say(f"merge answered (HTTP {r.status}) but the PR is not merged: {r.body.strip()[:200]} -> no success")
                 return 1
             MERGE = "merged"
-            say(f"merged {sha} ({methods[0]})")
+            say(f"merged {sha} ({methods[0]})" + (" with [skip ci]" if a.skip_msg else ""))
+            try:
+                merge_sha = a.merged_sha = json.loads(r.body)["sha"]
+            except (ValueError, KeyError, TypeError):
+                merge_sha = a.merged_sha = None
             if not a.follow_deploy:
                 return 0
-            try:
-                merge_sha = json.loads(r.body)["sha"]
-            except (ValueError, KeyError, TypeError):
+            if not merge_sha:
                 say("merge commit unknown -> deploy not followed")
                 return 7
             try:
@@ -1654,6 +1729,317 @@ def run(a, slug):
                 return 3
         say(f"merge failed (HTTP {r.status}): {(r.err or r.body).strip()}")
         return 1
+
+
+# ---- merge window (several --pr) and --bisect ----------------------------------------------------------------------
+
+PATH_FILTER = re.compile(r"^[ \t]*(?:-[ \t]*)?['\"]?(paths|paths-ignore)['\"]?[ \t]*:", re.M)
+TRAILER = re.compile(r"^Co-authored-by:.*$", re.M | re.I)
+
+
+def summary(codes, prs, sha=None, merged=()):
+    for n in prs:
+        if n in codes:
+            print(f"summary: #{n} exit {codes[n]}" + (f" sha {sha}" if sha and n in merged else ""), flush=True)
+
+
+def first_bad(codes, prs):
+    return next((codes[n] for n in prs if codes.get(n)), 0)
+
+
+def git_in(repo):
+    return lambda *a: subprocess.run(["git", "-C", repo, "-c", "user.name=merge-when-green",
+                                      "-c", "user.email=merge-when-green@localhost", *a], capture_output=True, text=True)
+
+
+def path_filter_at(slug, ref):
+    """The first workflow at ref with a `paths`/`paths-ignore` filter, '' when none, None when unreadable. A filtered
+    push workflow compares only the push's own commits: after merges with [skip ci] it would miss theirs."""
+    d = api(f"repos/{slug}/contents/.github/workflows?ref={ref}")
+    if d.status == 404:
+        return ""
+    try:
+        entries = json.loads(d.body) if not d.rc else None
+        for e in entries:
+            if not str(e.get("name", "")).lower().endswith((".yml", ".yaml")):
+                continue
+            f = api(f"repos/{slug}/contents/.github/workflows/{e['name']}?ref={ref}")
+            text = base64.b64decode(json.loads(f.body)["content"]).decode("utf-8") if not f.rc else None
+            if text is None:
+                return None
+            if PATH_FILTER.search(text):
+                return e["name"]
+    except (ValueError, KeyError, TypeError, AttributeError):
+        return None
+    return ""
+
+
+def skip_message(slug, pr, method):
+    """The merge commit's body as GitHub would write it, behind a [skip ci] line; None when unreadable."""
+    if method == "merge":
+        r = api(f"repos/{slug}/pulls/{pr}")
+        try:
+            body = json.loads(r.body)["title"] if not r.rc else None
+        except (ValueError, KeyError, TypeError):
+            body = None
+    else:
+        r = api(f"repos/{slug}/pulls/{pr}/commits?per_page=100")
+        try:
+            got = [c["commit"]["message"].strip() for c in json.loads(r.body)] if not r.rc else None
+        except (ValueError, KeyError, TypeError):
+            got = None
+        if not got:
+            return None
+        trailers = list(dict.fromkeys(t.strip() for m in got for t in TRAILER.findall(m)))
+        got = [TRAILER.sub("", m).strip() for m in got]
+        body = got[0] if len(got) == 1 else "\n\n".join(f"* {m}" for m in got)
+        if trailers:  # trailers stay the last paragraph
+            body += "\n\n" + "\n".join(trailers)
+    return f"[skip ci]\n\n{body}" if body else None
+
+
+def simulate(git, base_sha, heads, method):
+    """Merge the ready PRs in order on a scratch tree (git merge-tree): {pr: earlier PRs it conflicts with}."""
+    prev, done, bad = base_sha, [], {}
+    for n, sha in heads:
+        r = git("merge-tree", "--write-tree", "--name-only", prev, sha)
+        if r.returncode == 1:
+            lines = r.stdout.split("\n\n")[0].split("\n")[1:]
+            files = {f for f in lines if f}
+            bad[n] = [m for m, msha in done if files & set(git("diff", "--name-only", base_sha, msha).stdout.split())]
+            continue
+        if r.returncode:
+            say(f"window: cannot simulate the merges (git merge-tree: {r.stderr.strip()[:120]}) -> GitHub decides")
+            return {}
+        tree = r.stdout.split("\n")[0].strip()
+        parents = ["-p", prev] + (["-p", sha] if method == "merge" else [])
+        prev = git("commit-tree", tree, *parents, "-m", "merge window (scratch)").stdout.strip()
+        done.append((n, sha))
+    return bad
+
+
+def open_pr(slug, git, base, tree, parent, title, draft):
+    """Push a commit with tree's tree on `parent` to an own branch and open a PR for it: (number or None, branch)."""
+    c = git("commit-tree", f"{tree}^{{tree}}", "-p", parent, "-m", title).stdout.strip()
+    branch = f"mwg-{'probe' if draft else 'window'}-{int(time.time() * 1000)}"
+    if not c or git("push", "-q", "origin", f"{c}:refs/heads/{branch}").returncode:
+        say(f"cannot push {branch}")
+        return None, None
+    r = api("-X", "POST", f"repos/{slug}/pulls", "-f", f"title={title}", "-f", f"head={branch}", "-f", f"base={base}",
+            "-f", "body=Opened by merge-when-green; it closes or merges it and removes the branch.",
+            *(("-F", "draft=true") if draft else ()))
+    try:
+        return (json.loads(r.body)["number"] if not r.rc else None), branch
+    except (ValueError, KeyError, TypeError):
+        return None, branch
+
+
+def drop_branch(git, branch):
+    if branch:
+        git("push", "-q", "origin", "--delete", branch)
+
+
+def window(a, slug):
+    """Several --pr: check each, merge the ready ones in order, CI and the deploy once for the last state."""
+    prs, codes, follow, dry = list(a.prs), {}, a.follow_deploy, a.dry_run
+    a.follow_deploy, a.dry_run = False, True
+    a.no_capacity = "window: readiness only"
+    ready = []
+    for n in prs:
+        a.pr = n
+        say(f"window: checking #{n}")
+        c = run(a, slug)
+        codes[n] = c
+        if not c:
+            ready.append(n)
+    a.dry_run, a.no_capacity = dry, None
+    if not ready:
+        summary(codes, prs)
+        return first_bad(codes, prs)
+    info = pr_info(slug, ready[0])
+    if not info:
+        say("window: cannot read the PR base -> no merge")
+        return 7
+    base, git = info[1], git_in(a.repo)
+    refs = [f"+refs/heads/{base}:refs/mwg/window-base"] + [f"+pull/{n}/head:refs/mwg/window-{n}" for n in ready]
+    with held():
+        fetched = git("fetch", "-q", "origin", *refs).returncode == 0
+        drop = on_stop(lambda: [git("update-ref", "-d", r.split(":")[1]) for r in refs])
+    try:
+        if not fetched:
+            say("window: cannot fetch the base or a PR head -> no merge")
+            return 6
+        base_sha = git("rev-parse", "refs/mwg/window-base").stdout.strip()
+        heads = [(n, git("rev-parse", f"refs/mwg/window-{n}").stdout.strip()) for n in ready]
+        methods = [a.method] if a.method else merge_methods(slug)
+        for n, with_ in simulate(git, base_sha, heads, methods[0]).items():
+            say(f"window: #{n} conflicts with " + (", ".join(f"#{m}" for m in with_) or base)
+                + " -> left out; it brings in the merged state after the window")
+            codes[n] = 3
+            ready.remove(n)
+            heads = [h for h in heads if h[0] != n]
+    finally:
+        drop()
+    if dry:
+        say(f"dry run: would merge the window {', '.join(f'#{n}' for n in ready)}")
+        summary(codes, prs)
+        return first_bad(codes, prs)
+    why = "rebase merges cannot carry [skip ci]" if methods[0] == "rebase" else None
+    for ref in ([base_sha] + [h for _, h in heads]) if not why else []:
+        f = path_filter_at(slug, ref)
+        if f is None or f:
+            why = f"workflow {f} has a path filter" if f else "workflows unreadable"
+            break
+    if why:
+        say(f"window: no [skip ci] ({why}) -> each merge pushes; main's concurrency group runs the newest state")
+    merged, last_skipped = [], False
+    for i, n in enumerate(ready):
+        a.pr = n
+        a.skip_msg = skip_message(slug, n, methods[0]) if not why and i < len(ready) - 1 else None
+        a.no_capacity = "window: merged with [skip ci], it starts no workflow" if a.skip_msg else None
+        a.merged_sha = None
+        codes[n] = run(a, slug)
+        if not codes[n]:
+            merged.append(n)
+            last_skipped, final = bool(a.skip_msg), a.merged_sha
+    a.skip_msg = a.no_capacity = None
+    if not merged:
+        summary(codes, prs)
+        return first_bad(codes, prs)
+    listed = ", ".join(f"#{n}" for n in merged)
+    if last_skipped:  # a later PR failed: the last merge on main skipped CI; an empty PR runs CI and the deploy
+        say(f"window: the last merge carried [skip ci] -> a PR with an empty commit runs CI and the deploy for {listed}")
+        tip = git("ls-remote", "origin", f"refs/heads/{base}").stdout.split()[:1]
+        if tip and git("fetch", "-q", "origin", tip[0]).returncode == 0:
+            num, branch = open_pr(slug, git, base, tip[0], tip[0], f"CI and deploy for the merge window ({listed})", False)
+        else:
+            num, branch = None, None
+        try:
+            c = 1
+            if num:
+                a.pr, a.merged_sha = num, None
+                c = run(a, slug)
+                final = a.merged_sha
+            if c:
+                if num:
+                    api("-X", "PATCH", f"repos/{slug}/pulls/{num}", "-f", "state=closed")
+                say(f"window: CI and deploy did not run for main's last state ({listed} merged) -> the next merge runs them")
+                follow = False
+        finally:
+            drop_branch(git, branch)
+    if follow and final:
+        try:
+            d = follow_deploy(slug, final, a)
+        except RateLimited:
+            say("rate limited while following the deploy")
+            d = 9
+        if d == 8:
+            cmd = [sys.executable, os.path.abspath(__file__), "--repo", a.repo, "--bisect", base_sha]
+            cmd += [x for n in merged for x in ("--pr", str(n))]
+            if a.ci_config:
+                cmd += ["--ci-config", a.ci_config]
+            print("bisect: " + " ".join(shlex.quote(x) for x in cmd), flush=True)
+            summary(codes, [n for n in prs if n not in merged])
+            return 8
+        for n in merged:
+            codes[n] = d
+        say(f"window: CI and deploy ran once for {final}: PRs {listed}")
+    summary(codes, prs, final, merged)
+    return first_bad(codes, prs)
+
+
+def bisect(a, slug):
+    """After a window's red deploy: probe PRs (main's tree after k merges, on top of main) find the first red state."""
+    git, states, base = git_in(a.repo), [a.bisect], None
+    for n in a.prs:
+        r = api(f"repos/{slug}/pulls/{n}")
+        try:
+            d = json.loads(r.body) if not r.rc else {}
+            sha, base = (d["merge_commit_sha"] if d.get("merged") else None), d["base"]["ref"]
+        except (ValueError, KeyError, TypeError):
+            sha = None
+        if not sha:
+            say(f"#{n} is not merged or unreadable -> no bisect")
+            return 7
+        states.append(sha)
+    with held():
+        ok = git("fetch", "-q", "origin", f"+refs/heads/{base}:refs/mwg/bisect-main").returncode == 0
+        drop = on_stop(lambda: git("update-ref", "-d", "refs/mwg/bisect-main"))
+    try:
+        tip = git("rev-parse", "refs/mwg/bisect-main").stdout.strip() if ok else ""
+        if not tip or any(git("cat-file", "-e", f"{s}^{{commit}}").returncode for s in states):
+            say("cannot fetch main or a merge commit -> no bisect")
+            return 7
+        scope, code, detail = ci_capacity.resolve_scope(slug, CFG, capacity_variable, pages)
+        if scope is None and code:
+            say(detail)
+            return code
+        seen = {}
+
+        def probe(k):
+            if k in seen:
+                return seen[k]
+            while scope is not None and not capacity_ok(scope):
+                if time.monotonic() >= DEADLINE:
+                    return None
+                time.sleep(a.poll)
+            title = f"probe: main as after {k} of {len(a.prs)} window merge(s) (merge-when-green --bisect)"
+            num, branch = open_pr(slug, git, base, states[k], tip, title, True)
+            try:
+                if not num:
+                    say(f"cannot open probe PR for state {k}")
+                    return None
+                head = pr_info(slug, num)
+                while head:
+                    s = ci_state(slug, head[0], False, tip, base)
+                    if s in ("green", "red"):
+                        say(f"probe {k}/{len(a.prs)} (#{num}): CI {s}")
+                        seen[k] = s
+                        return s
+                    if s == "unsafe" or time.monotonic() >= DEADLINE:
+                        return None
+                    waiting(f"probe {k}/{len(a.prs)} CI {s}")
+                    time.sleep(a.poll)
+                return None
+            finally:
+                if num:
+                    api("-X", "PATCH", f"repos/{slug}/pulls/{num}", "-f", "state=closed")
+                drop_branch(git, branch)
+
+        n = len(a.prs)
+        codes = {m: 0 for m in a.prs}
+        top = probe(n)
+        if top is None:
+            say("probe CI did not finish within --max-min -> no verdict")
+            return 5
+        if top == "green":
+            say("not reproducible by PR CI: main's state is green there -> the deploy or its environment; "
+                f"#{a.prs[-1]} carries it (one /dev debug for the window)")
+            codes[a.prs[-1]] = 8
+        else:
+            lo, hi = 0, n
+            while hi - lo > 1:
+                mid = (lo + hi) // 2
+                s = probe(mid)
+                if s is None:
+                    say("probe CI did not finish within --max-min -> no verdict")
+                    return 5
+                lo, hi = (lo, mid) if s == "red" else (mid, hi)
+            first = probe(0) if hi == 1 else "green"
+            if first is None:
+                say("probe CI did not finish within --max-min -> no verdict")
+                return 5
+            if first == "red":
+                say(f"red before the window: main at {a.bisect[:7]} fails too -> no PR to blame; "
+                    f"#{a.prs[-1]} carries it (one /dev debug)")
+                codes[a.prs[-1]] = 8
+            else:
+                say(f"culprit: #{a.prs[hi - 1]} (PR CI red from its merge on, green before)")
+                codes[a.prs[hi - 1]] = 8
+        summary(codes, a.prs)
+        return 8
+    finally:
+        drop()
 
 
 if __name__ == "__main__":

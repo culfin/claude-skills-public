@@ -72,10 +72,12 @@ On each of those messages, without being told to: first the `QUESTION`s tasks wa
 
 UI files but no checked `Design check` in the gate record → back to the task.
 
-`python3 "$DEV_DIR/scripts/merge-when-green.py" --repo <main checkout path> --pr <n> --follow-deploy`, its
+`python3 "$DEV_DIR/scripts/merge-when-green.py" --repo <main checkout path> --pr <n> --follow-deploy`, one more `--pr`
+per other task whose `DONE` awaits the merge; one helper per repo at a time. Its
 default limits, `run_in_background`, `timeout` 7200000, output to a log. Never `gh pr merge`, not after an abort either:
 start the helper again. Exit 3, 4, 6: `merge-end` messages the task, not the owner; its next `DONE` restarts the helper. At its end a Shell runner verifies it (`runner.md`, "Merge"); act on its verdict, not on the raw log:
-`<reg> merge-end <repo> <N> --exit <code> --on-main <yes|no>` (`--sha <merge sha>`) prints your next steps; do them. `close_task` only when it says so or the owner drops the phase; a live `DONE`, checked or rolled back: first one line to the owner, no question, then `close_task` and `<reg> told <repo> <N>`.
+`<reg> merge-end <repo> <N> --exit <code> --on-main <yes|no>` (`--sha <merge sha>`), per `summary: #<pr> exit <code> [sha <sha>]` line
+(a `bisect:` line instead: start it likewise, use its lines), prints your next steps; do them. `close_task` only when it says so or the owner drops the phase; a live `DONE`, checked or rolled back: first one line to the owner, no question, then `close_task` and `<reg> told <repo> <N>`.
 
 ## Approvals beyond dev
 

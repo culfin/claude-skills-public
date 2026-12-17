@@ -2,13 +2,13 @@
 
 ## Status Display (`/dev status`, "Show full status")
 
-1. **Read STATE.md** — show Blockers & Risks (if any) at the top, then `Register: P1 <n> open`
+1. **Read STATE.md** — show Blockers & Risks at the top, then `Register: P1 <n> open`
    (`quality-register.py list --priority P1 --count`) and the keys `list --group key` marks `[cause rule]`,
    then `## Position` and `## Handoff` of the phase file of a phase this branch claims (`state.md`).
 2. **Show full roadmap** — chat only: per milestone `### Milestone 2: UI Shell (1/3)` and a table `# | Phase | Type | Status
    | Spec | Plan` (status done/next/pending/claimed by <branch>), then requirements and the line of `deps-status.py`
    (repeat it, `not checked` too; change nothing; it fails → say so).
-3. **OpenBot mode:** `openbot-lead.md` (register, worktree "Overview and clean-up").
+3. **OpenBot mode:** `openbot-lead.md`, "Overview and clean-up".
 
 After display: "Open questions" (below); none → AskUserQuestion with Start/Add/Skip/Done options.
 
@@ -39,7 +39,7 @@ All phases `[x]` or `[—]` (`SKILL.md`, step 7). Several `Milestone End pending
 0. **Wait for background CI** — every SHA under `## CI` in `docs/gates/phase-<N>.md` of this
    milestone (`ci.md`): wait until none is `pending`; `red`/`timeout` → repair it first, whoever's
    phase it was; `none` stays as `- CI: none`.
-1. **Run `defaults.skills.milestone-end`** as parallel agents (if configured).
+1. **Run `defaults.skills.milestone-end`** as parallel agents.
 2. **Mandatory Parallel Block** — parallel Agent subagents, each per `gate.md`, "Analyzer dispatch" (model: `models.md`), wait for all to complete:
    - **Bug hunt** (full mode) — the whole milestone scope, all 7 lenses.
    - **Performance review** (full mode) — the milestone's changes.
@@ -47,7 +47,7 @@ All phases `[x]` or `[—]` (`SKILL.md`, step 7). Several `Milestone End pending
    - Critical findings: fix before proceeding. Non-critical: `gate.md` Step B triage, `--by "milestone <name>"`.
 3. **Mandatory: Dead-code scan** (`analyzers/dead-code.md`, quick mode).
    Show the findings; fix the safe ones, ask before larger removals.
-4. Re-run typecheck + lint (`gate.md`, "Project Commands per Stack") after any fixes from steps 2–3.
+4. Re-run typecheck + lint (`gate.md`, "Project Commands per Stack") after fixes from steps 2–3.
    **Register:** `quality-register.py verify --apply` (entries whose files are gone → `dropped: code removed`);
    read the code of each `check:` entry, `set` it `fixed: <sha>` (`git log -S`) or leave it. Then plan the
    **quality phase** (below) — never a follow-up or rework milestone. STATE.md Blockers & Risks gets
@@ -58,15 +58,14 @@ All phases `[x]` or `[—]` (`SKILL.md`, step 7). Several `Milestone End pending
    `defaults.archive` applies, `roadmap-creation.md` Align step 2); run the
    `guards:` it names, green → commit `roadmap: archive <milestone>`.
    `check` still reports `size:` → offer to move the STATE.md sections it names there too.
-6. **Show summary** — in the chat: milestone name + goal at the top, completed phases with highlights of their `docs/gates/` summaries (critical findings/fixes), then the **retrospective**: goal reached? — each `Done when:` item (else the `Goal:`) met or not, with evidence, open questions (`list --questions`) included; finding patterns — the largest keys of `list --group key` and what this milestone added; next goal — one sentence for the next milestone. UI changed → also **Show screen** with real screenshots of the changed views. Then the line of `deps-status.py`.
+6. **Show summary** — in the chat: milestone name + goal first, completed phases with highlights of their `docs/gates/` summaries (critical findings/fixes), then the **retrospective**: goal reached? — each `Done when:` item (else the `Goal:`) met or not, with evidence, open questions (`list --questions`) included; finding patterns — the largest keys of `list --group key` and what this milestone added; next goal — one sentence for the next milestone. UI changed → also **Show screen** with real screenshots of the changed views. Then the line of `deps-status.py`.
 7. Remove this milestone's `Milestone End pending:` line from STATE.md, then "Open questions" (above), then AskUserQuestion: Next milestone (Recommended), Pre-release review (if configured), Pause.
 
 ## Pause Session (`/dev pause`)
 
 1. **Write `## Handoff`** in the phase file (`state.md`), with today's date.
-2. **Commit and push:** commit the phase file as `roadmap: pause Phase N` and push the branch if it
-   has a remote.
-3. Show "Session saved. Next time, run `/dev` to resume." plus every path
+2. **Commit** the phase file as `roadmap: pause Phase N`; push the branch if it has a remote.
+3. Show "Session saved; `/dev` resumes." plus every path
    `git status --porcelain` lists, as uncommitted (lost with the worktree).
 
 ## Phase Interruption
@@ -79,7 +78,7 @@ On "stop", "cancel" or similar during an active `[~]` or `[!]` phase.
    - **Skip phase** — `[—]` with reason, next phase
    - **Do something else** — Pause Session, then the new request outside `/dev`
 3. Both keep the phase status and checked gate items.
-4. "Something else": do NOT resume on your own — only an explicit `/dev` or `/dev next` does.
+4. "Something else": resume only on an explicit `/dev` or `/dev next`.
 
 ## Debug Flow
 
@@ -91,11 +90,11 @@ Step B), the debugger flow to one subagent with `debugger.md` as its brief; then
 
 ## Skip Phase (`/dev skip`)
 
-1. Show phase to skip. AskUserQuestion: Skip with reason (Other for free text), Cancel.
+1. Show phase to skip. AskUserQuestion: Skip with reason, Cancel.
 2. Update ROADMAP.md: `[—]` + `<!-- skipped: <reason> -->`
 3. A phase file of the skipped phase on this branch: delete it.
 4. Commit.
-5. **Show the updated roadmap in the chat**, the skipped phase marked `[—]`.
+5. **Show the updated roadmap**, the skipped phase marked.
 6. Return to Session Start.
 
 ## Add Phase/Milestone (`/dev add`)
@@ -108,7 +107,7 @@ A phase that would fix register entries follows "Quality and cause phases" (belo
 
 With `defaults.flow: lean`: before the edit, apply `lean.md` "Cut" and "Acceptance criteria".
 
-Then show the roadmap, the new entry marked "new".
+Then show the roadmap, the new entry marked.
 Warn if adding to a completed milestone.
 
 ## Quality and cause phases
@@ -134,7 +133,7 @@ Register work is planned only as these two phases, never one phase per entry or 
 
 Only `[ ]` phases can move, each with its indented `  - Decisions:` line (and `  - Criteria:` block, `defaults.flow: lean`). If <2 movable: "Nothing to reorder." AskUserQuestion: which phase → which position → Edit → commit.
 
-After the commit: show the roadmap in the chat, the moved phase marked "moved".
+Then show the roadmap, the moved phase marked "moved".
 
 ## Pre-Release Review (`/dev review`)
 

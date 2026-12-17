@@ -34,6 +34,14 @@ merge with a method it forbids is answered 405 (repo_hidden: served without the 
 last repeats; default mergeable_state); update_status (HTTP status for pulls/7/update-branch, default 202;
 logs "UPDATED <expected_head_sha>"). pulls/7 reports "merged": true once a merge succeeded.
 Successful merges log a line "MERGED <sha>".
+Several PRs (a merge window): prs ({"<n>": {"head", "base", "mergeable_state", "merged", "merge_sha" (answered by the
+merge, default the head), "merge_commit_sha", "commits" (messages served by pulls/<n>/commits), "merge_status"}})
+serves pulls/<n> for every n it holds (pulls/7 too, then); a merge logs "MERGED <sha> #<n>" and, when sent,
+"MSG #<n> <commit_message as JSON>". POST pulls opens a PR (number 901, 902, ...; refs/pull/<n>/head is written into
+$FAKE_GH_ORIGIN from its head branch; logs "OPENED #<n> <head>"); PATCH pulls/<n> logs "CLOSED #<n>".
+checks_by_sha ({sha: checks_seq entry}) overrides checks_seq for that commit; checks_bad_file (a path): a commit
+whose tree in $FAKE_GH_ORIGIN holds it is FAILURE, any other SUCCESS. wf_runs (list) is served by
+actions/workflows/<id>/runs.
 """
 import json
 import os
@@ -102,7 +110,7 @@ path, i, fields = None, 1, {}
 while i < len(args):
     if args[i] in ("-X", "-H"):
         i += 2
-    elif args[i] == "-f":
+    elif args[i] in ("-f", "-F"):
         k, _, v = args[i + 1].partition("=")
         fields[k] = v
         i += 2
@@ -152,6 +160,48 @@ elif re.fullmatch(r"repos/[^/]+/[^/]+", path):
     if st.get("repo_hidden"):  # a token that may merge but not see the settings: the fields are missing
         emit(200, {"name": "origin"})
     emit(200, st.get("repo", {"allow_squash_merge": True, "allow_merge_commit": True, "allow_rebase_merge": True}))
+elif re.fullmatch(r"repos/[^/]+/[^/]+/pulls", path) and "POST" in args:
+    import subprocess
+    n = 901 + st.get("opened", 0)
+    st["opened"] = st.get("opened", 0) + 1
+    origin = os.environ["FAKE_GH_ORIGIN"]
+    head = subprocess.run(["git", "-C", origin, "rev-parse", f"refs/heads/{fields['head']}"], capture_output=True,
+                          text=True).stdout.strip()
+    subprocess.run(["git", "-C", origin, "update-ref", f"refs/pull/{n}/head", head], check=True)
+    st.setdefault("prs", {})[str(n)] = {"head": head, "base": fields.get("base", "main")}
+    save()
+    with open(os.environ["FAKE_GH_LOG"], "a") as f:
+        f.write(f"OPENED #{n} {fields['head']}\n")
+    emit(201, {"number": n, "head": {"sha": head}})
+elif re.fullmatch(r"repos/[^/]+/[^/]+/pulls/\d+", path) and "PATCH" in args:
+    with open(os.environ["FAKE_GH_LOG"], "a") as f:
+        f.write(f"CLOSED #{path.rsplit('/', 1)[1]} {fields.get('state')}\n")
+    emit(200, {"state": fields.get("state")})
+elif re.fullmatch(r"repos/[^/]+/[^/]+/pulls/\d+/commits", path):
+    p = st["prs"][path.split("/")[-2]]
+    emit(200, [{"commit": {"message": m}} for m in p.get("commits", ["phase"])][(page - 1) * per:page * per])
+elif re.fullmatch(r"repos/[^/]+/[^/]+/pulls/\d+", path) and path.rsplit("/", 1)[1] in st.get("prs", {}):
+    p = st["prs"][path.rsplit("/", 1)[1]]
+    emit(200, {"head": {"sha": p["head"]}, "base": {"ref": p.get("base", "main"), "sha": p.get("base_sha", BASE_SHA)},
+               "mergeable_state": p.get("mergeable_state", "clean"), "merged": bool(p.get("merged")),
+               "merge_commit_sha": p.get("merge_commit_sha"), "title": p.get("title", f"PR {path.rsplit('/', 1)[1]}")})
+elif re.fullmatch(r"repos/[^/]+/[^/]+/pulls/\d+/merge", path) and path.split("/")[-2] in st.get("prs", {}):
+    n = path.split("/")[-2]
+    p = st["prs"][n]
+    method = fields.get("merge_method", "merge")
+    flag = {"squash": "allow_squash_merge", "merge": "allow_merge_commit", "rebase": "allow_rebase_merge"}[method]
+    if (st.get("repo") or {}).get(flag, True) is False:
+        emit(405, message={"squash": "Squash merges", "merge": "Merge commits", "rebase": "Rebase merges"}[method]
+             + " are not allowed on this repository.")
+    if p.get("merge_status"):
+        emit(p["merge_status"], message=p.get("merge_msg", "Pull Request is not mergeable"))
+    p["merged"] = True
+    save()
+    with open(os.environ["FAKE_GH_LOG"], "a") as f:
+        f.write(f"MERGED {fields.get('sha')} #{n}\n")
+        if "commit_message" in fields:
+            f.write(f"MSG #{n} {json.dumps(fields['commit_message'])}\n")
+    emit(200, {"merged": True, "sha": p.get("merge_sha", fields.get("sha"))})
 elif re.fullmatch(r"repos/[^/]+/[^/]+/pulls/7", path):
     emit(200, {"head": {"sha": pop("head_seq")}, "base": {"ref": pop("base_seq") if "base_seq" in st else st.get("base", "main"), "sha": pop("base_sha_seq") if "base_sha_seq" in st else BASE_SHA},
                "mergeable_state": pop("mergeable_seq") if "mergeable_seq" in st else st.get("mergeable_state", "clean"),
@@ -192,7 +242,16 @@ elif re.fullmatch(r"repos/[^/]+/[^/]+/pulls/7/merge", path):
         f.write(f"MERGED {fields.get('sha')}\n")
     emit(200, {"merged": True, "sha": fields.get("sha")})
 elif re.fullmatch(r"repos/[^/]+/[^/]+/commits/[0-9a-f]+/check-runs", path):
-    s = pop("checks_seq")
+    commit = path.split("/")[-2]
+    if st.get("checks_bad_file"):
+        import subprocess
+        bad = subprocess.run(["git", "-C", os.environ["FAKE_GH_ORIGIN"], "cat-file", "-e",
+                              f"{commit}:{st['checks_bad_file']}"], capture_output=True).returncode == 0
+        s = "FAILURE" if bad else "SUCCESS"
+    elif commit in st.get("checks_by_sha", {}):
+        s = st["checks_by_sha"][commit]
+    else:
+        s = pop("checks_seq")
     ok = {"status": "completed", "conclusion": "success"}
     if isinstance(s, list):  # check runs as given (name, status, conclusion, app)
         st["last_ok"] = [r.get("name") for r in s if r.get("conclusion") == "success"]
@@ -247,6 +306,9 @@ elif re.fullmatch(r"repos/[^/]+/[^/]+/contents/\.github/workflows/[^/]+", path):
         emit(500, message="boom")
     import base64
     emit(200, {"type": "file", "name": name, "encoding": "base64", "content": base64.b64encode(text.encode()).decode()})
+elif re.fullmatch(r"repos/[^/]+/[^/]+/actions/workflows/[^/]+/runs", path):
+    runs = st.get("wf_runs", [])
+    emit(200, {"total_count": len(runs), "workflow_runs": runs[(page - 1) * per:page * per]})
 elif re.fullmatch(r"repos/[^/]+/[^/]+/actions/runs", path):  # --follow-deploy: runs_seq, one per query, last repeats
     if "runs_seq" not in st:
         emit(500, message="boom")
