@@ -47,7 +47,7 @@ dependencies not installed) → fall back to an installed `next-best-practices` 
 
 | Changed files | Condition | Skill | Checks |
 |-------------------|-----------|-------|-------|
-| `app/**`, `src/app/**`, `pages/**`, `src/pages/**`, `next.config.*` | `nextjs` in `$TECH_STACKS` | Next.js docs (see "Next.js" above) | Next.js patterns (RSC boundaries, metadata, route handlers) |
+| `app/**`, `src/app/**`, `pages/**`, `src/pages/**`, `next.config.*` | `nextjs` in `$TECH_STACKS` | Next.js docs ("Next.js" above) | Next.js patterns (RSC boundaries, metadata, route handlers) |
 | `src/components/**` with shadcn imports | `shadcn` in `$TECH_STACKS` | `shadcn` | Usage, missing variants, accessibility |
 | Web UI files (`*.tsx`, `*.jsx`, `*.svelte`, `*.vue`, `*.astro`, `*.html`, `*.css`, `*.scss`, `*.less`), SwiftUI/UIKit views, `*.xaml`, Android layouts and Compose screens | UI files changed, either tier | Accessibility review (`analyzers/accessibility.md`) | Missing ARIA labels, contrast, keyboard navigation, screen-reader support, target size |
 | `src/db/migrations/**`, SQL files, schema changes | `postgres` in `$TECH_STACKS` | `pg:design-postgres-tables` | Indexing, constraints, type choices |

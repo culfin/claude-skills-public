@@ -30,13 +30,13 @@ loading, empty, and error states: `states.md`.
 - Modals trap focus while open, close on Escape, and return focus to the
   trigger when closed.
 - A skip link to the main content is the first focusable element.
-- Every hover interaction also works on focus and on tap; nothing essential is
+- Every hover interaction also works on focus and tap; nothing essential is
   hover-only.
 
 ## Contrast and colour
 
-- Text contrast at least 4.5:1; large text (24 px, or 18.66 px bold) at least
-  3:1; UI component boundaries and meaningful graphics at least 3:1.
+- Text contrast at least 4.5:1; large text (24 px, or 18.66 px bold), UI
+  component boundaries and meaningful graphics at least 3:1.
 - Check contrast in light and dark themes separately.
 - Never encode meaning in colour alone; add text, an icon, or a pattern.
 - Theme with CSS custom properties; declare `color-scheme`; respect
@@ -88,7 +88,7 @@ loading, empty, and error states: `states.md`.
   third-party origins.
 - Split JavaScript by route and by rarely used feature.
 - Virtualise lists beyond a few hundred rows.
-- Acknowledge every action immediately (see `states.md#loading`).
+- Acknowledge every action immediately (`states.md#loading`).
 
 ## Motion
 
@@ -96,8 +96,7 @@ loading, empty, and error states: `states.md`.
   changes instant or as a fade.
 - Animate `transform` and `opacity` only; avoid animating layout properties.
 - Nothing flashes more than three times per second (SC 2.3.1).
-- Motion explains a change; no motion
-  purely for decoration in product UI.
+- Motion explains a change; none is purely decorative in product UI.
 
 ## Checklist
 

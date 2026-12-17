@@ -28,8 +28,8 @@ applies everywhere (iPhone is the baseline); device sections add differences.
 - Respect Reduce Motion, Bold Text, Increase Contrast, and Reduce Transparency.
 - Every gesture has a visible alternative (button or menu item); system
   gestures are never overridden.
-- Touch targets 44×44 pt per Apple's guidance; treat smaller as a hint and
-  anything below 24×24 pt as a finding.
+- Touch targets 44×44 pt per Apple's guidance; smaller is a hint,
+  below 24×24 pt a finding.
 
 ## Shared: components and patterns
 

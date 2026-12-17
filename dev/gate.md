@@ -4,7 +4,7 @@ The gate cannot be skipped or configured away.
 
 ## Project Commands per Stack
 
-Step D runs typecheck, lint, test and build — **only what the project configures**: a missing linter or type checker is "not configured"; all that runs must be green.
+Step D runs typecheck, lint, test and build — **only what the project configures** (no linter or type checker: "not configured"); all that runs must be green.
 Order: the CI workflow, `Makefile`/`justfile` targets, package scripts
 (`package.json`, `pyproject.toml`, `composer.json`), then the standard command of each tool the
 project configures or its stack always has (TypeScript without a typecheck script: `$PM tsc --noEmit`). `$PM` from the lock file: `pnpm-lock.yaml`, `bun.lock(b)`, `yarn.lock`; else `npm`.
@@ -66,19 +66,20 @@ The rollback check and smoke test also apply whenever `gate-tier.py` names `DB c
 <!-- Step A, always -->
 - [ ] Diff review
 - [ ] Spec checker
-<!-- Step A, conditional: per the Step A table -->
+<!-- Step A, conditional -->
 - [ ] Security review
 - [ ] Tech-Stack Review: Next.js docs
-- [ ] Tech-Stack Review: <stack id>  <!-- one per matching stack except `nextjs` (item above) -->
+- [ ] Tech-Stack Review: <stack id>  <!-- one per matching stack except `nextjs` -->
 - [ ] Performance review
 - [ ] Accessibility review
 - [ ] Taste pre-flight
 - [ ] UX review
-- [ ] Polish review                <!-- web UI -->
+- [ ] Polish review
 - [ ] Design check
-- [ ] Second opinion: codex diff      <!-- "Codex" -->
-<!-- Steps B and C, only when Step B ran (which items: Step B, Step C) -->
+- [ ] Second opinion: codex diff
+<!-- Steps B and C, only when Step B ran -->
 - [ ] Fix review
+- [ ] Security review — final
 - [ ] Similar-bugs scan
 - [ ] Second opinion: codex fix
 <!-- Step D and closing, always; Build and E2E: not for `@type: docs` with a `*.md`-only diff (Phase Types) -->
@@ -93,8 +94,7 @@ The rollback check and smoke test also apply whenever `gate-tier.py` names `DB c
 **Evidence rules:**
 - **A checkmark carries its evidence and the state it ran on:**
   `- [x] Typecheck + lint + tests — 0 errors, 412 passed @3f9c2a1b7d04`. Tick it right after the
-  check with `python3 "$DEV_DIR/scripts/check-evidence.py" mark "<item>" "<evidence>"`. No evidence, no
-  checkmark. **Test items name how
+  check: `python3 "$DEV_DIR/scripts/check-evidence.py" mark "<item>" "<evidence>"`. **Test items name how
   many tests ran,** per suite (`unit 412 passed, e2e 18 passed`), or `no tests configured`.
 - A trigger that does not fire → the item is not listed.
 - **Skipped is closed, never passed.** Only Taste pre-flight, UX review, Polish review
@@ -102,8 +102,8 @@ The rollback check and smoke test also apply whenever `gate-tier.py` names `DB c
   or tool they need is missing (design sources under `$DEV_DESIGN_DIR`, a stack source under
   `$DEV_STACK_DIR` or bundled docs, a skill not installed), and Second
   opinion items without substitute:
-  `- [x] Polish review — skipped: vibepolish not installed`. Such an item does not block the phase, never
-  counts as "no findings", and is listed under "Skipped checks" in the gate summary.
+  `- [x] Polish review — skipped: vibepolish not installed`. It does not block the phase, never
+  counts as "no findings", and is listed under the gate summary's "Skipped checks".
 - **Evidence belongs to one state of the code.** After a fix, the Step A review items stay valid
   while a checked `Fix review` carries the current state.
   Typecheck + lint + tests, Base run, Production Build, E2E Tests, Similar-bugs scan, Fix
@@ -161,10 +161,10 @@ criteria, else the ROADMAP.md phase description; none → item closed as "no spe
 the acceptance criteria (C1, C2, …) and returns a verdict table first —
 `C1 | met / not met / untested | test name or file:line` — then its findings, each with a quote of the requirement: (a) required but missing or partial, (b) implemented but not
 required, (c) implemented but probably wrong, (d) acceptance criterion without a test. (a), (c), (d)
-are critical, (b) is a note. For each (d) it writes the test and **sees it red once** (break the
-checked code, test red, restore, test green) and returns the test as a patch with that evidence.
+are critical, (b) is a note. For each (d) it writes the test, **sees it red once** (break the
+checked code, test red, restore, test green) and returns it as a patch with that evidence.
 Dispatch it with `isolation: "worktree"` (an OpenBot task: `runtime.md`, "Subagent worktrees"), the phase HEAD sha and, as a second file, `git diff HEAD` plus untracked files: it
-first runs `git checkout --detach <sha>`,
+runs `git checkout --detach <sha>`,
 then applies only that second file.
 Patch saved: `git worktree remove --force <path>`, `git branch -D` its own agent branch only. Simplicity never removes a
 requirement: a dropped criterion, error handling, trust-boundary validation, or security or
@@ -200,12 +200,14 @@ substitute counts (same analyzer in another subagent, or an equivalent tool), ne
   non-sensitive finding: `build-chain.py --attempt <1/2>` first) with the Spec checker's test patches; it follows `receiving-code-review`.
   Never the main session's own edits, not even one line (`hooks/lead-edit-check.py` denies them).
   Lowering the floor (skipping a test, loosening a check) is not a fix. An unclear cause (finding or red run): the fix agent follows `superpowers:systematic-debugging`.
-- **Fix review** — then rerun only the analyses that had a critical finding or whose area the fix touches, with the
+- **Fix review** — rerun only the analyses that had a critical finding or whose area the fix touches, with the
   requirement (a weakened criterion is critical), each only on the diff since the `@state` it last reviewed (unclear: the wave's),
   untracked files included: `git diff <that @state> $(python3 "$DEV_DIR/scripts/check-evidence.py" id)`.
   Each open finding goes into one prompt to confirm closed; the Spec checker judges only their criteria and those the diff
   touches; its other verdicts stand. Add `- [ ] Fix review` (and
   `- [ ] Similar-bugs scan` if a defect was fixed) now; tick Fix review with the merged result.
+  Its Security rerun: capable, sensitive too (`Security review (round <k>, capable: <subject>)`), new findings critical.
+  Sensitive: `Security review — final` (critical) once, after the last round, on the whole phase diff; never repeated.
 - A Fix review with a new critical finding (by its triage too) starts the next round k (fix dispatches run + 1). In a
   fixed finding's area it is that finding's next attempt (`models.md` tier). A red run always blocks.
 - **Rounds run until nothing critical is open: no limit, halt or question about going on.** None of it goes to the
@@ -229,7 +231,7 @@ input. Codex first: `runtime.md`. A confirmed twin goes back through Step B; com
    **Each run is a Shell runner's** (`runner.md`), all in one message: a `heavy run` (`runtime.md`) you start in the background and
    a runner reads its log and exit code at the end, never you; any other command it runs in the foreground. Tick from its `CMD`
    counts if its `STATE` equals your `check-evidence.py id` now; red: its `FAILED` and `ERRORS` go into the fix dispatch.
-   Before `[gate-pass]` also run `python3 "$DEV_DIR/scripts/floor-guard.py" --base <phase base>` (`--root` as for the tier); its result
+   Before `[gate-pass]` run `python3 "$DEV_DIR/scripts/floor-guard.py" --base <phase base>` (`--root` as for the tier); its result
    (`floor-guard: 0 critical` or the list) joins that evidence. A critical finding blocks: undo it (`guard-…`: add the self-test or glob instead),
    or record it in `.floor-guard-allow` with the reason after the user's explicit approval. Notes
    (type or lint suppressions) never block; list them in the gate summary.

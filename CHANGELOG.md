@@ -2,6 +2,32 @@
 
 Why things changed, not just what. Rules in the skills stay free of history; it lives here.
 
+## v4.107.0 — 2026-12-17
+
+**The fable Security review runs twice per phase at most; after the gate the session hands the wait to sonnet.** In one
+health-data project about 20 fable Security reviews ran in two days, one per fix round (phases had 7–13 rounds), and
+the opus session spent its post-gate stretch waiting for CI. Now a sensitive phase gets fable at Step A and once as
+`Security review — final` on the whole phase diff after the last round; reruns in fix rounds run on opus
+(`Security review (round <k>, capable: <subject>)`) and their new findings stay critical. After `[gate-pass]` a
+`Post-gate handoff` helper on standard pushes, opens the PR and waits for CI; it edits nothing, so red CI or a needed
+code change comes back to the session as a normal repair. The model hook enforces both (fable plus a named fix round is
+denied, a post-gate helper above standard is denied). Budget-neutral trims in about 20 files pay for the new lines.
+Eval (`claude plugin eval`, sonnet, opus judge, 9 runs per case and arm):
+
+| Case | Old | New |
+|---|---|---|
+| Step A on a sensitive phase (fable) | 9/9 | 9/9 |
+| fix round 2: Security rerun on opus | 0/9 | 9/9 |
+| after the last round: one final fable review | 0/9 | 9/9 |
+| after the gate: wait on sonnet | 0/9 | 9/9 |
+| new critical finding in a fix round (guard) | 9/9 | 9/9 |
+| red CI after the gate: normal repair (guard) | 8/9 | 8/9, final wording 9/9 |
+
+Two guard graders were made stricter about the skill's own rules before the final count, the same for both arms:
+attempt 1 of a sensitive fix is sonnet, and a Fix review is the rerun of the analyses that found the defect. Cost per
+eval run stayed within ±10 %; the saving is in real phases: fable reviews per phase fall from 1 + rounds to 2, and the
+post-gate stretch moves from opus to sonnet.
+
 ## v4.106.0 — 2026-12-17
 
 **An analyzer's reply is only the contract block, and each free-text slot carries a word cap.** Analyzer and fix

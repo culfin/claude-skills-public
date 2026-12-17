@@ -40,7 +40,7 @@ All phases `[x]` or `[—]` (`SKILL.md`, step 7). Several `Milestone End pending
    milestone (`ci.md`): wait until none is `pending`; `red`/`timeout` → repair it first, whoever's
    phase it was; `none` stays as `- CI: none`.
 1. **Run `defaults.skills.milestone-end`** as parallel agents.
-2. **Mandatory Parallel Block** — parallel Agent subagents, each per `gate.md`, "Analyzer dispatch" (model: `models.md`), wait for all to complete:
+2. **Mandatory Parallel Block** — parallel subagents, each per `gate.md`, "Analyzer dispatch" (model: `models.md`), wait for all to complete:
    - **Bug hunt** (full mode) — the whole milestone scope, all 7 lenses.
    - **Performance review** (full mode) — the milestone's changes.
    - **Security review** (full mode) — the whole milestone scope (cross-cutting risks).

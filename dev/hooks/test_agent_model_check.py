@@ -690,5 +690,36 @@ class PrueflastBrake(unittest.TestCase):
             self.assertEqual((code, out), (0, None), extra)
 
 
+class SparModus(unittest.TestCase):
+    """v4.107.0 (owner 2026-12-17, "Fable-Sicherheitsprüfung, Hauptsitzungen auf Sonnet"): a Security review in a fix
+    round is capable (opus) even for a sensitive subject; fable only at Step A and once as `Security review — final`.
+    The post-gate handoff (push, PR, CI wait) is standard tier."""
+
+    def reason(self, d, m):
+        code, out = run(call(description=d, prompt="x", model=m))
+        self.assertEqual(code, 0)
+        return out["hookSpecificOutput"]["permissionDecisionReason"] if out else None
+
+    def test_fable_security_review_in_a_fix_round_is_denied(self):
+        for d in ("Security review (round 3, critical: health data)", "Security review (fix round 2, critical: sign-in)",
+                  "Gate: Security review (round 7, sensitive: payments)", "Security review (Fixrunde 4, critical: health data)"):
+            got = self.reason(d, "fable")
+            self.assertIn("DEV-SECURITY-ROUND", got or "", d)
+
+    def test_opus_security_review_in_a_fix_round_passes(self):
+        for d in ("Security review (round 3, capable: health data)", "Security review (fix round 2, capable: sign-in)"):
+            self.assertIsNone(self.reason(d, "opus"), d)
+
+    def test_step_a_and_final_security_review_keep_fable(self):
+        for d in ("Security review (critical: health data)", "Security review — final (critical: health data)",
+                  "Security review final (critical: sign-in)"):
+            self.assertIsNone(self.reason(d, "fable"), d)
+
+    def test_post_gate_handoff_is_standard(self):
+        for m in ("opus", "fable"):
+            self.assertIn("models.md", self.reason("Post-gate handoff (phase 9)", m) or "")
+        self.assertIsNone(self.reason("Post-gate handoff (phase 9)", "sonnet"))
+
+
 if __name__ == "__main__":
     unittest.main()

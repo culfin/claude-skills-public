@@ -2,8 +2,8 @@
 
 Source: see NOTICE.md (condensed and rephrased from ehmo/platform-design-skills, MIT).
 
-Material Design 3 and Android platform rules an implementer or reviewer needs
-most often, for Jetpack Compose and View-based apps.
+Most-used Material Design 3 and Android platform rules, for Jetpack Compose
+and View-based apps.
 
 ## Theming and colour
 
@@ -16,8 +16,8 @@ most often, for Jetpack Compose and View-based apps.
   `tertiary` only as a sparing accent.
 - Light and dark themes both ship; dark surfaces use tonal elevation, not pure
   black. Offer a System / Light / Dark choice in settings.
-- Generate custom palettes from a seed colour with the Material tooling rather
-  than picking tones by hand.
+- Generate custom palettes from a seed colour with the Material tooling, not
+  by hand.
 
 ## Navigation
 
@@ -71,7 +71,7 @@ most often, for Jetpack Compose and View-based apps.
 - Every tappable element has a ripple; long press is never the only way to
   reach a feature and gives haptic feedback.
 - Swipe-to-dismiss is undoable or confirmed.
-- Acknowledge every action immediately (see `states.md#loading`).
+- Acknowledge every action immediately (`states.md#loading`).
 
 ## Accessibility
 

@@ -35,7 +35,7 @@ startable → say why; screenshot-based analyses report `skipped: app not runnin
 
 ## 3. Analyses — parallel read-only subagents
 
-Load only the `design/INDEX.md` rows that match the scope, never the whole index:
+Load only the `design/INDEX.md` rows that match the scope:
 
 | Scope has | INDEX row | Used by |
 |---|---|---|

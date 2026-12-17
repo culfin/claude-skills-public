@@ -63,6 +63,10 @@ triage, research subagents) that it is enforced here instead of only written dow
   agent naming attempt 4 or higher is denied unless it is the fix at the cause: the reason says a new finding is attempt 1
   and sends the fourth try at one finding to the root-cause pass. A `fork` in a /dev session is denied too: it can
   name no model, inherits the session's (fable there) and its whole context; three review sweeps ran so.
+- v4.107.0 (owner 2026-12-17, "Fable-Sicherheitsprüfung"): one health-data project ran ~20 fable Security reviews in two
+  days, one per fix round. A Security review naming a fix round (`round <k>`, `fix round`, `Fixrunde`) on fable is denied
+  (`DEV-SECURITY-ROUND`): fix rounds rerun it on opus; fable stays for Step A and `Security review — final`. A
+  `Post-gate handoff` (push, PR, CI wait) is standard tier like the Diff review.
 - `effort` is not required: the hook input has no tool schema or host version, and hosts without the
   parameter (Claude Code before 2.1.292, Codex) could never satisfy it. The deny reason names the tier's effort.
 - `subagent_type: "fork"` passes outside a /dev session: a fork always runs on the parent's model and ignores `model`.
@@ -128,6 +132,12 @@ FORK_REASON = ("DEV-FORK: no `fork` in a /dev session: a fork names no model, in
                "whole context (models.md: name a model in every dispatch). Dispatch the same work as `general-purpose` "
                "with its role, model and reason in `description` and a prompt that carries only what it needs (files, diff, findings).")
 
+SECURITY_ROUND_REASON = ("DEV-SECURITY-ROUND: a Security review in a fix round runs on the capable tier, sensitive too "
+                         "(models.md, gate.md Step B): retry the same call with `model: opus`, `effort: high`, described as "
+                         "`Security review (round <k>, capable: <subject>)`. Fable runs it only at Step A and once as "
+                         "`Security review — final` on the whole phase diff after the last round.")
+FIX_ROUND_NAMED = re.compile(r"\b(?:fix[-\s]*)?r(?:ou|u)nde?\s*\d+|\bfix[-\s]*r(?:ou|u)nde?\b|\bfixrunde", re.I)
+
 # Real exempt roles: /dev debug, the Security review itself, a Spec checker with a Domain model. Each is read from
 # the role's own position, not from a word anywhere in the description.
 DEBUG_ROLE = re.compile(r"^\W*debug|\bdev\s+debug", re.I)
@@ -158,7 +168,7 @@ HARD_STANDARD = re.compile(
     r"^[\s\d.:#()/-]*implement"                       # Implementer: "Implement Phase 12", "4.4 Implement …"
     r"|\b(?:task|diff)\s+review\b|\breview\s+of\s+(?:the\s+)?diff\b"
     r"|\bexplor(?:e|ation|ing)\b|\bresearch\b|\bspec[-\s]?check(?:er|s|ing)?\b"
-    r"|\btriage\b",
+    r"|\btriage\b|\bpost[-\s]?gate\b",
     re.I)
 SOFT_STANDARD = re.compile(
     r"\b(?:performance|tech[-\s]?stack|accessibility|a11y|ux|polish|design)\s+review\b"
@@ -449,6 +459,8 @@ def main():
             deny(chain)
             return
         reason = effort_reason(inp, desc)
+        if not reason and FABLE.search(model) and SECURITY_ANYWHERE.search(desc) and FIX_ROUND_NAMED.search(desc):
+            reason = SECURITY_ROUND_REASON
         if not reason and EXPENSIVE.search(model):
             if explore_type(inp):
                 reason = EXPLORE_REASON
