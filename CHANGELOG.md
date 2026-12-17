@@ -2,6 +2,22 @@
 
 Why things changed, not just what. Rules in the skills stay free of history; it lives here.
 
+## v4.108.0 — 2026-12-17
+
+**The fix dispatch ends with a fixed reply format.** Without one, the fix agent's report often left out a finding's
+status, the commit or the test counts, so the lead had to read the diff or ask again. The prompt now ends with one
+line per finding (`fixed|open`, file and lines, change, test red→green), `COMMIT:`, `VERIFIED:` and `CONCERNS:`. The
+owner raised the budget for it by 35 words (hot path 7300 → 7335, total 40830 → 40865). Eval (`claude plugin eval`,
+sonnet, opus judge, 9 runs per arm):
+
+| Case | Reply tokens old → new | Quality old → new |
+|---|---|---|
+| fix agent (4 findings) | 296 → 299 | all fixed 9/9 → 9/9; reply usable 4/9 → 9/9 |
+| phase review (guard) | 699 → 706 | bugs found 9/9 → 9/9; findings in the table 7/9 → 7/9 |
+| fix review (guard) | 570 → 576 | open + new bug 9/9 → 9/9; closes F1–F3 8/9 → 9/9; evidence 9/9 → 8/9 (split judge vote; the analyzers do not read `gate.md`) |
+
+Cost per fix-agent run fell from $0.18 to $0.13.
+
 ## v4.107.1 — 2026-12-17
 
 **The container-runtime test of `machine.py` no longer depends on the Python build.** It names its fake listener

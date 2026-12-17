@@ -1844,6 +1844,13 @@ class DevDocsTests(unittest.TestCase):
         self.assertIn("last line `Jetzt: <what runs or is awaited>`", lead)
         self.assertIn("then open questions as cards (multi-select only when options combine)", lead)
 
+    def test_fix_dispatch_ends_with_the_reply_format(self):
+        # Eval 2026-12-17: without a reply format the fix agent's report missed status, commit or test counts (4/9 usable).
+        gate = " ".join(text("gate.md").split())
+        for needle in ('Its prompt ends: "Reply with only: per finding `F<n>: fixed|open',
+                       "`COMMIT: none — <reason>`", "`VERIFIED: <command>: <pass>/<total>`", "`CONCERNS: none`"):
+            self.assertIn(needle, gate)
+
     def test_word_budget(self):
         # Keep /dev lean: hot path read on every phase (models.md included since v4), whole skill not above v2.
         def words(f):
@@ -1864,9 +1871,10 @@ class DevDocsTests(unittest.TestCase):
         # findings-register rebuild, packages 1 and 2 (owner decision 2026-12-05).
         # v4.73.0 (owner 2026-12-13): Codex reviews first lives in runtime.md (total 40500 → 40700); the hot path stays.
         # v4.103.0 (owner 2026-12-16): the lead's no-defer, evidence-placement and quiet-report rules (40700 → 40830).
-        msg = f"hot path {hot}/7300, total {total}/40830; largest: {sizes[:5]}"
-        self.assertLessEqual(hot, 7300, msg)
-        self.assertLessEqual(total, 40830, msg)
+        # v4.108.0 (owner 2026-12-17): the fix agent's reply format, +35 (hot path 7300 → 7335, total 40830 → 40865).
+        msg = f"hot path {hot}/7335, total {total}/40865; largest: {sizes[:5]}"
+        self.assertLessEqual(hot, 7335, msg)
+        self.assertLessEqual(total, 40865, msg)
 
 
 if __name__ == "__main__":

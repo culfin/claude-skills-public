@@ -198,6 +198,7 @@ substitute counts (same analyzer in another subagent, or an equivalent tool), ne
   (`commands.md`, "Quality and cause phases"). Hand-overs → `## Traps`.
 - **All critical findings go to one foreground fix dispatch** (model per `models.md`; attempts 1 and 2 of a
   non-sensitive finding: `build-chain.py --attempt <1/2>` first) with the Spec checker's test patches; it follows `receiving-code-review`.
+  Its prompt ends: "Reply with only: per finding `F<n>: fixed|open — <file:lines> — <change>; test <name> red→green`; `COMMIT: <sha> <subject>` or `COMMIT: none — <reason>`; `VERIFIED: <command>: <pass>/<total>`; `CONCERNS: <one line each>` or `CONCERNS: none`."
   Never the main session's own edits, not even one line (`hooks/lead-edit-check.py` denies them).
   Lowering the floor (skipping a test, loosening a check) is not a fix. An unclear cause (finding or red run): the fix agent follows `superpowers:systematic-debugging`.
 - **Fix review** — rerun only the analyses that had a critical finding or whose area the fix touches, with the
