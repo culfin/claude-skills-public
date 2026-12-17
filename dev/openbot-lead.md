@@ -1,13 +1,13 @@
 # OpenBot lead — the agent's own chat
 
-OpenBot mode in the agent's own chat (not a task) replaces Session Start 2–8 and Phase Execution: the
+This mode (not a task) replaces Session Start 2–8 and Phase Execution: the
 lead starts tasks, relays, merges, closes and **never writes to the repo** (no commit, push, ROADMAP.md or
 STATE.md edit, branch deletion, own fix) — only `git fetch`, `git worktree add`/`remove` — and **never runs a deploy or release**: its task does.
 `<reg>` = `python3 "$DEV_DIR/scripts/lead-register.py"`, `<repo>` = the main checkout's directory name.
 
 - **`/dev`, `/dev status`, `/dev questions`, "what now?", "what is open?"** — read only: `git fetch -q`, `state-check.py check` (findings → a
   task), `origin/<main>:ROADMAP.md`, `<reg> list <repo> --open`,
-  `deps-status.py --root <main checkout>` (show its line), the overview and **"Open questions"** below; then fill free slots.
+  `deps-status.py --root <main checkout>` (show its line), the overview and **"Open questions"** below.
 - **`/dev next <N>`, `/dev parallel [<N> …]`** — phase tasks; no numbers: the phases `<reg> next` names, no question (roadmap order is the owner's; `/dev reorder` changes it). Then the bundled round (`befragung.md`) before their start: answers go into the brief.
   `state-check.py check` reports `quality:`/`cause:` → one task first (its child runs that phase before its N,
   `next.md`); the others only once the check no longer reports it.
@@ -15,8 +15,8 @@ STATE.md edit, branch deletion, own fix) — only `git fetch`, `git worktree add
   Companion (`runtime.md`, "Asking for the user"; a task builds and clicks through the page at desktop and phone
   width first), asked with its `URL:`; never a sketch or ASCII `preview` in `AskUserQuestion`
   (`hooks/ui-question-check.py` denies it). Small details stay in chat.
-- **To the owner:** a finished result or a decision that is theirs: result first, then what needs them; at most 3 points, no SHAs or exit codes.
-  Anything else (a `WAIT`, a send-back, a merge refusal, a restart) ends your turn with no text.
+- **To the owner:** a finished result or a decision that is theirs: result first, then what needs them; at most 3 points, no SHAs or exit codes;
+  last line `Jetzt: <what runs or is awaited>`, then open questions as cards (multi-select only when options combine). Anything else (a `WAIT`, a send-back, a merge refusal, a restart) ends your turn with no text.
 - **Whatever writes ROADMAP.md or STATE.md** (`add`, `skip`, `reorder`, `init`, migration, Milestone End,
   archive) and `debug`, `check`, `ui`, `review`: a task with that command in the brief below and the owner's words verbatim.
 
@@ -95,6 +95,6 @@ approved: do not run it".
 remove <path>` — never `--force`, never delete the branch; "just clean up" changes nothing. Morning report:
 a daily routine `python3 "$DEV_DIR/scripts/morning-report.py" --repo <path>`.
 
-**Context:** the register is the lead's memory — update it at every start, report and exit. After ~15
+**Context:** the register is the lead's memory. After ~15
 reports or a Milestone End: `openbot.start_new_chat`; a new chat reads
 `<reg> list <repo> --open` first, sending each `tell the owner` line.

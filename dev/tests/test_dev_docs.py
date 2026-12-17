@@ -969,6 +969,13 @@ class DevDocsTests(unittest.TestCase):
         self.assertIn("The dispatcher does not read this file", contract)
         self.assertNotIn("Set the model explicitly", contract)
 
+    def test_analyzer_reply_is_a_word_capped_block(self):
+        # Eval 2026-12-17: per-slot word caps and "whole reply is this block" cut analyzer replies ~20%.
+        contract = text("analyzers/CONTRACT.md")
+        for needle in ("Your whole reply is this block", "has at most n words", "Prior: <fix mode:",
+                       "<finding …20>", "failing input → result …30>", "<fix …15>"):
+            self.assertIn(needle, contract)
+
     def test_stack_detection_runs_the_script_with_a_reported_fallback(self):
         # v4.5.0: detection is mechanical; the index stays the list, the script reads it.
         step = text("SKILL.md").split("3. **Detect tech stack**", 1)[1].split("\n4. ", 1)[0]
@@ -1803,7 +1810,7 @@ class DevDocsTests(unittest.TestCase):
         # gate checklist) at length to the owner instead of sending it back. Eval old/new: back-to-task 7/9 -> 9/9, short 0/9 -> 7/9.
         lead = " ".join(text("openbot-lead.md").split())
         self.assertIn("Exit 3, 4, 6: `merge-end` messages the task, not the owner; its next `DONE` restarts the helper.", lead)
-        self.assertIn("result first, then what needs them; at most 3 points, no SHAs or exit codes.", lead)
+        self.assertIn("result first, then what needs them; at most 3 points, no SHAs or exit codes;", lead)
         reg = text("scripts/lead-register.py")
         self.assertIn("has no `## Quality Gate` ", reg)
         self.assertIn("not the owner: its next DONE starts the merge again", reg)
@@ -1830,6 +1837,12 @@ class DevDocsTests(unittest.TestCase):
         self.assertIn("`Security review — final` (critical) once, after the last round, on the whole phase diff; never repeated", g)
         self.assertIn("`Post-gate handoff` subagent on **standard**", r)
         self.assertIn("It edits nothing: red CI, a conflict or a code change → it stops with its verdict; you repair", r)
+
+    def test_lead_ends_owner_messages_with_now_line_and_cards(self):
+        # Owner 2026-12-17: every message ends with what runs or what is awaited; open questions as option cards.
+        lead = " ".join(text("openbot-lead.md").split())
+        self.assertIn("last line `Jetzt: <what runs or is awaited>`", lead)
+        self.assertIn("then open questions as cards (multi-select only when options combine)", lead)
 
     def test_word_budget(self):
         # Keep /dev lean: hot path read on every phase (models.md included since v4), whole skill not above v2.
