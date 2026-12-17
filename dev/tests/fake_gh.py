@@ -35,7 +35,8 @@ last repeats; default mergeable_state); update_status (HTTP status for pulls/7/u
 logs "UPDATED <expected_head_sha>"). pulls/7 reports "merged": true once a merge succeeded.
 Successful merges log a line "MERGED <sha>".
 Several PRs (a merge window): prs ({"<n>": {"head", "base", "mergeable_state", "merged", "merge_sha" (answered by the
-merge, default the head), "merge_commit_sha", "commits" (messages served by pulls/<n>/commits), "merge_status"}})
+merge, default the head), "merge_commit_sha", "commits" (messages served by pulls/<n>/commits), "merge_status",
+"moved_head" served as head once "MERGED … #<moved_after>" is logged}})
 serves pulls/<n> for every n it holds (pulls/7 too, then); a merge logs "MERGED <sha> #<n>" and, when sent,
 "MSG #<n> <commit_message as JSON>". POST pulls opens a PR (number 901, 902, ...; refs/pull/<n>/head is written into
 $FAKE_GH_ORIGIN from its head branch; logs "OPENED #<n> <head>"); PATCH pulls/<n> logs "CLOSED #<n>".
@@ -182,6 +183,8 @@ elif re.fullmatch(r"repos/[^/]+/[^/]+/pulls/\d+/commits", path):
     emit(200, [{"commit": {"message": m}} for m in p.get("commits", ["phase"])][(page - 1) * per:page * per])
 elif re.fullmatch(r"repos/[^/]+/[^/]+/pulls/\d+", path) and path.rsplit("/", 1)[1] in st.get("prs", {}):
     p = st["prs"][path.rsplit("/", 1)[1]]
+    if "moved_head" in p and f"#{p['moved_after']}\n" in open(os.environ["FAKE_GH_LOG"]).read():
+        p["head"] = p["moved_head"]  # a push to the PR while the window merged an earlier one
     emit(200, {"head": {"sha": p["head"]}, "base": {"ref": p.get("base", "main"), "sha": p.get("base_sha", BASE_SHA)},
                "mergeable_state": p.get("mergeable_state", "clean"), "merged": bool(p.get("merged")),
                "merge_commit_sha": p.get("merge_commit_sha"), "title": p.get("title", f"PR {path.rsplit('/', 1)[1]}")})

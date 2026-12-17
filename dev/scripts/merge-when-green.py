@@ -1733,7 +1733,7 @@ def run(a, slug):
 
 # ---- merge window (several --pr) and --bisect ----------------------------------------------------------------------
 
-PATH_FILTER = re.compile(r"^[ \t]*(?:-[ \t]*)?['\"]?(paths|paths-ignore)['\"]?[ \t]*:", re.M)
+PATH_FILTER = re.compile(r"\bpaths(?:-ignore)?\b")  # any mention, flow style too: a false hit only costs the skip
 TRAILER = re.compile(r"^Co-authored-by:.*$", re.M | re.I)
 
 
@@ -1893,8 +1893,9 @@ def window(a, slug):
     if why:
         say(f"window: no [skip ci] ({why}) -> each merge pushes; main's concurrency group runs the newest state")
     merged, last_skipped = [], False
+    pinned = dict(heads)
     for i, n in enumerate(ready):
-        a.pr = n
+        a.pr, a.head = n, pinned[n]  # merge the simulated head only; a moved one needs a fresh check
         a.skip_msg = skip_message(slug, n, methods[0]) if not why and i < len(ready) - 1 else None
         a.no_capacity = "window: merged with [skip ci], it starts no workflow" if a.skip_msg else None
         a.merged_sha = None
@@ -1902,7 +1903,7 @@ def window(a, slug):
         if not codes[n]:
             merged.append(n)
             last_skipped, final = bool(a.skip_msg), a.merged_sha
-    a.skip_msg = a.no_capacity = None
+    a.skip_msg = a.no_capacity = a.head = None
     if not merged:
         summary(codes, prs)
         return first_bad(codes, prs)
