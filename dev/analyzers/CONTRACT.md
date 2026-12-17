@@ -11,8 +11,7 @@ The dispatcher does not read this file; read it and your analyzer file first, ve
 gives:
 
 1. **Mode:** `phase` (the changed files and their direct callers/callees), `fix` (only the fix diff
-   of gate Step B — judge the fix, not the phase again) or `full` (the whole codebase, or the whole
-   milestone's changes).
+   — judge the fix, not the phase again) or `full` (the whole codebase or milestone).
 2. **Scope:** the file list — including untracked files — and the diff as a file for `phase` and
    `fix` mode.
 3. **The requirement:** the `@spec:` spec, the phase file's acceptance criteria, or the phase
@@ -24,7 +23,7 @@ You never get the dispatcher's reasoning: find what is wrong with the change, do
 
 ## How the analyzer works: sweep, then judge
 
-1. **Sweep.** Before judging anything, run the analyzer's **sweep probes** (the `Sweep` section of
+1. **Sweep.** First run the analyzer's **sweep probes** (the `Sweep` section of
    its file) over the scope with `grep`/`rg` and collect every hit as a candidate — mechanically,
    including hits that look harmless.
 2. **Judge each candidate** with the evidence rule below: construct the input or sequence that
@@ -41,7 +40,7 @@ You never get the dispatcher's reasoning: find what is wrong with the change, do
   finding — drop it or state it as an open question.
 - **Follow the data, not the file.** A value safe in the changed file may be unsafe where it comes
   from or goes: open the caller and the callee before judging.
-- **Say what you checked** (sweep counts, lenses, paths) in `Checked:`, not only what you found.
+- **Say what you checked** in `Checked:`, not only what you found.
 - **"No findings" is a valid result.** Never invent findings.
 - **Stay in your lane.** Report what your analyzer file asks for. A strong finding outside it may
   be listed once under "Outside scope", without detail work.
@@ -60,21 +59,22 @@ When unsure between the two, decide by the worst realistic outcome, not by how l
 
 ## Output format
 
-Return exactly this, in the user's language (headings may stay English):
+Your whole reply is this block, in the user's language; a slot ending in `…n` has at most n words:
 
 ```markdown
 ### <Analyzer name> — <mode>
 
-Checked: <sweep: N probes, M candidates, K confirmed; lenses covered>
+Checked: <N probes, M candidates, K confirmed; lenses covered …25>
+
+Prior: <fix mode: F1 closed, F2 open (#1), …>
 
 | # | Severity | Where | Finding | Evidence | Fix |
 |---|---|---|---|---|---|
-| 1 | critical | path/file.ext:42 | <one sentence> | <quoted line + failing input/sequence> | <one sentence> |
+| 1 | critical | path/file.ext:42 | <finding …20> | <quoted line; failing input → result …30> | <fix …15> |
 
 Outside scope: <optional, one line each>
 
 Result: <N critical, M notes> | no findings | skipped: <reason>
 ```
 
-The `Result:` line is the gate's evidence. `skipped: <reason>` (an optional tool or source is missing)
-is never a pass and never "no findings"; the gate lists it under "Skipped checks".
+The `Result:` line is the gate's evidence. `skipped: <reason>` is never a pass and never "no findings"; the gate lists it under "Skipped checks".

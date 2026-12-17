@@ -968,6 +968,13 @@ class DevDocsTests(unittest.TestCase):
         self.assertIn("The dispatcher does not read this file", contract)
         self.assertNotIn("Set the model explicitly", contract)
 
+    def test_analyzer_reply_is_a_word_capped_block(self):
+        # Eval 2026-12-17: per-slot word caps and "whole reply is this block" cut analyzer replies ~20%.
+        contract = text("analyzers/CONTRACT.md")
+        for needle in ("Your whole reply is this block", "has at most n words", "Prior: <fix mode:",
+                       "<finding …20>", "failing input → result …30>", "<fix …15>"):
+            self.assertIn(needle, contract)
+
     def test_stack_detection_runs_the_script_with_a_reported_fallback(self):
         # v4.5.0: detection is mechanical; the index stays the list, the script reads it.
         step = text("SKILL.md").split("3. **Detect tech stack**", 1)[1].split("\n4. ", 1)[0]

@@ -2,6 +2,24 @@
 
 Why things changed, not just what. Rules in the skills stay free of history; it lives here.
 
+## v4.106.0 — 2026-12-17
+
+**An analyzer's reply is only the contract block, and each free-text slot carries a word cap.** Analyzer and fix
+reviews are the largest subagent replies the lead reads back (about 1.6 M tokens a week across both, median about
+4,000 characters each). The contract now says the whole reply is the block and marks slots `…n` (at most n words:
+finding 20, evidence 30, fix 15, `Checked:` 25); fix mode gets a one-line `Prior:` status of the earlier findings.
+The form is an output contract, not a list of prohibitions, because the replies already had the right parts and
+only ran long. Eval (`claude plugin eval`, sonnet, opus judge, 3 rounds of 3 runs per arm, seeded-bug repo):
+
+| Case | Reply tokens old → new | Quality old → new |
+|---|---|---|
+| phase review (4 seeded bugs) | 857 → 705 (−18 %) | bugs found 9/9 → 9/9; findings in the table 7/9 → 8/9 |
+| fix review (3 fixed, 1 open, 1 new bug) | 729 → 552 (−24 %) | open + new bug 9/9 → 9/9; all findings in the table 2/9 → 6/9 |
+
+Cost per run fell 7–19 %. A confirmation run of the final wording (budget-neutral trims) gave 693 tokens in the phase
+review with all bugs found 9/9 and findings in the table 6/9. A reply contract for the fix agent was measured too
+(330 → 311 tokens, not significant) and not taken; it would not fit the hot-path budget.
+
 ## v4.105.1 — 2026-12-17
 
 **The merge window merges only the heads it simulated, and any `paths` mention keeps CI on every merge.** A push to a
