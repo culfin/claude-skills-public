@@ -108,6 +108,22 @@ def test_window_with_a_path_filter_merges_without_skip(tmp_path):
     assert "path filter" in r.stdout
 
 
+def test_window_sees_a_flow_style_path_filter(tmp_path):
+    wf = {"deploy.yml": "on: {push: {branches: [main], paths: ['src/**']}}\n"}
+    r, log, _, _ = run_window(tmp_path, {7: {"a.txt": "a"}, 8: {"b.txt": "b"}}, state={"workflows": wf})
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert log.count("MERGED ") == 2 and not msgs(log)
+    assert "path filter" in r.stdout
+
+
+def test_window_merges_only_the_heads_it_simulated(tmp_path):
+    moved = {8: {"moved_head": "f" * 40, "moved_after": 7}}  # #8 gets a push while the window merges #7
+    r, log, heads, _ = run_window(tmp_path, {7: {"a.txt": "a"}, 8: {"b.txt": "b"}, 9: {"c.txt": "c"}}, pr_state=moved)
+    assert "#8" not in "".join(line for line in log.splitlines() if line.startswith("MERGED")), log
+    assert "summary: #8 exit 1" in r.stdout, r.stdout + r.stderr
+    assert f"MERGED {heads[7]} #7" in log and f"MERGED {heads[9]} #9" in log
+
+
 def test_window_with_rebase_only_merges_without_skip(tmp_path):
     repo = {"allow_squash_merge": False, "allow_merge_commit": False, "allow_rebase_merge": True}
     r, log, _, _ = run_window(tmp_path, {7: {"a.txt": "a"}, 8: {"b.txt": "b"}}, state={"repo": repo})

@@ -2,6 +2,15 @@
 
 Why things changed, not just what. Rules in the skills stay free of history; it lives here.
 
+## v4.105.1 — 2026-12-17
+
+**The merge window merges only the heads it simulated, and any `paths` mention keeps CI on every merge.** A push to a
+PR between the window's conflict simulation and its merge would have merged a tree nobody had checked against the
+others; each merge is now pinned to the simulated head (a moved head ends that PR with exit 1, the rest go on). The
+path-filter check matched only block-style YAML keys, so `on: {push: {paths: [...]}}` slipped through and the window
+skipped CI where a filtered job would then miss the skipped merges' files. Any `paths`/`paths-ignore` token in a
+workflow now counts; a false hit only costs the `[skip ci]` saving.
+
 ## v4.105.0 — 2026-12-17
 
 **Ready PRs of a repo merge in one window; CI and the deploy run once, for the final state.** Each merge started CI
