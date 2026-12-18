@@ -23,7 +23,7 @@ is run — no `npx impeccable`, nothing under a `scripts/` (`gate.mjs`, `shifts.
 4c task, the rules that bear on the views; on a draft, prototype or built view, the findings with
 their source, triaged (below) before the user sees the draft or result, never a silent change; `/dev ui`
 and pre-release also report them (I5). `emil-design-eng`: details and interaction. taste: on `landing`
-the note "4a landing"; else only `SKILL.md` "5. Checklist" and "6. Never" as fit app UI — never its
+the note "4a landing"; else only `SKILL.md` "Finish", "Dashboard" and "Interaction" as fit app UI — never its
 hero, moments, photographs or effects (I1).
 
 **Full design check** (each finished view or tab; gate item "Design check"): the design pass plus one
@@ -67,7 +67,7 @@ button is UI), or large; those go to the owner now in one question, recommendati
 `$DEV_DESIGN_DIR/taste/skills/taste-skill/references/motion.md` in full (motion comes from here),
 `$DEV_DESIGN_DIR/taste/skills/taste-skill/references/layout-v4.md` sections 1–5, `$DEV_DESIGN_DIR/taste/skills/taste-skill/references/copy.md` in full,
 `$DEV_DESIGN_DIR/taste/skills/taste-skill/references/system.md` "Type" and "Colour", `$DEV_DESIGN_DIR/taste/skills/taste-skill/references/sections.md` section 1 and the
-plan of the page's kind, `$DEV_DESIGN_DIR/taste/skills/taste-skill/references/moments.md` "Where each fits", on a tech kind
+plan of the page's kind, `$DEV_DESIGN_DIR/taste/skills/taste-skill/references/moments.md` up to "Mount it", on a tech kind
 `$DEV_DESIGN_DIR/taste/skills/taste-skill/references/effects-usage.md`, and from `$DEV_DESIGN_DIR/taste/skills/taste-skill/library/palettes.json` and
 `$DEV_DESIGN_DIR/taste/skills/taste-skill/library/type.json` only the entries for the trade or kind. A section or entry is found by
 searching for its heading or trade, then read by line range — never a whole file that is listed by

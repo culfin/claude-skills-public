@@ -172,6 +172,22 @@ def test_taste_landing_reads_skill_plus_named_references():
     assert "taste's scripts (dealers, `gate.mjs`, linters), its Stop hook and install steps never run (I4)" in o5
 
 
+def test_taste_anchors_exist_in_installed_taste():
+    # v4.109.0 RED: taste 2.6 dropped `SKILL.md` "5. Checklist"/"6. Never" and `moments.md` "Where each fits";
+    # app-UI design passes then found nothing to take from taste and searched for the missing sections.
+    root = VENDOR / "taste/skills/taste-skill"
+    if not (root / "references").is_dir():
+        return
+    flat = " ".join((DESIGN / "INDEX.md").read_text().split())
+    app = re.search(r"else only `SKILL.md` (.+?) as fit app UI", flat).group(1)
+    texts = (root / "SKILL.md").read_text()
+    for a in re.findall(r'"([^"]+)"', app):
+        assert re.search(r"(^#+ |\*\*)" + re.escape(a), texts, re.M), a
+    note = flat.split('"4a landing" (taste)')[1]
+    moments = re.search(r'moments\.md` (?:up to )?"([^"]+)"', note).group(1)
+    assert re.search(r"^#+ " + re.escape(moments), (root / "references/moments.md").read_text(), re.M), moments
+
+
 def test_design_pass_on_every_ui_step():
     # v4.35.0 RED (owner 2026-12-05): impeccable, Emil and taste were not loaded for app-UI drafts,
     # prototypes, 4c builds or `/dev ui` (taste only on `landing`); a prototype ran on ux-ui-design alone.

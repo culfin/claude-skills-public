@@ -50,7 +50,7 @@ An update that strengthens the overridden behaviour is fine; one that makes the 
   content (`design/INDEX.md`). Their scripts (`fix-layout-shift/scripts/`) never run; their install
   or code steps give way to `/dev`'s step (`pick-ui-library`: the project's dependency rules).
 - **O5** taste is read in every UI draft and build by the design-pass subagent returning ≤ 40 lines — on
-  `landing` the "4a landing" files, else its checklist and "never" sections as fit app UI (I1); the
+  `landing` the "4a landing" files, else its "Finish" and dashboard rules as fit app UI (I1); the
   project's design system wins, conflicts become questions; `full-output-enforcement` is not used; taste's scripts (dealers, `gate.mjs`, linters), its Stop hook and install
   steps never run (I4) — what taste deals by script is proposed from its `library/` and marked.
 - **O6** impeccable: only the locally built deterministic detector is run, on files and local pages; its `audit`/`polish`
