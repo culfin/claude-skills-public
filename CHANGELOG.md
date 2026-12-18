@@ -2,6 +2,26 @@
 
 Why things changed, not just what. Rules in the skills stay free of history; it lives here.
 
+## v4.109.0 — 2026-12-18
+
+**The design pass names the sections taste 2.6 still has.** taste 2.6 shortened `SKILL.md` and dropped
+"5. Checklist" and "6. Never", which the design pass took for app UI, and the "Where each fits" heading of
+`moments.md`. App-UI passes then reported that taste gave nothing and searched the skill for the missing sections.
+The pass now takes "Finish", "Dashboard" and "Interaction" for app UI, and the landing note reads `moments.md` up to
+"Mount it". A new test checks that every taste anchor named in `design/INDEX.md` exists in the installed taste.
+Wording only, no budget change. Eval (`claude plugin eval`, sonnet, opus judge, 9 runs per case and arm; three test
+views with five planted flaws each):
+
+| Case | Planted flaws found: old taste → new taste → new taste + fix | False alarms | Tokens per run | "taste gave nothing" |
+|---|---|---|---|---|
+| dashboard | 45/45 → 45/45 → 45/45 | 0 → 0 → 0 | 90k → 103k → 76k | 0/9 → 7/9 → 0/9 |
+| settings form | 45/45 → 45/45 → 45/45 | 0 → 0 → 0 | 97k → 103k → 81k | 0/9 → 6/9 → 0/9 |
+| landing | 44/45 → 44/45 → 43/45 | 0 → 0 → 0 | 229k → 235k → 221k | 2/9 → 1/9 → 0/9 |
+
+The one landing miss more is the map-link flaw (8/9 → 7/9); its rule lives in `copy.md`, which the pass reads
+unchanged, so it is run-to-run noise. A first try that swapped `copy.md` for the new `writing.md` lost that rule
+(5/9) and was dropped.
+
 ## v4.108.0 — 2026-12-17
 
 **The fix dispatch ends with a fixed reply format.** Without one, the fix agent's report often left out a finding's
