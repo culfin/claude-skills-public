@@ -1124,11 +1124,13 @@ class RealContractTests(unittest.TestCase):
         ids = m.source_ids(contract)
         for expected in ['superpowers', 'emil', 'taste', 'impeccable', 'pg', 'svelte', 'shadcn',
                          'swiftui-pro', 'swift-concurrency-pro', 'swift-testing-pro',
-                         'rust-best-practices', 'rust-testing', 'tauri-v2', 'winui-pro',
+                         'winui-pro',
                          'docker', 'gha', 'better-auth', 'postgres', 'stripe', 'fastify', 'wordpress']:
             self.assertIn(expected, ids)
             self.assertTrue(m.read_paths(expected, contract), expected)
         self.assertNotIn('vibepolish', ids)
+        for copied in ('rust-best-practices', 'rust-testing', 'tauri-v2'):  # a second list would make the queue ambiguous
+            self.assertNotIn(copied, ids)
         self.assertNotIn('next-best-practices', ids)  # frozen upstream; bundled docs instead
 
     def test_only_the_detector_source_declares_what_dev_builds(self):
@@ -1141,7 +1143,7 @@ class RealContractTests(unittest.TestCase):
 
     def test_design_reads_come_from_index(self):
         reads = m.read_paths('emil', DEV / 'sources.md')
-        self.assertIn('skills/review-animations/STANDARDS.md', reads)
+        self.assertIn('skills/improve-animations/RULES.md', reads)
         self.assertIn('skills/prototype/SKILL.md', reads)
         self.assertIn('skills/taste-skill/SKILL.md', m.read_paths('taste', DEV / 'sources.md'))
         # v4.35.0: the design pass and the new Emil rows are guarded by the update watcher too.

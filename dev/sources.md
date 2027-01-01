@@ -3,7 +3,8 @@
 `/dev` reads or invokes skills it does not own; each update is checked against this contract **before** it
 becomes active: `fits` → applied by an update watcher; `unclear` or `conflict` → held back, old version stays,
 the user decides with `/dev updates`. **Not covered:** `vibepolish`
-(own review) and every skill `/dev` does not reference.
+(own review), `rust-best-practices`, `rust-testing` and `tauri-v2` (copies of public skills; O8 holds, their updates
+are reviewed outside this contract) and every skill `/dev` does not reference.
 
 ## Sources
 
@@ -31,9 +32,6 @@ the built Rust code is unchanged. A new use adds its paths here, same commit.
 | swiftui-pro | agents-skill | `~/.agents/skills/swiftui-pro` | `SKILL.md` | O8 | — |
 | swift-concurrency-pro | agents-skill | `~/.agents/skills/swift-concurrency-pro` | `SKILL.md` | O8 | — |
 | swift-testing-pro | agents-skill | `~/.agents/skills/swift-testing-pro` | `SKILL.md` | O8 | — |
-| rust-best-practices | local | `~/.claude/skills/rust-best-practices` | `SKILL.md` | O8 | — |
-| rust-testing | local | `~/.claude/skills/rust-testing` | `SKILL.md` | O8 | — |
-| tauri-v2 | local | `~/.claude/skills/tauri-v2` | `SKILL.md` | O8 | — |
 | winui-pro | local | `~/.claude/skills/winui-pro` | `SKILL.md` | O8 | — |
 
 ## Overrides — where `/dev` departs from a source

@@ -12,7 +12,7 @@ The yardstick is Emil Kowalski's animation standards
 do not work from memory:**
 
 ```
-$DEV_DESIGN_DIR/emil/skills/review-animations/STANDARDS.md   (default DEV_DESIGN_DIR=~/.claude/dev-design)
+$DEV_DESIGN_DIR/emil/skills/improve-animations/RULES.md   (default DEV_DESIGN_DIR=~/.claude/dev-design)
 ```
 
 If the file is missing, stop and return `Result: skipped: animation standards not found`. Cite the standard's values (curves,
