@@ -53,13 +53,13 @@ button is UI), or large; those go to the owner now in one question, recommendati
 | 4a/4c platform web | `design/platform-web.md` | read |
 | 4a/4c platform Apple | `design/platform-apple.md` | read |
 | 4a/4c platform Android | `design/platform-android.md` | read |
-| 4c animation web | `$DEV_DESIGN_DIR/emil/skills/animate/SKILL.md` | read |
+| 4c animation web | `$DEV_DESIGN_DIR/emil/skills/emil-design-eng/SKILL.md` | read |
 | 4c several elements animate together | `$DEV_DESIGN_DIR/emil/skills/choreograph/SKILL.md` | subagent |
 | 4c drag, swipe, sheet | `$DEV_DESIGN_DIR/emil/skills/gestures/SKILL.md` | read |
 | 4c animation Expo | `$DEV_DESIGN_DIR/emil/skills/animate-expo/SKILL.md` | read |
 | 4c web on a phone | `$DEV_DESIGN_DIR/emil/skills/mobile-native/SKILL.md` | read |
 | 4c Apple design | `$DEV_DESIGN_DIR/emil/skills/apple-design/SKILL.md` | subagent |
-| ui: motion changed | `$DEV_DESIGN_DIR/emil/skills/review-animations/STANDARDS.md` | subagent |
+| ui: motion changed | `$DEV_DESIGN_DIR/emil/skills/improve-animations/RULES.md` | subagent |
 | ui: web UI changed | `analyzers/design-detector.md` | run |
 | ui/pre-release: content that jumps as it loads (web) | `$DEV_DESIGN_DIR/emil/skills/fix-layout-shift/CATALOG.md` | subagent |
 

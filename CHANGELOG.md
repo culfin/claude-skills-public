@@ -2,6 +2,28 @@
 
 Why things changed, not just what. Rules in the skills stay free of history; it lives here.
 
+## v4.110.0 — 2027-01-01
+
+**The motion rules point at Emil's reorganised skills.** Upstream merged `animate` into `emil-design-eng` and moved
+the contents of `review-animations/STANDARDS.md` into `improve-animations/RULES.md`; the update watcher held the
+update back because both read paths were gone. `design/INDEX.md` and `analyzers/motion.md` now read the successors.
+Curves, durations, the frequency table and the reduced-motion rules are still there; new is the rule that a closed
+element that stays mounted must not take clicks or focus.
+
+`rust-best-practices`, `rust-testing` and `tauri-v2` left the table in `sources.md`: they are copies of public skills
+whose updates are reviewed in a list of their own, and the same name in two lists makes a queue entry ambiguous.
+How `/dev` uses them is unchanged.
+
+Eval (`claude plugin eval`, sonnet, opus judge, 5 runs per case and arm; old sources and `/dev` against the new
+emil and impeccable with this change, five planted flaws per view):
+
+| Case | Planted flaws found: old → new | False alarms: old → new |
+|---|---|---|
+| dashboard | 25/25 → 25/25 | 0 → 0 |
+| settings form | 25/25 → 25/25 | 0 → 0 |
+| landing | 25/25 → 25/25 | 0 → 0 |
+| motion analyzer | 25/25 → 25/25 | 0 → 0 (one run was graded as a false alarm; read by hand, its finding is correct) |
+
 ## v4.109.0 — 2026-12-18
 
 **The design pass names the sections taste 2.6 still has.** taste 2.6 shortened `SKILL.md` and dropped
